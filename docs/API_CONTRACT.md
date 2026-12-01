@@ -1,0 +1,83 @@
+# Контракт Tauri IPC v1
+
+Команды используют имена в snake_case, аргументы и поля JSON — camelCase. Идентификатор торрента — infohash в шестнадцатеричном представлении. Все размеры передаются в байтах, скорости — в байтах в секунду. Для величин, которые движок ещё не определил, используются описанные ниже значения null.
+
+```ts
+type Status = "queued" | "checking" | "downloading" | "seeding" | "paused" | "error"
+type Torrent = {
+  id: string
+  name: string
+  status: Status
+  totalBytes: number
+  downloadedBytes: number
+  uploadedBytes: number
+  downloadBps: number
+  uploadBps: number
+  peers: number
+  seeds: number | null
+  etaSeconds: number | null
+  ratio: number | null
+  queuePosition: number
+  error: string | null
+}
+type TorrentFile = { index: number; path: string; sizeBytes: number; selected: boolean }
+type Preview = { id: string; name: string; files: TorrentFile[] }
+type Details = { torrent: Torrent; files: TorrentFile[]; downloadDir: string }
+type Settings = {
+  downloadDir: string
+  language: "ru" | "en"
+  opacity: number
+  autostart: boolean
+  notifications: boolean
+  maxActiveDownloads: number
+  downloadLimitBps: number
+  uploadLimitBps: number
+}
+type Stats = {
+  downloadBps: number
+  uploadBps: number
+  downloadedBytes: number
+  uploadedBytes: number
+  activeDownloads: number
+}
+```
+
+## Команды
+
+| Команда | Аргументы | Результат |
+| --- | --- | --- |
+| inspect_torrent | source | Preview |
+| add_torrent | path, downloadDir, selectedFiles, expectedId? | Torrent |
+| add_magnet | magnet, downloadDir, selectedFiles, expectedId? | Torrent |
+| list_torrents | — | Torrent[] |
+| get_torrent_details | id | Details |
+| pause_torrent, resume_torrent, recheck_torrent | id | void |
+| remove_torrent | id, deleteFiles | void |
+| set_file_priority | id, selectedFiles | void |
+| move_torrent | id, position | void |
+| set_speed_limits | downloadLimitBps, uploadLimitBps | void |
+| get_settings | — | Settings |
+| save_settings | settings | void |
+| get_session_stats | — | Stats |
+| open_download_folder | id | void |
+| take_pending_sources | — | string[] |
+| shutdown | — | void |
+
+Параметр source принимает локальный путь к .torrent или Magnet URI. Параметр selectedFiles при добавлении принимает null для всех файлов либо массив индексов из Preview. Команда set_file_priority заменяет набор выбранных индексов. Значение position — индекс с нуля. Значение opacity лежит в пределах 0–1, нулевой предел скорости снимает ограничение. Перед вызовом remove_torrent с deleteFiles=true интерфейс запрашивает явное подтверждение удаления содержимого.
+
+Пустой массив selectedFiles и индексы за пределами Preview отклоняются. Служебные файлы заполнения пропускаются в Preview, поэтому индексы могут идти с пропусками. Если expectedId передан, команда add_torrent сверяет его с infohash повторно открытого источника. Параметр downloadDir указывает существующую папку, внутри которой Frost создаёт подкаталог торрента.
+
+Команда add_magnet также проверяет expectedId. Для magnet нужен идентификатор BitTorrent v1. Пиры для получения метаданных ищутся через DHT и указанные трекеры HTTP, HTTPS или UDP. Если DHT недоступна, для magnet нужен поддерживаемый трекер. После получения метаданных движок также использует PEX с совместимыми пирами публичных торрентов. Предпросмотр ждёт метаданные до 25 секунд. Выбор файлов задаёт selectedFiles из Preview.
+
+Ошибка команды отклоняет Promise, вызывающая сторона сохраняет введённые данные и выводит сообщение.
+
+## События
+
+| Имя | Полезная нагрузка | Поведение подписчика |
+| --- | --- | --- |
+| frost://snapshot | { torrents: Torrent[], stats: Stats } | Заменить текущий снимок библиотеки и суммарной статистики |
+| frost://action | "add" либо "settings" | Открыть соответствующий диалог после вызова из трея |
+| frost://error | Строка | Показать в главном окне ошибку выполнения команды трея |
+| frost://sources-changed | Без данных | Извлечь накопленные источники через take_pending_sources |
+
+При монтировании окно подписывается на события, затем вызывает take_pending_sources даже при отсутствии уведомления. Это позволяет принять аргументы холодного запуска. Извлечение очереди атомарно передаёт накопленные источники одному обработчику. Пользователь проверяет каталог и выбор файлов обычным способом.

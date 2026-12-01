@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createConnection } from 'node:net';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { encode, startLeecher, startSwarm } from './swarm.mjs';
+
+test('leecher verifies every payload and counts uploaded bytes', { timeout: 10000 }, async () => {
+  const swarm = await startSwarm({ pieceCount: 20 });
+  const leecher = await startLeecher(swarm.seedPort, swarm);
+  try {
+    await leecher.done;
+    assert.equal(leecher.bytes(), 20 * 16384);
+    assert.equal(swarm.counters.blocks, 20);
+  } finally {
+    leecher.close();
+    await swarm.close();
+  }
+});
+
+test('fixture uses canonical bencoding, including UTF-8 lengths', () => {
+  assert.equal(encode({ z: 2, a: ['Я'] }).toString(), 'd1:al2:Яe1:zi2ee');
+});
+
+test('local tracker announces a seed that serves both verified pieces', { timeout: 10000 }, async () => {
+  const swarm = await startSwarm();
+  const socket = createConnection({ host: '127.0.0.1', port: swarm.seedPort });
+  try {
+    const answer = Buffer.from(await (await fetch(swarm.announce)).arrayBuffer());
+    const compact = Buffer.from([127, 0, 0, 1, 0, 0]);
+    compact.writeUInt16BE(swarm.seedPort, 4);
+    assert.ok(answer.includes(Buffer.concat([Buffer.from('5:peers6:'), compact])));
+    const hash = Buffer.from(swarm.id, 'hex');
+    assert.ok(swarm.torrent.includes(Buffer.concat(swarm.files.map(f => createHash('sha1').update(f.bytes).digest()))));
+    const chunks = [];
+    const requests = swarm.files.map((file, i) => {
+      const request = Buffer.alloc(17);
+      request.writeUInt32BE(13); request[4] = 6;
+      request.writeUInt32BE(i, 5); request.writeUInt32BE(file.bytes.length, 13);
+      return request;
+    });
+    socket.write(Buffer.concat([Buffer.from('\x13BitTorrent protocol'), Buffer.alloc(8), hash, Buffer.alloc(20, 'A'), ...requests]));
+    const length = 68 + 6 + 5 + swarm.files.reduce((sum, f) => sum + 13 + f.bytes.length, 0);
+    let received = 0;
+    while (received < length) {
+      const [chunk] = await once(socket, 'data');
+      received += chunk.length;
+      chunks.push(chunk);
+    }
+    const response = Buffer.concat(chunks);
+    assert.deepEqual(response.subarray(28, 48), hash);
+    let offset = 68 + 6 + 5;
+    for (const [index, file] of swarm.files.entries()) {
+      assert.equal(response[offset + 4], 7);
+      assert.equal(response.readUInt32BE(offset + 5), index);
+      assert.deepEqual(response.subarray(offset + 13, offset + 13 + file.bytes.length), file.bytes);
+      offset += 13 + file.bytes.length;
+    }
+    assert.equal(swarm.counters.blocks, 2);
+  } finally {
+    socket.destroy();
+    await swarm.close();
+  }
+});
+
+test('a held piece is sent only after the test releases its gate', { timeout: 10000 }, async () => {
+  const swarm = await startSwarm({ holdSecondPiece: true });
+  const socket = createConnection({ host: '127.0.0.1', port: swarm.seedPort });
+  try {
+    const hash = Buffer.from(swarm.id, 'hex');
+    const handshake = Buffer.concat([Buffer.from('\x13BitTorrent protocol'), Buffer.alloc(8), hash, Buffer.alloc(20, 'A')]);
+    const request = Buffer.alloc(17);
+    request.writeUInt32BE(13); request[4] = 6;
+    request.writeUInt32BE(1, 5); request.writeUInt32BE(0, 9); request.writeUInt32BE(16384, 13);
+    socket.write(Buffer.concat([handshake, request]));
+    await swarm.waitForPieceRequests(1);
+    assert.equal(swarm.counters.blocks, 0);
+    swarm.releaseSecondPiece();
+    assert.equal(swarm.counters.blocks, 1);
+  } finally {
+    socket.destroy();
+    await swarm.close();
+  }
+});

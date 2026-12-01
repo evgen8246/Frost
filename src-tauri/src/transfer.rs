@@ -1,0 +1,659 @@
+mod actions;
+mod payload;
+pub mod queue;
+use librqbit::{
+    dht::Id20,
+    torrent_from_bytes, AddTorrent, AddTorrentOptions, AddTorrentResponse, ByteBuf, ManagedTorrent,
+    Magnet, Session, SessionOptions, SessionPersistenceConfig, TorrentMetaV1Borrowed, TorrentStatsState,
+};
+use serde::Serialize;
+use std::{
+    collections::{HashMap, HashSet},
+    fs::{File, Metadata},
+    io,
+    path::{Component, Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use tauri::{State, Url};
+use tokio::{fs, io::AsyncReadExt, sync::Mutex};
+
+const MAX_METADATA: u64 = 16 * 1024 * 1024;
+const MAGNET_TIMEOUT: Duration = Duration::from_secs(25);
+
+pub struct Library {
+    session: Arc<Session>,
+    pub network_warning: Option<String>,
+    store: std::sync::Mutex<queue::Store>,
+    state: PathBuf,
+    mutations: Mutex<()>,
+    recheck_errors: std::sync::Mutex<HashMap<String, String>>,
+    magnet_preview: Mutex<Option<(Url, Vec<u8>)>>,
+    _profile_lock: File,
+}
+
+impl Library {
+    pub async fn new(output: PathBuf, state: PathBuf) -> Result<Self, String> {
+        fs::create_dir_all(&output).await.map_err(message)?;
+        fs::create_dir_all(&state).await.map_err(message)?;
+        let profile_lock = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(state.join("session.lock"))
+            .map_err(message)?;
+        profile_lock.try_lock().map_err(|error| {
+            format!("Не удалось открыть профиль Frost для записи. {error}")
+        })?;
+        let mut store = queue::Store::open(&state, &output)?;
+        store.prepare_restore(&state)?;
+        let limits = store.settings.limits()?;
+        let qa = cfg!(feature = "qa-controls") && std::env::var_os("FROST_PROFILE_DIR").is_some();
+        let mut ports = (!cfg!(test)).then_some(if qa { 41000..41100 } else { 49160..49260 });
+        let mut enable_dht = !cfg!(test);
+        let mut persist_dht = true;
+        let mut warnings = Vec::new();
+        let session = loop {
+            let options = SessionOptions {
+                disable_dht: !enable_dht,
+                disable_dht_persistence: !persist_dht,
+                dht_config: Some(librqbit::dht::PersistentDhtConfig {
+                    config_filename: Some(state.join("dht.json")), ..Default::default()
+                }),
+                ratelimits: limits,
+                listen_port_range: ports.clone(),
+                fastresume: true,
+                persistence: Some(SessionPersistenceConfig::Json { folder: Some(state.clone()) }),
+                ..Default::default()
+            };
+            match Session::new_with_opts(output.clone(), options).await {
+                Ok(session) => break session,
+                Err(e) if ports.is_some() && e.to_string() == "error listening on TCP" => {
+                    ports = None;
+                    warnings.push("Не удалось открыть входящий TCP-порт. Frost продолжит исходящие подключения к пирам.");
+                }
+                Err(e) if enable_dht && persist_dht && e.to_string() == "error initializing persistent DHT" => {
+                    persist_dht = false;
+                    warnings.push("Не удалось использовать сохранённую таблицу DHT. Frost попробует подключиться заново.");
+                }
+                Err(e) if enable_dht && !persist_dht && e.to_string() == "error initializing DHT" => {
+                    enable_dht = false;
+                    warnings.push("DHT недоступна. Для поиска пиров используйте торрент или magnet со своим трекером.");
+                }
+                Err(error) => return Err(format!("Не удалось открыть сессию. {error:#}")),
+            }
+        };
+        let library = Self {
+            network_warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+            recheck_errors: Default::default(), session, store: std::sync::Mutex::new(store), state, mutations: Mutex::default(), magnet_preview: Mutex::new(None),
+            _profile_lock: profile_lock,
+        };
+        library.recover_rechecks().await?;
+        library.schedule_locked().await?;
+        Ok(library)
+    }
+
+    pub async fn stop(&self) {
+        let _guard = self.mutations.lock().await;
+        self.session.stop().await;
+    }
+
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Torrent {
+    id: String,
+    name: String,
+    status: &'static str,
+    total_bytes: u64,
+    downloaded_bytes: u64,
+    uploaded_bytes: u64,
+    download_bps: u64,
+    upload_bps: u64,
+    peers: usize,
+    seeds: Option<usize>,
+    eta_seconds: Option<u64>,
+    ratio: Option<f64>,
+    queue_position: usize,
+    error: Option<String>,
+}
+
+fn message(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+fn parse_id(id: &str) -> Result<Id20, String> {
+    if id.len() != 40 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Некорректный идентификатор торрента.".into());
+    }
+    id.parse().map_err(message)
+}
+
+fn snapshot(handle: &ManagedTorrent) -> Torrent {
+    let stats = handle.stats();
+    let (download_bps, upload_bps, peers) = stats.live.as_ref().map_or((0, 0, 0), |live| {
+        (
+            bytes_per_second(live.download_speed.mbps),
+            bytes_per_second(live.upload_speed.mbps),
+            live.snapshot.peer_stats.live,
+        )
+    });
+    let status = match stats.state {
+        TorrentStatsState::Initializing => "checking",
+        TorrentStatsState::Live if stats.finished => "seeding",
+        TorrentStatsState::Live => "downloading",
+        TorrentStatsState::Paused => "paused",
+        TorrentStatsState::Error => "error",
+    };
+    let id = handle.info_hash().as_string();
+    Torrent {
+        name: handle.name().unwrap_or_else(|| id.clone()),
+        id,
+        status,
+        total_bytes: stats.total_bytes,
+        downloaded_bytes: stats.progress_bytes,
+        uploaded_bytes: stats.uploaded_bytes,
+        download_bps,
+        upload_bps,
+        peers,
+        seeds: None,
+        eta_seconds: (status == "downloading" && download_bps > 0)
+            .then(|| stats.total_bytes.saturating_sub(stats.progress_bytes).div_ceil(download_bps)),
+        ratio: (stats.progress_bytes > 0).then(|| stats.uploaded_bytes as f64 / stats.progress_bytes as f64),
+        queue_position: handle.id(),
+        error: stats.error,
+    }
+}
+
+#[tauri::command]
+pub fn list_torrents(library: State<'_, Library>) -> Vec<Torrent> {
+    library.rows()
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stats {
+    download_bps: u64,
+    upload_bps: u64,
+    downloaded_bytes: u64,
+    uploaded_bytes: u64,
+    active_downloads: usize,
+}
+
+fn bytes_per_second(mib_per_second: f64) -> u64 {
+    (mib_per_second * 1_048_576.0) as u64
+}
+
+#[tauri::command]
+pub fn get_session_stats(library: State<'_, Library>) -> Stats {
+    let snapshot = library.session.stats_snapshot();
+    Stats {
+        download_bps: bytes_per_second(snapshot.download_speed.mbps),
+        upload_bps: bytes_per_second(snapshot.upload_speed.mbps),
+        downloaded_bytes: snapshot.fetched_bytes,
+        uploaded_bytes: snapshot.uploaded_bytes,
+        active_downloads: library.active_downloads(),
+    }
+}
+
+#[cfg(test)]
+mod stats_tests {
+    use super::bytes_per_second;
+
+    #[test]
+    fn reports_bytes_per_second() {
+        assert_eq!(bytes_per_second(0.0), 0);
+        assert_eq!(bytes_per_second(0.5), 524_288);
+        assert_eq!(bytes_per_second(1.0), 1_048_576);
+    }
+}
+
+impl Library {
+fn rows(&self) -> Vec<Torrent> {
+    let mut torrents: Vec<_> = self.session.with_torrents(|entries| {
+        entries.map(|(_, handle)| snapshot(handle)).collect()
+    });
+    for (id, error) in self.recheck_errors.lock().unwrap().iter() {
+        if let Some(torrent) = torrents.iter_mut().find(|torrent| torrent.id == *id) {
+            torrent.status = "error";
+            torrent.error = Some(error.clone());
+        } else {
+            torrents.push(Torrent {
+                id: id.clone(), name: id.clone(), status: "error", total_bytes: 0,
+                downloaded_bytes: 0, uploaded_bytes: 0, download_bps: 0, upload_bps: 0,
+                peers: 0, seeds: None, eta_seconds: None, ratio: None, queue_position: u32::MAX as usize,
+                error: Some(error.clone()),
+            });
+        }
+    }
+    self.queue_snapshot(&mut torrents);
+    torrents
+}
+}
+
+#[tauri::command]
+pub async fn pause_torrent(library: State<'_, Library>, id: String) -> Result<(), String> {
+    library.set_paused(Some(&id), true).await
+}
+
+#[tauri::command]
+pub async fn resume_torrent(library: State<'_, Library>, id: String) -> Result<(), String> {
+    library.set_paused(Some(&id), false).await
+}
+
+#[tauri::command]
+pub fn qa_peer_port(library: State<'_, Library>) -> Result<u16, String> {
+    library.session.tcp_listen_port().filter(|_| cfg!(feature = "qa-controls"))
+        .ok_or_else(|| "Порт QA недоступен.".into())
+}
+impl Library {
+    pub fn active_downloads(&self) -> usize {
+        self.session.with_torrents(|entries| entries.filter(|(_, handle)| {
+            handle.live().and_then(|live| live.get_hns()).is_some_and(|progress| !progress.finished())
+        }).count())
+    }
+
+    pub async fn set_all_paused(&self, pause: bool) -> Result<(), String> {
+        self.set_paused(None, pause).await
+    }
+}
+#[tauri::command]
+pub async fn remove_torrent(
+    library: State<'_, Library>,
+    id: String,
+    delete_files: bool,
+) -> Result<(), String> {
+    library.remove(&id, delete_files).await
+}
+
+#[tauri::command]
+pub async fn recheck_torrent(library: State<'_, Library>, id: String) -> Result<(), String> {
+    library.recheck(&id).await
+}
+
+#[tauri::command]
+pub async fn inspect_torrent(library: State<'_, Library>, source: String) -> Result<Preview, String> {
+    let bytes = if source.get(..7).is_some_and(|scheme| scheme.eq_ignore_ascii_case("magnet:")) {
+        resolve_magnet(&library, &source).await?
+    } else {
+        read_source(source.into()).await?
+    };
+    inspect_bytes(&bytes)
+}
+
+fn magnet_url(source: &str) -> Result<Url, String> {
+    let source = source.trim();
+    if source.len() > 16_384 {
+        return Err("Magnet-ссылка слишком длинная.".into());
+    }
+    let mut url = Url::parse(source).map_err(|_| "Некорректная magnet-ссылка.")?;
+    if url.scheme() != "magnet" {
+        return Err("Введите magnet-ссылку.".into());
+    }
+    // Frost applies file selection after inspecting metadata. Do not let a query
+    // parameter expand arbitrary index ranges inside the engine's parser.
+    let params: Vec<_> = url.query_pairs().filter(|(key, _)| key != "so").into_iter()
+        .map(|(key, value)| (key.into_owned(), value.into_owned())).collect();
+    url.query_pairs_mut().clear().extend_pairs(params);
+    let magnet = Magnet::parse(url.as_str()).map_err(|_| "Не удалось прочитать magnet-ссылку.")?;
+    if magnet.as_id20().is_none() {
+        return Err("Magnet-ссылка должна содержать идентификатор BitTorrent v1.".into());
+    }
+    Ok(url)
+}
+
+async fn resolve_magnet(library: &Library, source: &str) -> Result<Vec<u8>, String> {
+    let url = magnet_url(source)?;
+    if library.session.get_dht().is_none() && !url.query_pairs().any(|(key, value)|
+        key == "tr" && Url::parse(&value).is_ok_and(|tracker|
+            matches!(tracker.scheme(), "http" | "https" | "udp") && tracker.has_host()))
+    {
+        return Err("DHT недоступна. Используйте magnet-ссылку с трекером HTTP, HTTPS или UDP.".into());
+    }
+    let mut cache = library.magnet_preview.lock().await;
+    if let Some((cached_url, bytes)) = cache.as_ref() {
+        if *cached_url == url {
+            return Ok(bytes.clone());
+        }
+    }
+    let task = library.session.add_torrent(
+        AddTorrent::from_url(url.as_str()),
+        Some(AddTorrentOptions { list_only: true, ..Default::default() }),
+    );
+    let response = tokio::time::timeout(MAGNET_TIMEOUT, task).await
+        .map_err(|_| "Не удалось получить метаданные за 25 секунд. Попробуйте ещё раз.")?
+        .map_err(|error| format!("Не удалось получить метаданные. {error:#}"))?;
+    let metadata = match response {
+        AddTorrentResponse::ListOnly(data) => data.torrent_bytes,
+        AddTorrentResponse::AlreadyManaged(..) => return Err("Этот торрент уже есть в библиотеке.".into()),
+        AddTorrentResponse::Added(..) => return Err("Не удалось получить предпросмотр.".into()),
+    };
+    if metadata.len() as u64 > MAX_METADATA {
+        return Err("Метаданные торрента превышают 16 МиБ.".into());
+    }
+    inspect_bytes(&metadata)?;
+    let bytes = metadata.to_vec();
+    *cache = Some((url, bytes.clone()));
+    Ok(bytes)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TorrentFile {
+    index: usize,
+    path: String,
+    size_bytes: u64,
+    selected: bool,
+}
+
+#[derive(Serialize)]
+pub struct Preview {
+    id: String,
+    name: String,
+    files: Vec<TorrentFile>,
+}
+
+async fn read_source(path: PathBuf) -> Result<Vec<u8>, String> {
+    if !path.is_absolute() || !path.extension().and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("torrent"))
+    {
+        return Err("Выберите локальный файл .torrent.".into());
+    }
+
+    let file = fs::File::open(path).await.map_err(message)?;
+    if !file.metadata().await.map_err(message)?.is_file() {
+        return Err("Источник должен быть обычным файлом.".into());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_METADATA + 1).read_to_end(&mut bytes).await.map_err(message)?;
+    if bytes.len() as u64 > MAX_METADATA {
+        return Err("Файл .torrent превышает 16 МиБ.".into());
+    }
+    Ok(bytes)
+}
+
+fn inspect_bytes(bytes: &[u8]) -> Result<Preview, String> {
+    let metainfo = torrent_from_bytes::<ByteBuf<'_>>(bytes)
+        .map_err(|error| format!("Не удалось прочитать .torrent. {error}"))?;
+    let id = metainfo.info_hash.as_string();
+    let name = metainfo.info.name.as_ref()
+        .and_then(|name| std::str::from_utf8(name.as_ref()).ok())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(&id)
+        .to_owned();
+    let files = validated_files(&metainfo)?;
+    Ok(Preview { id, name, files })
+}
+
+fn selected_indices(files: &[TorrentFile], selection: Option<Vec<usize>>) -> Result<Vec<usize>, String> {
+    let available: HashSet<_> = files.iter().map(|file| file.index).collect();
+    let mut selection = selection.unwrap_or_else(|| files.iter().map(|file| file.index).collect());
+    if selection.is_empty() {
+        return Err("Выберите хотя бы один файл.".into());
+    }
+    if selection.iter().any(|index| !available.contains(index)) {
+        return Err("Выбор содержит файл, которого нет в торренте.".into());
+    }
+    selection.sort_unstable();
+    selection.dedup();
+    Ok(selection)
+}
+
+#[tauri::command]
+pub async fn add_torrent(
+    library: State<'_, Library>,
+    path: PathBuf,
+    download_dir: Option<PathBuf>,
+    selected_files: Option<Vec<usize>>,
+    expected_id: Option<String>,
+) -> Result<Torrent, String> {
+    let bytes = read_source(path).await?;
+    add_bytes(&library, bytes, download_dir, selected_files, expected_id).await
+}
+
+#[tauri::command]
+pub async fn add_magnet(
+    library: State<'_, Library>,
+    magnet: String,
+    download_dir: Option<PathBuf>,
+    selected_files: Option<Vec<usize>>,
+    expected_id: Option<String>,
+) -> Result<Torrent, String> {
+    let bytes = resolve_magnet(&library, &magnet).await?;
+    add_bytes(&library, bytes, download_dir, selected_files, expected_id).await
+}
+
+async fn add_bytes(
+    library: &Library,
+    bytes: Vec<u8>,
+    download_dir: Option<PathBuf>,
+    selected_files: Option<Vec<usize>>,
+    expected_id: Option<String>,
+) -> Result<Torrent, String> {
+    let preview = inspect_bytes(&bytes)?;
+    if expected_id.as_ref().is_some_and(|id| *id != preview.id) {
+        return Err("Торрент изменился. Откройте его снова.".into());
+    }
+    let hash = parse_id(&preview.id)?;
+    let only_files = selected_indices(&preview.files, selected_files)?;
+    let root = download_dir.unwrap_or_else(|| library.settings().download_dir);
+    let _guard = library.mutations.lock().await;
+    if library.session.get(hash.into()).is_some()
+        || library.state.join(format!("{}.recheck", preview.id)).try_exists().map_err(message)? {
+        return Err("Этот торрент уже есть в библиотеке.".into());
+    }
+    let dir = reserve_output(&root, &preview.id).await.map_err(message)?;
+    let Some(output_folder) = dir.to_str() else {
+        let _ = fs::remove_dir(&dir).await;
+        return Err("Не удалось прочитать путь к папке загрузки.".into());
+    };
+    if let Err(error) = library.store.lock().unwrap().insert(&preview.id, false) {
+        let _ = std::fs::remove_dir(&dir);
+        return Err(error);
+    }
+    let result = library.session.add_torrent(AddTorrent::from_bytes(bytes), Some(AddTorrentOptions {
+        paused: true,
+        output_folder: Some(output_folder.to_owned()),
+        only_files: Some(only_files),
+        ..Default::default()
+    })).await;
+    match result {
+        Ok(AddTorrentResponse::Added(_, handle)) => {
+            library.schedule_locked().await?;
+            library.rows().into_iter().find(|row| row.id == handle.info_hash().as_string()).ok_or_else(|| "Торрент отсутствует в библиотеке.".into())
+        }
+        Ok(_) => {
+            library.store.lock().unwrap().remove(&preview.id)?;
+            let _ = fs::remove_dir(&dir).await;
+            Err("Движок не добавил торрент.".into())
+        }
+        Err(error) => {
+            library.store.lock().unwrap().remove(&preview.id)?;
+            let _ = fs::remove_dir(&dir).await;
+            Err(format!("Не удалось добавить торрент. {error:#}"))
+        }
+    }
+}
+
+async fn reserve_output(root: &Path, hash: &str) -> io::Result<PathBuf> {
+    if !root.is_absolute() || root.components().any(|part| part == Component::ParentDir) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Выберите существующую папку загрузки."));
+    }
+    if !is_regular_directory(&fs::symlink_metadata(root).await?) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Папка загрузки должна быть обычным каталогом."));
+    }
+    let root = fs::canonicalize(root).await?;
+    for index in 0..10_000 {
+        let dir = if index == 0 { root.join(hash) } else { root.join(format!("{hash}-{index}")) };
+        match fs::create_dir(&dir).await {
+            Ok(()) => return Ok(dir),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, "Не удалось выделить папку загрузки."))
+}
+
+fn is_regular_directory(metadata: &Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const REPARSE_POINT: u32 = 0x400;
+        if metadata.file_attributes() & REPARSE_POINT != 0 {
+            return false;
+        }
+    }
+    metadata.is_dir()
+}
+
+fn validated_files(meta: &TorrentMetaV1Borrowed<'_>) -> Result<Vec<TorrentFile>, String> {
+    let mut files = HashSet::new();
+    let mut folders = HashSet::new();
+    let mut preview = Vec::new();
+    for (index, entry) in meta.info.iter_file_details().map_err(message)?.enumerate() {
+        let parts = entry.filename.to_vec().map_err(message)?;
+        if entry.attrs().symlink || entry.symlink_path.is_some()
+            || parts.is_empty() || parts.iter().any(|part| !valid_component(part))
+        {
+            return Err("Торрент содержит недопустимый путь.".into());
+        }
+        let relative_path = parts.join("/");
+        let path = relative_path.to_uppercase();
+        if folders.contains(&path) || !files.insert(path.clone()) {
+            return Err("Торрент содержит конфликтующие пути.".into());
+        }
+        for (offset, _) in path.match_indices('/') {
+            let folder = &path[..offset];
+            if files.contains(folder) {
+                return Err("Торрент содержит конфликтующие пути.".into());
+            }
+            folders.insert(folder.to_owned());
+        }
+        if !entry.attrs().padding {
+            preview.push(TorrentFile { index, path: relative_path, size_bytes: entry.len, selected: true });
+        }
+    }
+    if preview.is_empty() { return Err("Торрент не содержит файлов.".into()); }
+    Ok(preview)
+}
+
+fn valid_component(name: &str) -> bool {
+    if name.is_empty() || name.ends_with([' ', '.'])
+        || name.chars().any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
+    {
+        return false;
+    }
+    let stem = name.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
+        return false;
+    }
+    !stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|port| matches!(port, "1"|"2"|"3"|"4"|"5"|"6"|"7"|"8"|"9"|"¹"|"²"|"³"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{magnet_url, parse_id, selected_indices, valid_component, Library, TorrentFile};
+
+    #[test]
+    fn magnet_keeps_the_tracker_and_ignores_untrusted_file_ranges() {
+        let id = "0123456789012345678901234567890123456789";
+        let source = format!("magnet:?xt=urn:btih:{id}&tr=http%3A%2F%2F127.0.0.1%2Fannounce&so=0-18446744073709551615");
+        let parsed = magnet_url(&source).unwrap();
+        assert!(parsed.query_pairs().any(|(key, value)| key == "tr" && value == "http://127.0.0.1/announce"));
+        assert!(!parsed.query_pairs().any(|(key, _)| key == "so"));
+        assert!(magnet_url(&format!("magnet:?xt=urn:btih:{id}")).is_ok());
+        assert!(magnet_url("magnet:?dn=trackerless").is_err());
+        assert!(magnet_url("https://example.com/torrent").is_err());
+    }
+
+    #[test]
+    fn selects_engine_indices_even_when_padding_is_hidden() {
+        let files = [
+            TorrentFile { index: 0, path: "a.bin".into(), size_bytes: 1, selected: true },
+            TorrentFile { index: 2, path: "b.bin".into(), size_bytes: 2, selected: true },
+        ];
+        assert_eq!(selected_indices(&files, None).unwrap(), [0, 2]);
+        assert_eq!(selected_indices(&files, Some(vec![2, 2])).unwrap(), [2]);
+        assert!(selected_indices(&files, Some(vec![])).is_err());
+        assert!(selected_indices(&files, Some(vec![1])).is_err());
+    }
+
+    #[test]
+    fn profile_can_be_reopened_after_its_owner_exits() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("frost-profile-{}-{nonce}", std::process::id()));
+        let output = root.join("downloads");
+        let state = root.join("state");
+        tauri::async_runtime::block_on(async {
+            let first = Library::new(output.clone(), state.clone()).await.unwrap();
+            assert!(Library::new(output.clone(), state.clone()).await.is_err());
+            first.stop().await;
+            drop(first);
+            let second = Library::new(output.clone(), state.clone()).await.unwrap();
+            second.stop().await;
+        });
+        std::fs::remove_file(state.join("frost.sqlite3")).unwrap();
+        std::fs::remove_file(state.join("session.lock")).unwrap();
+        std::fs::remove_dir(output).unwrap();
+        std::fs::remove_dir(state).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn bulk_controls_include_checking_torrents_and_are_idempotent() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("frost-bulk-{}-{nonce}", std::process::id()));
+        tauri::async_runtime::block_on(async {
+            let library = Library::new(root.join("downloads"), root.join("state")).await.unwrap();
+            library.set_all_paused(true).await.unwrap();
+            let mut ids = Vec::new();
+            for name in ["one", "two"] {
+                let metadata = format!("d4:infod6:lengthi3e4:name3:{name}12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxee");
+                let transfer = super::add_bytes(&library, metadata.into_bytes(), None, None, None).await.unwrap();
+                ids.push(super::parse_id(&transfer.id).unwrap());
+            }
+            for id in &ids { library.session.get((*id).into()).unwrap().wait_until_initialized().await.unwrap(); }
+            for pause in [true, true, false, false] {
+                library.set_all_paused(pause).await.unwrap();
+                assert_eq!(library.active_downloads(), if pause { 0 } else { 2 });
+                for id in &ids {
+                    let handle = library.session.get((*id).into()).unwrap();
+                    assert_eq!(matches!(handle.stats().state, super::TorrentStatsState::Paused), pause);
+                }
+            }
+            library.stop().await;
+        });
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn parses_hex_infohash_and_rejects_other_identifiers() {
+        let id = "AB0123456789AB0123456789AB0123456789AB01";
+        assert_eq!(parse_id(id).unwrap().as_string(), id.to_ascii_lowercase());
+        for invalid in ["12", "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",
+            "gb0123456789ab0123456789ab0123456789ab01",
+            " ab0123456789ab0123456789ab0123456789ab0"] {
+            assert!(parse_id(invalid).is_err(), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_ambiguous_and_reserved_windows_components() {
+        for name in ["", ".", "..", "a/b", "a\\b", "D:out", "file:stream", "trail.", "trail ",
+            "nUl.txt", "cOn .txt", "LPT¹.dat", "COM9", "a\0b"] {
+            assert!(!valid_component(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn accepts_normal_unicode_and_numbered_filenames() {
+        for name in ["ubuntu.iso", "данные.bin", "LPT10.dat", "NUL-view.txt", ".hidden"] {
+            assert!(valid_component(name), "{name:?}");
+        }
+    }
+}

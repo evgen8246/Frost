@@ -1,0 +1,534 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { startLeecher, startSwarm } from './swarm.mjs'
+
+const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
+const profile = process.argv[3]
+const driver = process.env.FROST_WEBDRIVER_URL ?? 'http://127.0.0.1:4444'
+const trayScript = fileURLToPath(new URL('./tray.ps1', import.meta.url))
+const runFile = promisify(execFile)
+
+async function tray(menuItem) {
+  if (menuItem !== undefined) {
+    await execute('return window.__TAURI_INTERNALS__.invoke("qa_tray_action", { action: arguments[0] })', menuItem)
+    return
+  }
+  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', trayScript, '-Binary', binary, '-Profile', resolve(profile)]
+  const { stdout } = await runFile('powershell.exe', args, { windowsHide: true, timeout: 12000, encoding: 'utf8' })
+  const state = JSON.parse(stdout)
+  if (state.running) {
+    state.visible = await execute('return window.__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "main" })')
+  }
+  return state
+}
+
+async function command(method, path, body) {
+  const response = await fetch(driver + path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(20000),
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(`${method} ${path}: ${data.value?.message ?? response.status}`)
+  return data.value
+}
+
+async function openSession() {
+  const session = await command('POST', '/session', {
+    capabilities: { alwaysMatch: { 'tauri:options': { application: binary } } },
+  })
+  const nextPath = `/session/${session.sessionId}`
+  await waitUntil(async () => {
+    const response = await command('POST', nextPath + '/execute/sync', {
+      script: 'return Boolean(window.__TAURI_INTERNALS__)', args: [],
+    })
+    return response === true
+  }, 'Tauri API became available after opening the window')
+  return nextPath
+}
+
+let path = await openSession()
+
+function execute(script, ...args) {
+  return command('POST', path + '/execute/sync', { script, args })
+}
+
+async function clickButton(label) {
+  const button = await command('POST', path + '/element', {
+    using: 'css selector',
+    value: `button[aria-label="${label}"]`,
+  })
+  await command('POST', path + '/element/' + button['element-6066-11e4-a52e-4f735466cecf'] + '/click', {})
+}
+
+async function waitUntil(check, description, timeout = 25000) {
+  const deadline = Date.now() + timeout
+  do {
+    const value = await check()
+    if (value) return value
+    await delay(150)
+  } while (Date.now() < deadline)
+  assert.fail(description)
+}
+
+async function isMaximized() {
+  return execute('return window.__TAURI_INTERNALS__.invoke("plugin:window|is_maximized", { label: "main" })')
+}
+
+async function waitForMaximized(expected) {
+  const deadline = Date.now() + 5000
+  do {
+    if (await isMaximized() === expected) return
+    await delay(100)
+  } while (Date.now() < deadline)
+  assert.equal(await isMaximized(), expected)
+}
+
+async function verifyDownload() {
+  const delaySecondPieceMs = 4000
+  const swarm = await startSwarm({ delaySecondPieceMs })
+  const active = await startSwarm({ delaySecondPieceMs: 6000 })
+  const metadata = join(resolve(profile), swarm.name + '.torrent')
+  const invalid = join(resolve(profile), 'invalid.torrent')
+  const unsafe = join(resolve(profile), 'unsafe.torrent')
+  const existing = join(resolve(profile), 'downloads', swarm.id)
+  try {
+    await writeFile(invalid, 'invalid metadata')
+    const add = 'return window.__TAURI_INTERNALS__.invoke("add_torrent", { path: arguments[0] }).catch(error => ({error}))'
+    const rejected = await execute(add, invalid)
+    assert.match(rejected.error, /Не удалось прочитать/)
+    const unsafeTorrent = Buffer.from(swarm.torrent)
+    const originalName = unsafeTorrent.indexOf('first.bin')
+    assert.notEqual(originalName, -1)
+    unsafeTorrent.write('a:bad.bin', originalName)
+    await writeFile(unsafe, unsafeTorrent)
+    assert.match((await execute(add, unsafe)).error, /недопустимый путь/)
+    await mkdir(existing, { recursive: true })
+    const sentinel = join(existing, swarm.files[0].name)
+    await writeFile(sentinel, 'existing file')
+    await writeFile(metadata, swarm.torrent)
+    const torrent = await execute(add, metadata)
+    assert.equal(torrent.id, swarm.id, JSON.stringify(torrent))
+    const duplicate = await execute(add, metadata)
+    assert.match(duplicate.error, /уже есть/)
+
+    const progress = () => execute('return document.querySelector(".transfer progress")?.value')
+    const status = () => execute('return document.querySelector(".transfer-status")?.textContent')
+    const partial = await waitUntil(async () => {
+      const percent = await progress()
+      return percent > 0 && percent < 100 && percent
+    }, 'partial progress was visible in the library')
+    await clickButton('Приостановить')
+    await waitUntil(async () => await status() === 'Пауза', 'paused status became visible')
+    const pauseAgain = 'return window.__TAURI_INTERNALS__.invoke("pause_torrent", { id: arguments[0] }).then(() => true)'
+    assert.equal(await execute(pauseAgain, swarm.id), true)
+    const blocksAtPause = swarm.counters.blocks
+    await delay(delaySecondPieceMs + 400)
+    assert.equal(await status(), 'Пауза')
+    assert.equal(await progress(), partial)
+    assert.equal(swarm.counters.blocks, blocksAtPause)
+    const activeMetadata = join(resolve(profile), active.name + '.torrent')
+    await writeFile(activeMetadata, active.torrent)
+    assert.equal((await execute(add, activeMetadata)).id, active.id)
+    const list = () => execute('return window.__TAURI_INTERNALS__.invoke("list_torrents")')
+    await waitUntil(async () => (await list()).some(row =>
+      row.id === active.id && row.status === 'downloading' && row.downloadedBytes > 0 && row.downloadedBytes < row.totalBytes),
+    'second torrent was actively downloading when Frost quit')
+    await tray('quit')
+    await waitUntil(async () => !(await tray()).running, 'tray exit closed Frost before restarting')
+    await command('DELETE', path)
+    path = null
+    await unlink(metadata)
+    await unlink(activeMetadata)
+    path = await openSession()
+    await waitUntil(async () => {
+      const rows = await list()
+      return rows.some(row => row.id === swarm.id && row.status === 'paused') &&
+        rows.some(row => row.id === active.id && row.status === 'seeding')
+    }, 'restart kept the paused entry and automatically completed the previously active download')
+    assert.equal(active.counters.blocks, 2, 'active transfer kept its valid piece across tray exit')
+    for (const file of active.files) {
+      assert.deepEqual(await readFile(join(resolve(profile), 'downloads', active.id, file.name)), file.bytes)
+    }
+    await execute('return window.__TAURI_INTERNALS__.invoke("remove_torrent", {id: arguments[0], deleteFiles: false})', active.id)
+    await waitUntil(() => execute('return document.querySelectorAll(".transfer").length === 1'), 'restored active torrent was removed')
+    await waitUntil(async () => await status() === 'Пауза', 'torrent was restored paused in a new process')
+    assert.equal(await execute('return document.querySelector(".transfer")?.getAttribute("data-torrent-id")'), swarm.id)
+    assert.equal(await progress(), partial)
+    assert.equal(swarm.counters.blocks, blocksAtPause)
+    await clickButton('Возобновить')
+    await waitUntil(async () => await progress() === 100, 'resumed transfer reached 100%')
+    assert.ok(swarm.counters.announces > 0)
+    assert.ok(swarm.counters.blocks >= swarm.files.length)
+    assert.equal(swarm.counters.blocks - blocksAtPause, 1, 'only the missing piece was downloaded after restart')
+
+    assert.equal(await status(), 'Раздаётся')
+    await clickButton('Приостановить')
+    await waitUntil(async () => await status() === 'Пауза', 'completed transfer was paused')
+    assert.equal(await progress(), 100)
+    await clickButton('Убрать из списка, сохранив файлы')
+    await waitUntil(async () =>
+      await execute('return document.querySelector(".empty h2")?.textContent') === 'Библиотека пуста',
+    'removed transfer disappeared from the library')
+
+    const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
+    for (const file of swarm.files) {
+      const downloaded = await readFile(join(resolve(profile), 'downloads', swarm.id + '-1', file.name))
+      assert.equal(sha256(downloaded), sha256(file.bytes), file.name)
+    }
+    assert.equal(await readFile(sentinel, 'utf8'), 'existing file')
+    console.log(`Local torrent resumed at ${partial}% after restart. The missing piece was downloaded and both files match SHA-256.`)
+  } finally {
+    await swarm.close()
+    await active.close()
+  }
+}
+
+async function verifyBackground() {
+  const swarm = await startSwarm({ holdSecondPiece: true })
+  try {
+    const metadata = join(resolve(profile), swarm.name + '.torrent')
+    await writeFile(metadata, swarm.torrent)
+    const initial = await tray()
+    assert.equal(initial.visible, true)
+    await execute('return window.__TAURI_INTERNALS__.invoke("add_torrent", { path: arguments[0] })', metadata)
+    await waitUntil(() => swarm.counters.blocks === 1, 'first piece transferred')
+    await waitUntil(() => swarm.counters.pieceRequests[1] > 0, 'second piece request was held before pausing')
+    await clickButton('Закрыть')
+    let closeState = initial
+    const hidden = await waitUntil(async () => {
+      closeState = await tray()
+      assert.equal(closeState.running, true, `closing the window exited Frost: ${JSON.stringify(closeState)}`)
+      return !closeState.visible && closeState
+    }, 'native window became hidden', 7000).catch(error => {
+      throw new Error(`${error.message}; last tray state: ${JSON.stringify(closeState)}`, { cause: error })
+    })
+    assert.deepEqual(hidden, { ...initial, visible: false }, 'close hid main while keeping the same Frost process')
+    await tray('pause')
+    const torrents = () => execute('return window.__TAURI_INTERNALS__.invoke("list_torrents")')
+    const expectedTorrentCount = process.env.FROST_I08_ONLY === '1' ? 1 : 3
+    await waitUntil(async () => {
+      const rows = await torrents()
+      return rows.length >= expectedTorrentCount && rows.every(row => row.status === 'paused')
+    }, 'tray pause stopped every torrent')
+    assert.equal(swarm.counters.blocks, 1)
+    await tray('resume')
+    await swarm.releaseSecondPiece()
+    try {
+      await waitUntil(() => swarm.counters.blocks === 2, 'second piece transferred while hidden')
+    } catch (error) {
+      throw new Error(`${error.message}; swarm=${JSON.stringify(swarm.counters)}; torrents=${JSON.stringify(await torrents())}`, { cause: error })
+    }
+    await waitUntil(async () => {
+      const rows = await torrents()
+      return rows.length >= expectedTorrentCount && rows.every(row => row.status === 'seeding')
+    }, 'every torrent finished or resumed seeding while hidden')
+    assert.equal((await tray()).visible, false)
+    const output = join(resolve(profile), 'downloads', swarm.id)
+    for (const file of swarm.files) assert.deepEqual(await readFile(join(output, file.name)), file.bytes)
+    await tray('open')
+    await waitUntil(async () => (await tray()).visible, 'tray restored the window')
+    assert.deepEqual(await tray(), initial, 'restored the original native window and process')
+    const rows = await torrents()
+    assert.ok(rows.length >= expectedTorrentCount && rows.every(row => row.status === 'seeding'), 'tray resume restarted the whole library')
+    console.log('QA tray actions paused and resumed the library; a hidden transfer completed and the original window reopened.')
+  } finally {
+    await swarm.close()
+  }
+}
+
+async function verifyRecheckAndRemoval() {
+  const swarm = await startSwarm()
+  const metadata = join(resolve(profile), swarm.name + '.torrent')
+  const output = join(resolve(profile), 'downloads', swarm.id)
+  const sentinel = join(output, 'user-note.txt')
+  const dialog = 'dialog[open][aria-label="Удалить скачанные файлы?"]'
+  const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
+  const diskHash = async file => sha256(await readFile(join(output, file.name)))
+  const status = () => execute('return document.querySelector(".transfer-status")?.textContent')
+  try {
+    await writeFile(metadata, swarm.torrent)
+    const torrent = await execute('return window.__TAURI_INTERNALS__.invoke("add_torrent", { path: arguments[0] })', metadata)
+    assert.equal(torrent.id, swarm.id)
+    await waitUntil(async () => await status() === 'Раздаётся', 'both files reached completion before recheck')
+    for (const file of swarm.files) assert.equal(await diskHash(file), sha256(file.bytes))
+    await writeFile(sentinel, 'unrelated user data')
+    const damaged = swarm.files[1]
+    const handle = await open(join(output, damaged.name), 'r+')
+    try {
+      await handle.write(Buffer.from([damaged.bytes[0] ^ 0xff]), 0, 1, 0)
+    } finally {
+      await handle.close()
+    }
+    assert.notEqual(await diskHash(damaged), sha256(damaged.bytes))
+    const before = swarm.counters.blocks
+    await clickButton('Перепроверить файлы')
+    await waitUntil(async () =>
+      swarm.counters.blocks > before && await status() === 'Раздаётся' && await diskHash(damaged) === sha256(damaged.bytes),
+    'recheck fetched the damaged piece and restored SHA-256')
+    assert.equal(swarm.counters.blocks - before, 1, 'recheck kept the intact piece')
+
+    await clickButton('Удалить торрент и файлы')
+    await waitUntil(() => execute('return !!document.querySelector(arguments[0])', dialog), 'delete confirmation opened')
+    await clickButton('Отмена')
+    await waitUntil(() => execute('return !document.querySelector(arguments[0])', dialog), 'cancel closed confirmation')
+    assert.equal(await status(), 'Раздаётся')
+    for (const file of swarm.files) assert.equal(await diskHash(file), sha256(file.bytes))
+    assert.equal(await readFile(sentinel, 'utf8'), 'unrelated user data')
+
+    await clickButton('Удалить торрент и файлы')
+    await clickButton('Удалить с диска')
+    await waitUntil(() => execute('return document.querySelectorAll(".transfer").length === 0'), 'confirmed removal cleared the library')
+    for (const file of swarm.files) await assert.rejects(readFile(join(output, file.name)), { code: 'ENOENT' })
+    assert.equal(await readFile(sentinel, 'utf8'), 'unrelated user data')
+    console.log('Recheck fetched one damaged piece and restored SHA-256. Cancel preserved both files; confirmation removed both and kept the unrelated file.')
+  } finally {
+    await swarm.close()
+  }
+}
+
+async function verifySelection() {
+  const swarm = await startSwarm()
+  const folder = join(resolve(profile), 'selected-destination')
+  const metadata = join(resolve(profile), swarm.name + '.torrent')
+  try {
+    await mkdir(folder)
+    await writeFile(metadata, swarm.torrent)
+    const invoke = (name, args) => execute(
+      'return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).catch(error => ({error}))',
+      name, args,
+    )
+    const preview = await invoke('inspect_torrent', { source: metadata })
+    assert.equal(preview.id, swarm.id)
+    assert.deepEqual(preview.files, swarm.files.map((file, index) => ({
+      index, path: file.name, sizeBytes: file.bytes.length, selected: true,
+    })))
+    const args = { path: metadata, downloadDir: folder, expectedId: preview.id, selectedFiles: [1] }
+    assert.match((await invoke('add_torrent', { ...args, selectedFiles: [] })).error, /хотя бы один/)
+    assert.match((await invoke('add_torrent', { ...args, selectedFiles: [2] })).error, /нет в торренте/)
+    assert.match((await invoke('add_torrent', { ...args, expectedId: '0'.repeat(40) })).error, /изменился/)
+    assert.match((await invoke('add_torrent', { ...args, downloadDir: folder + '/..' })).error, /папку загрузки/)
+    assert.equal((await invoke('add_torrent', args)).id, swarm.id)
+    await waitUntil(async () =>
+      await execute('return document.querySelector(".transfer-status")?.textContent') === 'Раздаётся',
+    'selected files reached completion')
+    const output = join(folder, swarm.id)
+    const downloaded = await readFile(join(output, 'second.bin'))
+    const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
+    assert.equal(sha256(downloaded), sha256(swarm.files[1].bytes))
+    assert.equal((await readFile(join(output, 'first.bin'))).length, 0)
+    assert.equal(swarm.counters.blocks, 1)
+    const status = () => execute('return document.querySelector(".transfer-status")?.textContent')
+    await clickButton('Приостановить')
+    await waitUntil(async () => await status() === 'Пауза', 'selective transfer paused')
+    const damaged = Buffer.from(downloaded)
+    damaged[0] ^= 0xff
+    await writeFile(join(output, 'second.bin'), damaged)
+    assert.equal(await invoke('recheck_torrent', { id: swarm.id }), null)
+    await waitUntil(() => execute(`const row = document.querySelector(".transfer")
+      return row?.querySelector(".transfer-status").textContent === "Пауза" &&
+        row.querySelector("progress").value === 0`), 'recheck detected damage and preserved pause')
+    assert.equal(swarm.counters.blocks, 1, 'paused recheck did not fetch a block')
+    assert.deepEqual(await readFile(join(output, 'second.bin')), damaged)
+    await clickButton('Возобновить')
+    await waitUntil(async () => await status() === 'Раздаётся', 'selected file recovered after resume')
+    assert.equal(sha256(await readFile(join(output, 'second.bin'))), sha256(swarm.files[1].bytes))
+    assert.equal((await readFile(join(output, 'first.bin'))).length, 0)
+    assert.equal(swarm.counters.blocks, 2, 'resume fetched only the selected piece')
+    console.log('Paused recheck retained the selection and destination; resume repaired only second.bin.')
+  } finally {
+    await swarm.close()
+  }
+}
+
+async function verifyMagnetAndDrop() {
+  const swarm = await startSwarm()
+  const metadata = join(resolve(profile), swarm.name + '.torrent')
+  try {
+    await writeFile(metadata, swarm.torrent)
+    const drop = 'tauri://drag-drop'
+    const listeners = `(() => {
+      const entries = window.__internal_unstable_listeners_object_id__?.[arguments[0]] ?? {}
+      return Object.getOwnPropertyNames(entries).map(key => entries[key])
+    })()`
+    await waitUntil(() => execute(`return ${listeners}.length`, drop), 'Frost registered the Tauri drop listener')
+    await execute(`
+      for (const listener of ${listeners}) {
+        window.__TAURI_INTERNALS__.runCallback(listener.handlerId, {
+          event: arguments[0], payload: { position: { x: 100, y: 100 }, paths: [arguments[1]] }
+        })
+      }
+    `, drop, metadata)
+    const title = () => execute('return document.querySelector("dialog[open] .torrent-preview-name")?.textContent')
+    await waitUntil(async () => await title() === swarm.name, 'dropped torrent opened its preview')
+    await execute('document.querySelector("dialog[open] .dialog-actions .secondary").click()')
+    await unlink(metadata)
+
+    await clickButton('Добавить magnet')
+    const input = await command('POST', path + '/element', { using: 'css selector', value: '#magnet-source' })
+    const inputPath = path + '/element/' + input['element-6066-11e4-a52e-4f735466cecf'] + '/value'
+    await command('POST', inputPath, { text: swarm.magnet })
+    await clickButton('Открыть magnet')
+    await waitUntil(async () => await title() === swarm.name, 'magnet opened its preview')
+    assert.equal(swarm.counters.metadata, 1)
+    const rows = () => execute('return document.querySelectorAll(".transfer").length')
+    assert.equal(await rows(), 1, 'preview did not start another transfer')
+    await execute('document.querySelector("dialog[open] input[type=checkbox]").click()')
+    await clickButton('Скачать')
+    await waitUntil(() => execute('return Array.from(document.querySelectorAll(".transfer")).find(row => row.dataset.torrentId === arguments[0])?.querySelector("progress").value === 100', swarm.id), 'magnet download completed')
+    assert.equal(swarm.counters.metadata, 1, 'adding reused the metadata from the preview')
+    assert.equal(swarm.counters.blocks, 1)
+    assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, 'second.bin')), swarm.files[1].bytes)
+    console.log('The Tauri drop event opened selection. Magnet metadata came from the seed and only the selected file was transferred.')
+  } finally {
+    await swarm.close()
+  }
+}
+
+async function verifyQueue() {
+  const invoke = (name, args = {}) =>
+    execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args)
+  const original = await invoke('get_settings')
+  const cap = maxActiveDownloads => invoke('save_settings', { settings: { ...original, maxActiveDownloads } })
+  const swarms = []
+  const added = []
+  const rows = async () => (await invoke('list_torrents')).filter(row => added.includes(row.id))
+  const partial = row => row.status === 'downloading' && row.downloadedBytes > 0 && row.downloadedBytes < row.totalBytes
+  try {
+    await cap(1)
+    for (let index = 0; index < 3; index++) {
+      const swarm = await startSwarm({ holdSecondPiece: true })
+      swarms.push(swarm)
+      const metadata = join(resolve(profile), swarm.name + '.torrent')
+      await writeFile(metadata, swarm.torrent)
+      await invoke('add_torrent', { path: metadata })
+      added.push(swarm.id)
+    }
+    await waitUntil(async () => {
+      const [first, ...waiting] = await rows()
+      return first?.id === added[0] && partial(first) &&
+        waiting.map(row => row.id).join() === added.slice(1).join() &&
+        waiting.every(row => row.status === 'queued' && row.downloadedBytes === 0)
+    }, 'M12: one active download and two waiting in FIFO order')
+    assert.ok(swarms.slice(1).every(swarm => swarm.counters.pieceRequests.every(count => count === 0)))
+    swarms[0].releaseSecondPiece()
+    await waitUntil(async () => {
+      const current = await rows()
+      return current.some(row => row.id === added[0] && row.status === 'seeding') &&
+        current.some(row => row.id === added[1] && partial(row)) &&
+        current.some(row => row.id === added[2] && row.status === 'queued')
+    }, 'M12: completion started only the next download')
+    await cap(2)
+    await waitUntil(async () => (await rows()).filter(partial).length === 2,
+      'M10: two independent downloads made partial progress while both remained active')
+    assert.equal((await invoke('get_session_stats')).activeDownloads, 2,
+      'session stats count both held downloads without counting completed seeds')
+    for (const swarm of swarms) swarm.releaseSecondPiece()
+    await waitUntil(async () => {
+      const current = await rows()
+      return current.length === 3 && current.every(row => row.status === 'seeding')
+    }, 'all three transfers completed')
+    assert.equal((await invoke('get_session_stats')).activeDownloads, 0)
+    for (const swarm of swarms) {
+      for (const file of swarm.files) {
+        assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, file.name)), file.bytes)
+      }
+    }
+    console.log('M10/M12: overlapping transfers, FIFO promotion and downloaded contents verified.')
+  } finally {
+    await Promise.all(swarms.map(swarm => swarm.close()))
+    await invoke('save_settings', { settings: original })
+  }
+}
+
+async function verifySpeedLimits() {
+  const invoke = (name, args = {}) =>
+    execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args)
+  const original = await invoke('get_settings')
+  const limit = 256 * 1024
+  const setLimits = (downloadLimitBps, uploadLimitBps) =>
+    invoke('set_speed_limits', { downloadLimitBps, uploadLimitBps })
+  const swarm = await startSwarm({ pieceCount: 512 })
+  let leecher
+  async function measureLimited(counter, direction) {
+    await waitUntil(() => counter() > 0, `M11: ${direction} began`)
+    await delay(1500)
+    const before = counter()
+    const start = performance.now()
+    await delay(4000)
+    const rate = (counter() - before) * 1000 / (performance.now() - start)
+    assert.ok(rate >= limit * 0.5 && rate <= limit * 1.35, `${direction}: measured ${rate} B/s`)
+    return Math.round(rate)
+  }
+  async function measureRemoval(counter, direction) {
+    const before = counter()
+    const start = performance.now()
+    await waitUntil(() => counter() - before >= 1024 * 1024, `M11: ${direction} continued after clearing`)
+    const rate = (counter() - before) * 1000 / (performance.now() - start)
+    assert.ok(rate > limit * 1.5, `${direction}: measured ${rate} B/s after clearing`)
+    return Math.round(rate)
+  }
+  try {
+    await setLimits(limit, 0)
+    const metadata = join(resolve(profile), swarm.name + '.torrent')
+    await writeFile(metadata, swarm.torrent)
+    await invoke('add_torrent', { path: metadata })
+    const download = () => swarm.counters.blocks * 16384
+    const cappedDown = await measureLimited(download, 'download')
+    await setLimits(0, limit)
+    const clearDown = await measureRemoval(download, 'download')
+    await waitUntil(async () => (await invoke('list_torrents')).some(row => row.id === swarm.id && row.status === 'seeding'),
+      'M11: Frost completed the download and started seeding')
+    leecher = await startLeecher(await invoke('qa_peer_port'), swarm)
+    const cappedUp = await measureLimited(leecher.bytes, 'upload')
+    await setLimits(0, 0)
+    const clearUp = await measureRemoval(leecher.bytes, 'upload')
+    await leecher.done
+    console.log(`M11: download ${cappedDown} → ${clearDown} B/s, upload ${cappedUp} → ${clearUp} B/s.`)
+  } finally {
+    leecher?.close()
+    await swarm.close()
+    await setLimits(original.downloadLimitBps, original.uploadLimitBps)
+  }
+}
+
+try {
+  const deadline = Date.now() + 15000
+  let windowText
+  do {
+    windowText = await execute('return { title: document.title, heading: document.querySelector("main h2")?.textContent }')
+    if (windowText?.heading) break
+    await delay(250)
+  } while (Date.now() < deadline)
+  assert.equal(windowText?.title, 'Frost')
+  assert.deepEqual(windowText, { title: 'Frost', heading: 'Библиотека пуста' })
+  const initial = await isMaximized()
+  await clickButton('Развернуть или восстановить')
+  await waitForMaximized(!initial)
+  await clickButton('Развернуть или восстановить')
+  await waitForMaximized(initial)
+  console.log('Frost displayed the empty library, maximized, and restored successfully.')
+  if (profile) {
+    if (process.env.FROST_I08_ONLY !== '1') {
+      await verifyDownload()
+      await verifyRecheckAndRemoval()
+      await verifySelection()
+      await verifyMagnetAndDrop()
+    }
+    if (process.env.FROST_I08_ONLY !== '1') {
+      await verifyQueue()
+      await verifySpeedLimits()
+    }
+    await verifyBackground()
+  }
+} finally {
+  if (path) await command('DELETE', path)
+}
+
