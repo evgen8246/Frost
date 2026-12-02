@@ -13,6 +13,7 @@ param(
 $PSNativeCommandUseErrorActionPreference = $false
 $ErrorActionPreference = 'Stop'
 $failed = @()
+$passed = @()
 $scenarios = [ordered]@{
   recovery = 'window'
   'torrent actions' = 'window'
@@ -85,7 +86,7 @@ foreach ($scenario in $Cases) {
     if ($testProcess.ExitCode -ne 0) {
       throw ($output -join "`n")
     }
-    Write-Host ('::notice title=Frost {0}::Scenario passed' -f $scenario)
+    $passed += $scenario
   } catch {
     $failed += $scenario
     $detail = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
@@ -110,4 +111,5 @@ foreach ($scenario in $Cases) {
     }
   }
 }
+if ($passed.Count) { Write-Host "::notice title=Frost passed scenarios::$($passed -join ', ')" }
 if ($failed.Count) { throw "Failed scenarios: $($failed -join ', ')" }

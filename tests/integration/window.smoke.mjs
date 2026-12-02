@@ -1,22 +1,16 @@
 import assert from 'node:assert/strict'
 import { createSocket } from 'node:dgram'
 import { once } from 'node:events'
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, open, readFile, statfs, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
 import { encode, startLeecher, startSwarm } from './swarm.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = process.argv[3]
 const driver = process.env.FROST_WEBDRIVER_URL ?? 'http://127.0.0.1:4444'
-const trayScript = fileURLToPath(new URL('./tray.ps1', import.meta.url))
-const runFile = promisify(execFile)
-
-async function tray(menuItem, includeVisibility = true) {
+async function tray(menuItem) {
   if (menuItem !== undefined) {
     if (menuItem === 'quit') {
       // Let WebDriver return before the tray action tears down its WebView.
@@ -31,13 +25,13 @@ async function tray(menuItem, includeVisibility = true) {
     await execute('return window.__TAURI_INTERNALS__.invoke("qa_tray_action", { action: arguments[0] })', menuItem)
     return
   }
-  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', trayScript, '-Binary', binary, '-Profile', resolve(profile)]
-  const { stdout } = await runFile('powershell.exe', args, { windowsHide: true, timeout: 12000, encoding: 'utf8' })
-  const state = JSON.parse(stdout)
-  if (state.running && includeVisibility) {
-    state.visible = await execute('return window.__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "main" })')
-  }
-  return state
+  const pid = await getProcessId()
+  const visible = await execute('return window.__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "main" })')
+  return { pid, running: processIsRunning(pid), visible }
+}
+
+function getProcessId() {
+  return execute('return window.__TAURI_INTERNALS__.invoke("qa_process_id")')
 }
 
 async function command(method, path, body) {
@@ -224,8 +218,8 @@ async function verifyDownload() {
       row.id === active.id && row.status === 'downloading' && row.downloadedBytes > 0 && row.downloadedBytes < row.totalBytes),
     'second torrent was actively downloading when Frost quit')
     await waitUntil(() => active.counters.pieceRequests[1] > 0, 'the active torrent requested its missing piece')
-    const { pid } = await tray(undefined, false)
-    assert.ok(pid, 'the original Frost process owns the profile')
+    const pid = await getProcessId()
+    assert.ok(processIsRunning(pid), 'the original Frost process is running')
     await tray('quit')
     try {
       await waitUntil(() => !processIsRunning(pid), `tray exit stopped Frost PID ${pid} before restarting`)
@@ -242,6 +236,7 @@ async function verifyDownload() {
     await unlink(metadata)
     await unlink(activeMetadata)
     path = await openSession()
+    assert.notEqual(await getProcessId(), pid, 'restart opened the profile in a new process')
     await waitUntil(() => active.counters.pieceRequests[1] >= 2,
       'restored active torrent reconnected and requested its missing piece')
     active.releaseSecondPiece()

@@ -17,9 +17,9 @@ Write-Host "::notice title=Windows 11 NSIS candidate::SHA-256 $sha, $size bytes"
 if ($size -gt 30000000) { throw 'Q04 exceeded 30 MB.' }
 $setup = Start-Process $installer -ArgumentList '/S' -PassThru -Wait
 if ($setup.ExitCode -ne 0) { throw "Frost NSIS installation exited with $($setup.ExitCode)." }
+$installed = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
 $failed = @()
 try {
-  $installed = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
   & .\tests\integration\installed-resources.ps1 -Binary $installed
 } catch {
   $failed += 'installed resources'
@@ -34,9 +34,18 @@ try {
 }
 
 $edge = & .\tests\integration\edge-driver.ps1 -Directory $env:RUNNER_TEMP
+$driver = Join-Path $PSScriptRoot 'tauri-driver.exe'
+$node = Join-Path $PSScriptRoot 'node.exe'
+try {
+  & .\tests\integration\native-smoke.ps1 -Binary $installed -TauriDriver $driver -Edge $edge -Node $node `
+    -Cases @('torrent actions', 'outage', 'capacity', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
+} catch {
+  $failed += 'installed WebView2 scenarios'
+  Write-Host "::error title=Windows 11 installed scenarios::$($_.Exception.Message)"
+}
 try {
   & .\tests\integration\native-smoke.ps1 -Binary (Join-Path $PSScriptRoot 'frost.exe') `
-    -TauriDriver (Join-Path $PSScriptRoot 'tauri-driver.exe') -Edge $edge -Node (Join-Path $PSScriptRoot 'node.exe')
+    -TauriDriver $driver -Edge $edge -Node $node -Cases @('recovery', 'queue and statistics', 'tray')
 } catch {
   $failed += 'diagnostic WebView2 scenarios'
   Write-Host "::error title=Windows 11 diagnostic scenarios::$($_.Exception.Message)"

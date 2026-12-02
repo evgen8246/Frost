@@ -89,7 +89,6 @@
       "systemtime",
       "torrent_from_bytes",
       "torrentmetav1borrowed",
-      "torrentstatsstate",
       "url",
       "write"
     ],
@@ -97,7 +96,6 @@
       "ref_react",
       "ref_tauri_apps_api",
       "ref_tauri_apps_plugin_dialog",
-      "ref_vitejs_plugin_react",
       "ref_vitest",
       "src_addtorrentdialog",
       "src_addtorrentdialog_addtorrentdialog",
@@ -181,12 +179,10 @@
       "tests_unit_transfers_test",
       "tests_unit_trayevents_test",
       "tests_unit_windowactions_test",
-      "tests_unit_windowactions_test_windowcontrols",
-      "vite_config"
+      "tests_unit_windowactions_test_windowcontrols"
     ],
     "2": [
       "ref_node_assert",
-      "ref_node_child_process",
       "ref_node_crypto",
       "ref_node_dgram",
       "ref_node_events",
@@ -196,16 +192,6 @@
       "ref_node_path",
       "ref_node_test",
       "ref_node_timers",
-      "ref_node_url",
-      "ref_node_util",
-      "tests_integration_appearance_smoke",
-      "tests_integration_appearance_smoke_binary",
-      "tests_integration_appearance_smoke_command",
-      "tests_integration_appearance_smoke_opensession",
-      "tests_integration_appearance_smoke_runfile",
-      "tests_integration_appearance_smoke_tray",
-      "tests_integration_appearance_smoke_trayscript",
-      "tests_integration_appearance_smoke_waituntil",
       "tests_integration_pex_smoke",
       "tests_integration_pex_smoke_binary",
       "tests_integration_pex_smoke_command",
@@ -237,13 +223,12 @@
       "tests_integration_window_smoke_clickbutton",
       "tests_integration_window_smoke_command",
       "tests_integration_window_smoke_execute",
+      "tests_integration_window_smoke_getprocessid",
       "tests_integration_window_smoke_ismaximized",
       "tests_integration_window_smoke_opensession",
       "tests_integration_window_smoke_processisrunning",
-      "tests_integration_window_smoke_runfile",
       "tests_integration_window_smoke_startdhtfixture",
       "tests_integration_window_smoke_tray",
-      "tests_integration_window_smoke_trayscript",
       "tests_integration_window_smoke_verifybackground",
       "tests_integration_window_smoke_verifycapacity",
       "tests_integration_window_smoke_verifydownload",
@@ -263,6 +248,57 @@
       "tests_integration_window_smoke_waituntil"
     ],
     "3": [
+      "app",
+      "apphandle",
+      "dialogext",
+      "duration",
+      "exitrequestapi",
+      "manager",
+      "menu",
+      "menubuilder",
+      "mousebutton",
+      "mousebuttonstate",
+      "mutex",
+      "pathbuf",
+      "src_tauri_src_desktop",
+      "src_tauri_src_desktop_library_shutdown_starts_only_once",
+      "src_tauri_src_desktop_menu_for",
+      "src_tauri_src_desktop_on_exit_requested",
+      "src_tauri_src_desktop_opacity_and_system_preference_must_both_allow_acrylic",
+      "src_tauri_src_desktop_process_id_is_only_exposed_in_a_qa_build",
+      "src_tauri_src_desktop_qa_process_id",
+      "src_tauri_src_desktop_qa_tray_action",
+      "src_tauri_src_desktop_report",
+      "src_tauri_src_desktop_run_tray_action",
+      "src_tauri_src_desktop_set_backdrop",
+      "src_tauri_src_desktop_setup",
+      "src_tauri_src_desktop_show_window",
+      "src_tauri_src_desktop_shutdown",
+      "src_tauri_src_desktop_shutdown_53669f",
+      "src_tauri_src_desktop_shutdownstate",
+      "src_tauri_src_desktop_shutdownstate_running",
+      "src_tauri_src_desktop_shutdownstate_start",
+      "src_tauri_src_desktop_shutdownstate_stopped",
+      "src_tauri_src_desktop_shutdownstate_stopping",
+      "src_tauri_src_desktop_startupwarning",
+      "src_tauri_src_desktop_status_tooltip_follows_saved_language_even_for_the_same_count",
+      "src_tauri_src_desktop_system_transparency_enabled",
+      "src_tauri_src_desktop_tooltip",
+      "src_tauri_src_desktop_trace_shutdown",
+      "src_tauri_src_desktop_tray_items",
+      "src_tauri_src_desktop_wants_acrylic",
+      "src_tauri_src_main",
+      "src_tauri_src_main_fatal",
+      "src_tauri_src_main_initialize",
+      "src_tauri_src_main_main",
+      "src_tauri_src_main_only_main_window_is_hidden_on_close",
+      "src_tauri_src_main_should_hide_on_close",
+      "trayiconbuilder",
+      "trayiconevent",
+      "webviewwindow",
+      "wry"
+    ],
+    "4": [
       "asrawhandle",
       "by_handle_file_information",
       "delete",
@@ -309,57 +345,9 @@
       "src_tauri_src_transfer_payload_payload_lock_directory",
       "src_tauri_src_transfer_payload_payload_open",
       "src_tauri_src_transfer_payload_rs_file",
+      "super",
       "torrentfile",
       "unix_epoch"
-    ],
-    "4": [
-      "app",
-      "apphandle",
-      "dialogext",
-      "duration",
-      "exitrequestapi",
-      "manager",
-      "menu",
-      "menubuilder",
-      "mousebutton",
-      "mousebuttonstate",
-      "pathbuf",
-      "src_tauri_src_desktop",
-      "src_tauri_src_desktop_library_shutdown_starts_only_once",
-      "src_tauri_src_desktop_menu_for",
-      "src_tauri_src_desktop_on_exit_requested",
-      "src_tauri_src_desktop_opacity_and_system_preference_must_both_allow_acrylic",
-      "src_tauri_src_desktop_qa_tray_action",
-      "src_tauri_src_desktop_report",
-      "src_tauri_src_desktop_rs_mutex",
-      "src_tauri_src_desktop_run_tray_action",
-      "src_tauri_src_desktop_set_backdrop",
-      "src_tauri_src_desktop_setup",
-      "src_tauri_src_desktop_show_window",
-      "src_tauri_src_desktop_shutdown",
-      "src_tauri_src_desktop_shutdown_53669f",
-      "src_tauri_src_desktop_shutdownstate",
-      "src_tauri_src_desktop_shutdownstate_running",
-      "src_tauri_src_desktop_shutdownstate_start",
-      "src_tauri_src_desktop_shutdownstate_stopped",
-      "src_tauri_src_desktop_shutdownstate_stopping",
-      "src_tauri_src_desktop_startupwarning",
-      "src_tauri_src_desktop_status_tooltip_follows_saved_language_even_for_the_same_count",
-      "src_tauri_src_desktop_system_transparency_enabled",
-      "src_tauri_src_desktop_tooltip",
-      "src_tauri_src_desktop_trace_shutdown",
-      "src_tauri_src_desktop_tray_items",
-      "src_tauri_src_desktop_wants_acrylic",
-      "src_tauri_src_main",
-      "src_tauri_src_main_fatal",
-      "src_tauri_src_main_initialize",
-      "src_tauri_src_main_main",
-      "src_tauri_src_main_only_main_window_is_hidden_on_close",
-      "src_tauri_src_main_should_hide_on_close",
-      "trayiconbuilder",
-      "trayiconevent",
-      "webviewwindow",
-      "wry"
     ],
     "5": [
       "connection",
@@ -407,7 +395,9 @@
       "src_tauri_src_transfer_queue_temp_profile",
       "src_tauri_src_transfer_queue_unreadable_engine_session_only_costs_the_legacy_pause_flags",
       "src_tauri_src_transfer_queue_unreadable_settings_fall_back_to_defaults_and_keep_a_copy",
+      "src_tauri_tauri_conf_version",
       "torrent",
+      "torrentstatsstate",
       "value"
     ],
     "6": [
@@ -453,9 +443,51 @@
       "ref_types_react_dom",
       "ref_typescript",
       "ref_vite",
-      "ref_zustand"
+      "ref_vitejs_plugin_react",
+      "ref_zustand",
+      "vite_config"
     ],
     "7": [
+      "ref_node_child_process",
+      "ref_node_fs",
+      "ref_node_os",
+      "ref_node_url",
+      "ref_node_util",
+      "tests_integration_appearance_smoke",
+      "tests_integration_appearance_smoke_binary",
+      "tests_integration_appearance_smoke_command",
+      "tests_integration_appearance_smoke_opensession",
+      "tests_integration_appearance_smoke_runfile",
+      "tests_integration_appearance_smoke_tray",
+      "tests_integration_appearance_smoke_trayscript",
+      "tests_integration_appearance_smoke_waituntil",
+      "tests_integration_startup_notifications_smoke",
+      "tests_integration_startup_notifications_smoke_addedids",
+      "tests_integration_startup_notifications_smoke_addheldswarm",
+      "tests_integration_startup_notifications_smoke_binary",
+      "tests_integration_startup_notifications_smoke_closesession",
+      "tests_integration_startup_notifications_smoke_command",
+      "tests_integration_startup_notifications_smoke_deletetestkey",
+      "tests_integration_startup_notifications_smoke_driver",
+      "tests_integration_startup_notifications_smoke_driverargs",
+      "tests_integration_startup_notifications_smoke_driverport",
+      "tests_integration_startup_notifications_smoke_finishheldswarm",
+      "tests_integration_startup_notifications_smoke_installcompletionlistener",
+      "tests_integration_startup_notifications_smoke_nativeport",
+      "tests_integration_startup_notifications_smoke_opensession",
+      "tests_integration_startup_notifications_smoke_profile",
+      "tests_integration_startup_notifications_smoke_profilehash",
+      "tests_integration_startup_notifications_smoke_profileprocess",
+      "tests_integration_startup_notifications_smoke_regquery",
+      "tests_integration_startup_notifications_smoke_runfile",
+      "tests_integration_startup_notifications_smoke_savebackgroundsettings",
+      "tests_integration_startup_notifications_smoke_settingsdialog",
+      "tests_integration_startup_notifications_smoke_trayscript",
+      "tests_integration_startup_notifications_smoke_visible",
+      "tests_integration_startup_notifications_smoke_waituntil",
+      "tests_unit_installer_test"
+    ],
+    "8": [
       "github_workflows_windows11_acceptance",
       "github_workflows_windows11_acceptance_build_env",
       "github_workflows_windows11_acceptance_build_if",
@@ -488,65 +520,7 @@
       "github_workflows_windows11_acceptance_with_path",
       "github_workflows_windows11_acceptance_with_retention_days"
     ],
-    "8": [
-      "emitter",
-      "hashmap",
-      "hashset",
-      "item",
-      "mutex",
-      "src_tauri_src_notifications",
-      "src_tauri_src_notifications_check",
-      "src_tauri_src_notifications_completed_transfers_are_announced_once_until_removed",
-      "src_tauri_src_notifications_rs_apphandle",
-      "src_tauri_src_notifications_show",
-      "src_tauri_src_notifications_take_new",
-      "src_tauri_src_sources",
-      "src_tauri_src_sources_background_start_only_stays_hidden_without_a_foreground_request",
-      "src_tauri_src_sources_drains_cold_and_warm_requests_once_in_delivery_order",
-      "src_tauri_src_sources_honors_sender_directory_and_preserves_magnet_parameters",
-      "src_tauri_src_sources_launch",
-      "src_tauri_src_sources_launch_f7c91f",
-      "src_tauri_src_sources_launch_parse",
-      "src_tauri_src_sources_pendingsources",
-      "src_tauri_src_sources_pendingsources_append",
-      "src_tauri_src_sources_pendingsources_new",
-      "src_tauri_src_sources_pendingsources_show_on_start",
-      "src_tauri_src_sources_pendingsources_take",
-      "src_tauri_src_sources_receive",
-      "src_tauri_src_sources_take_pending_sources",
-      "super",
-      "toast"
-    ],
     "9": [
-      "ref_node_fs",
-      "ref_node_os",
-      "tests_integration_startup_notifications_smoke",
-      "tests_integration_startup_notifications_smoke_addedids",
-      "tests_integration_startup_notifications_smoke_addheldswarm",
-      "tests_integration_startup_notifications_smoke_binary",
-      "tests_integration_startup_notifications_smoke_closesession",
-      "tests_integration_startup_notifications_smoke_command",
-      "tests_integration_startup_notifications_smoke_deletetestkey",
-      "tests_integration_startup_notifications_smoke_driver",
-      "tests_integration_startup_notifications_smoke_driverargs",
-      "tests_integration_startup_notifications_smoke_driverport",
-      "tests_integration_startup_notifications_smoke_finishheldswarm",
-      "tests_integration_startup_notifications_smoke_installcompletionlistener",
-      "tests_integration_startup_notifications_smoke_nativeport",
-      "tests_integration_startup_notifications_smoke_opensession",
-      "tests_integration_startup_notifications_smoke_profile",
-      "tests_integration_startup_notifications_smoke_profilehash",
-      "tests_integration_startup_notifications_smoke_profileprocess",
-      "tests_integration_startup_notifications_smoke_regquery",
-      "tests_integration_startup_notifications_smoke_runfile",
-      "tests_integration_startup_notifications_smoke_savebackgroundsettings",
-      "tests_integration_startup_notifications_smoke_settingsdialog",
-      "tests_integration_startup_notifications_smoke_trayscript",
-      "tests_integration_startup_notifications_smoke_visible",
-      "tests_integration_startup_notifications_smoke_waituntil",
-      "tests_unit_installer_test"
-    ],
-    "10": [
       "src_tauri_tauri_conf",
       "src_tauri_tauri_conf_app",
       "src_tauri_tauri_conf_app_security",
@@ -569,13 +543,12 @@
       "src_tauri_tauri_conf_productname",
       "src_tauri_tauri_conf_schema",
       "src_tauri_tauri_conf_security_csp",
-      "src_tauri_tauri_conf_version",
       "src_tauri_tauri_conf_webviewinstallmode_silent",
       "src_tauri_tauri_conf_webviewinstallmode_type",
       "src_tauri_tauri_conf_windows_nsis",
       "src_tauri_tauri_conf_windows_webviewinstallmode"
     ],
-    "11": [
+    "10": [
       "github_workflows_ci",
       "github_workflows_ci_env_cargo_profile_dev_debug",
       "github_workflows_ci_env_cargo_term_color",
@@ -599,6 +572,23 @@
       "github_workflows_ci_windows_steps",
       "github_workflows_ci_with_node_version"
     ],
+    "11": [
+      "item",
+      "src_tauri_src_sources",
+      "src_tauri_src_sources_background_start_only_stays_hidden_without_a_foreground_request",
+      "src_tauri_src_sources_drains_cold_and_warm_requests_once_in_delivery_order",
+      "src_tauri_src_sources_honors_sender_directory_and_preserves_magnet_parameters",
+      "src_tauri_src_sources_launch",
+      "src_tauri_src_sources_launch_f7c91f",
+      "src_tauri_src_sources_launch_parse",
+      "src_tauri_src_sources_pendingsources",
+      "src_tauri_src_sources_pendingsources_append",
+      "src_tauri_src_sources_pendingsources_new",
+      "src_tauri_src_sources_pendingsources_show_on_start",
+      "src_tauri_src_sources_pendingsources_take",
+      "src_tauri_src_sources_receive",
+      "src_tauri_src_sources_take_pending_sources"
+    ],
     "12": [
       "tsconfig",
       "tsconfig_compileroptions",
@@ -615,60 +605,72 @@
       "tsconfig_include"
     ],
     "13": [
+      "emitter",
+      "hashmap",
+      "hashset",
+      "src_tauri_src_notifications",
+      "src_tauri_src_notifications_check",
+      "src_tauri_src_notifications_completed_transfers_are_announced_once_until_removed",
+      "src_tauri_src_notifications_rs_apphandle",
+      "src_tauri_src_notifications_show",
+      "src_tauri_src_notifications_take_new",
+      "toast"
+    ],
+    "14": [
       "src_tauri_build",
       "src_tauri_build_main"
     ],
-    "14": [
+    "15": [
       "tests_integration_associations_smoke",
       "tests_integration_associations_smoke_find_preview"
     ],
-    "15": [
+    "16": [
       "tests_integration_idle_resources",
       "tests_integration_idle_resources_measure_frosttree"
     ],
-    "16": [
+    "17": [
       "pkg_frost"
     ],
-    "17": [
+    "18": [
       "postcss_config"
     ],
-    "18": [
+    "19": [
       "tailwind_config"
     ],
-    "19": [
+    "20": [
       "tests_integration_edge_driver"
     ],
-    "20": [
+    "21": [
       "tests_integration_full_volume"
     ],
-    "21": [
+    "22": [
       "tests_integration_installed_resources"
     ],
-    "22": [
+    "23": [
       "tests_integration_native_smoke"
     ],
-    "23": [
+    "24": [
       "tests_integration_tray"
     ],
-    "24": [
+    "25": [
       "tests_integration_windows11_guest"
     ]
   },
   "cohesion": {
-    "0": 0.05396825396825397,
-    "1": 0.05822267620020429,
-    "2": 0.06315789473684211,
-    "3": 0.057624113475177305,
-    "4": 0.0786308973172988,
-    "5": 0.1026827012025902,
-    "6": 0.06090808416389812,
-    "7": 0.07526881720430108,
-    "8": 0.1396011396011396,
-    "9": 0.1168091168091168,
-    "10": 0.07407407407407407,
-    "11": 0.09090909090909091,
+    "0": 0.05468164794007491,
+    "1": 0.06041165463779738,
+    "2": 0.0798611111111111,
+    "3": 0.07482993197278912,
+    "4": 0.05697278911564626,
+    "5": 0.09608843537414966,
+    "6": 0.05858585858585859,
+    "7": 0.08250355618776671,
+    "8": 0.07526881720430108,
+    "9": 0.07692307692307693,
+    "10": 0.09090909090909091,
+    "11": 0.2857142857142857,
     "12": 0.15384615384615385,
-    "13": 1.0,
+    "13": 0.3111111111111111,
     "14": 1.0,
     "15": 1.0,
     "16": 1.0,
@@ -679,7 +681,8 @@
     "21": 1.0,
     "22": 1.0,
     "23": 1.0,
-    "24": 1.0
+    "24": 1.0,
+    "25": 1.0
   },
   "gods": [
     {
@@ -700,7 +703,7 @@
     {
       "id": "tests_integration_window_smoke_execute",
       "label": "execute()",
-      "degree": 16
+      "degree": 17
     },
     {
       "id": "tests_integration_window_smoke_waituntil",

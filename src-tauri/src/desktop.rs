@@ -134,6 +134,15 @@ pub async fn qa_tray_action(app: AppHandle, action: String) -> Result<(), String
     }
 }
 
+#[tauri::command]
+pub fn qa_process_id() -> Result<u32, String> {
+    if cfg!(feature = "qa-controls") {
+        Ok(std::process::id())
+    } else {
+        Err("Команда доступна только в QA-сборке.".into())
+    }
+}
+
 const TRAY_ITEMS: [(&str, &str, &str); 6] = [
     ("open", "Открыть Frost", "Open Frost"),
     ("add", "Добавить торрент", "Add torrent"),
@@ -301,7 +310,16 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{tooltip, wants_acrylic, ShutdownState};
+    use super::{qa_process_id, tooltip, wants_acrylic, ShutdownState};
+
+    #[test]
+    fn process_id_is_only_exposed_in_a_qa_build() {
+        if cfg!(feature = "qa-controls") {
+            assert_eq!(qa_process_id(), Ok(std::process::id()));
+        } else {
+            assert!(qa_process_id().is_err());
+        }
+    }
 
     #[test]
     fn library_shutdown_starts_only_once() {

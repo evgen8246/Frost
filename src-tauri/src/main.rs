@@ -120,6 +120,7 @@ fn main() {
             sources::take_pending_sources,
             desktop::shutdown,
             desktop::qa_tray_action,
+            desktop::qa_process_id,
             transfer::qa_peer_port,
             transfer::queue::move_torrent,
             transfer::queue::get_settings,
