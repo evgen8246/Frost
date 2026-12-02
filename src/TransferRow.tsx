@@ -14,7 +14,7 @@ function showConfirmation(element: HTMLDialogElement | null) {
   if (element && !element.open) element.showModal()
 }
 
-export function TransferRow({ torrent, count, onError }: { torrent: Torrent; count: number; onError: (error: string) => void }) {
+export function TransferRow({ torrent, queueLength, onError }: { torrent: Torrent; queueLength: number; onError: (error: string) => void }) {
   const [pending, setPending] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const percent = progressPercent(torrent)
@@ -46,7 +46,7 @@ export function TransferRow({ torrent, count, onError }: { torrent: Torrent; cou
         </div>
         <div className="transfer-actions">
           {(['up', 'down'] as const).map(direction => {
-            const position = adjacentQueuePosition(torrent.queuePosition, direction, count)
+            const position = adjacentQueuePosition(torrent.queuePosition, direction, queueLength)
             const label = direction === 'up' ? 'Выше в очереди' : 'Ниже в очереди'
             const Icon = direction === 'up' ? ArrowUp : ArrowDown
             return <button key={direction} data-queue-action={direction} type="button" title={label} aria-label={label}

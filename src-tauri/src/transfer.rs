@@ -28,6 +28,11 @@ pub struct Library {
     state: PathBuf,
     mutations: Mutex<()>,
     recheck_errors: std::sync::Mutex<HashMap<String, String>>,
+    /// Torrents with a recheck in flight. The scan runs without the `mutations` lock, so this
+    /// is what keeps a second recheck, a removal and the scheduler away from them.
+    rechecking: std::sync::Mutex<HashSet<String>>,
+    /// Journalled rechecks from a previous run, waiting for `recover_rechecks`.
+    pending_recovery: std::sync::Mutex<Vec<String>>,
     magnet_preview: Mutex<Option<(Url, Vec<u8>)>>,
     _profile_lock: File,
 }
@@ -53,7 +58,7 @@ impl Library {
         let mut ports = (!cfg!(test)).then_some(if qa { 41000..41100 } else { 49160..49260 });
         let mut enable_dht = !cfg!(test);
         let mut persist_dht = true;
-        let mut warnings = Vec::new();
+        let mut warnings: Vec<String> = std::mem::take(&mut store.warnings);
         let session = loop {
             let options = SessionOptions {
                 disable_dht: !enable_dht,
@@ -71,25 +76,27 @@ impl Library {
                 Ok(session) => break session,
                 Err(e) if ports.is_some() && e.to_string() == "error listening on TCP" => {
                     ports = None;
-                    warnings.push("Не удалось открыть входящий TCP-порт. Frost продолжит исходящие подключения к пирам.");
+                    warnings.push("Не удалось открыть входящий TCP-порт. Frost продолжит исходящие подключения к пирам.".into());
                 }
                 Err(e) if enable_dht && persist_dht && e.to_string() == "error initializing persistent DHT" => {
                     persist_dht = false;
-                    warnings.push("Не удалось использовать сохранённую таблицу DHT. Frost попробует подключиться заново.");
+                    warnings.push("Не удалось использовать сохранённую таблицу DHT. Frost попробует подключиться заново.".into());
                 }
                 Err(e) if enable_dht && !persist_dht && e.to_string() == "error initializing DHT" => {
                     enable_dht = false;
-                    warnings.push("DHT недоступна. Для поиска пиров используйте торрент или magnet со своим трекером.");
+                    warnings.push("DHT недоступна. Для поиска пиров используйте торрент или magnet со своим трекером.".into());
                 }
                 Err(error) => return Err(format!("Не удалось открыть сессию. {error:#}")),
             }
         };
+        let pending = actions::pending_rechecks(&state)?;
         let library = Self {
             network_warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+            rechecking: std::sync::Mutex::new(pending.iter().cloned().collect()),
+            pending_recovery: std::sync::Mutex::new(pending),
             recheck_errors: Default::default(), session, store: std::sync::Mutex::new(store), state, mutations: Mutex::default(), magnet_preview: Mutex::new(None),
             _profile_lock: profile_lock,
         };
-        library.recover_rechecks().await?;
         library.schedule_locked().await?;
         Ok(library)
     }
@@ -116,7 +123,12 @@ pub struct Torrent {
     seeds: Option<usize>,
     eta_seconds: Option<u64>,
     ratio: Option<f64>,
-    queue_position: usize,
+    /// Place among the torrents that wait for or use a download slot, which is exactly what
+    /// `move_torrent` accepts. `None` for torrents outside the queue (seeding, failed, ...).
+    queue_position: Option<usize>,
+    /// Order in the saved queue; only used to sort rows.
+    #[serde(skip)]
+    sort_key: usize,
     error: Option<String>,
 }
 
@@ -162,7 +174,8 @@ fn snapshot(handle: &ManagedTorrent) -> Torrent {
         eta_seconds: (status == "downloading" && download_bps > 0)
             .then(|| stats.total_bytes.saturating_sub(stats.progress_bytes).div_ceil(download_bps)),
         ratio: (stats.progress_bytes > 0).then(|| stats.uploaded_bytes as f64 / stats.progress_bytes as f64),
-        queue_position: handle.id(),
+        queue_position: None,
+        sort_key: handle.id(),
         error: stats.error,
     }
 }
@@ -223,7 +236,7 @@ fn rows(&self) -> Vec<Torrent> {
             torrents.push(Torrent {
                 id: id.clone(), name: id.clone(), status: "error", total_bytes: 0,
                 downloaded_bytes: 0, uploaded_bytes: 0, download_bps: 0, upload_bps: 0,
-                peers: 0, seeds: None, eta_seconds: None, ratio: None, queue_position: u32::MAX as usize,
+                peers: 0, seeds: None, eta_seconds: None, ratio: None, queue_position: None, sort_key: u32::MAX as usize,
                 error: Some(error.clone()),
             });
         }

@@ -17,7 +17,7 @@ type Torrent = {
   seeds: number | null
   etaSeconds: number | null
   ratio: number | null
-  queuePosition: number
+  queuePosition: number | null // place among queued/downloading torrents, the value move_torrent takes; null outside the queue
   error: string | null
 }
 type TorrentFile = { index: number; path: string; sizeBytes: number; selected: boolean }

@@ -8,7 +8,6 @@
       "file",
       "hashset",
       "magnet",
-      "managedtorrent",
       "metadata",
       "mutex",
       "session",
@@ -16,6 +15,7 @@
       "sessionpersistenceconfig",
       "src_tauri_src_transfer",
       "src_tauri_src_transfer_accepts_normal_unicode_and_numbered_filenames",
+      "src_tauri_src_transfer_actions_pending_rechecks",
       "src_tauri_src_transfer_add_bytes",
       "src_tauri_src_transfer_add_magnet",
       "src_tauri_src_transfer_add_torrent",
@@ -48,6 +48,7 @@
       "src_tauri_src_transfer_reserve_output",
       "src_tauri_src_transfer_resolve_magnet",
       "src_tauri_src_transfer_resume_torrent",
+      "src_tauri_src_transfer_rs_managedtorrent",
       "src_tauri_src_transfer_rs_state",
       "src_tauri_src_transfer_selected_indices",
       "src_tauri_src_transfer_selects_engine_indices_even_when_padding_is_hidden",
@@ -69,6 +70,7 @@
       "asrawhandle",
       "by_handle_file_information",
       "delete",
+      "deserialize",
       "errorkind",
       "file_attribute_reparse_point",
       "file_disposition_info",
@@ -80,7 +82,6 @@
       "filedispositioninfo",
       "fs",
       "getfileinformationbyhandle",
-      "id20",
       "io",
       "message",
       "metadataext",
@@ -90,9 +91,11 @@
       "serialize",
       "setfileinformationbyhandle",
       "src_tauri_src_transfer_actions",
+      "src_tauri_src_transfer_actions_a_long_recheck_does_not_hold_the_queue_lock",
       "src_tauri_src_transfer_actions_library",
       "src_tauri_src_transfer_actions_library_apply_recheck",
       "src_tauri_src_transfer_actions_library_recheck",
+      "src_tauri_src_transfer_actions_library_recheck_inner",
       "src_tauri_src_transfer_actions_library_record_recheck",
       "src_tauri_src_transfer_actions_library_recover_rechecks",
       "src_tauri_src_transfer_actions_library_remove",
@@ -101,6 +104,7 @@
       "src_tauri_src_transfer_actions_recheck",
       "src_tauri_src_transfer_actions_recheck_reads_disk_and_preserves_a_paused_selection",
       "src_tauri_src_transfer_actions_require_ready",
+      "src_tauri_src_transfer_actions_rs_id20",
       "src_tauri_src_transfer_actions_rs_managedtorrent",
       "src_tauri_src_transfer_message",
       "src_tauri_src_transfer_parse_id",
@@ -112,6 +116,7 @@
       "src_tauri_src_transfer_payload_payload_lock_directory",
       "src_tauri_src_transfer_payload_payload_open",
       "src_tauri_src_transfer_payload_rs_file",
+      "src_tauri_src_transfer_rs_id20",
       "super",
       "systemtime",
       "torrentfile",
@@ -120,10 +125,9 @@
     ],
     "2": [
       "package_dependencies_lucide_react",
+      "package_dependencies_react",
       "ref_lucide_react",
       "ref_react",
-      "ref_tauri_apps_api",
-      "ref_tauri_apps_plugin_dialog",
       "src_addtorrentdialog",
       "src_addtorrentdialog_addtorrentdialog",
       "src_addtorrentdialog_addtorrentdialog_choosefolder",
@@ -135,6 +139,11 @@
       "src_app_app_preparesource",
       "src_app_app_refresh",
       "src_app_sessionstats",
+      "src_library",
+      "src_library_libraryfilter",
+      "src_library_librarysort",
+      "src_library_sortvalue",
+      "src_library_visibletorrents",
       "src_main",
       "src_styles",
       "src_torrentpreview",
@@ -155,23 +164,76 @@
       "src_transfers_formateta",
       "src_transfers_formatter",
       "src_transfers_progresspercent",
+      "src_transfers_queuelength",
       "src_transfers_statustext",
       "src_transfers_torrent",
       "src_transfers_transferrequest",
       "src_transfers_units",
-      "src_trayevents",
-      "src_trayevents_subscribetotray",
       "src_windowactions",
       "src_windowactions_runwindowaction",
       "src_windowactions_windowaction",
       "src_windowactions_windowcontrols",
+      "tests_unit_library_test",
+      "tests_unit_library_test_ids",
+      "tests_unit_library_test_row",
+      "tests_unit_library_test_torrents",
       "tests_unit_torrentpreview_test",
       "tests_unit_transfers_test",
-      "tests_unit_trayevents_test",
       "tests_unit_windowactions_test",
       "tests_unit_windowactions_test_windowcontrols"
     ],
     "3": [
+      "connection",
+      "hashmap",
+      "limitsconfig",
+      "nonzerou32",
+      "optionalextension",
+      "params",
+      "src_tauri_src_transfer_queue",
+      "src_tauri_src_transfer_queue_entry",
+      "src_tauri_src_transfer_queue_get_settings",
+      "src_tauri_src_transfer_queue_in_queue",
+      "src_tauri_src_transfer_queue_library",
+      "src_tauri_src_transfer_queue_library_queue_snapshot",
+      "src_tauri_src_transfer_queue_library_save_locked",
+      "src_tauri_src_transfer_queue_library_schedule_locked",
+      "src_tauri_src_transfer_queue_library_set_paused",
+      "src_tauri_src_transfer_queue_library_settings",
+      "src_tauri_src_transfer_queue_library_tick_queue",
+      "src_tauri_src_transfer_queue_migrate",
+      "src_tauri_src_transfer_queue_move_torrent",
+      "src_tauri_src_transfer_queue_only_queue_members_get_a_position_and_it_matches_move_torrent",
+      "src_tauri_src_transfer_queue_profile_from_a_newer_schema_is_refused_and_unversioned_is_adopted",
+      "src_tauri_src_transfer_queue_quotas_match_engine_capacity_and_zero_disables_the_limit",
+      "src_tauri_src_transfer_queue_read_legacy",
+      "src_tauri_src_transfer_queue_reorder",
+      "src_tauri_src_transfer_queue_reorder_uses_only_unfinished_positions",
+      "src_tauri_src_transfer_queue_row",
+      "src_tauri_src_transfer_queue_rs_state",
+      "src_tauri_src_transfer_queue_save_settings",
+      "src_tauri_src_transfer_queue_saved_settings_tolerate_added_and_unknown_fields",
+      "src_tauri_src_transfer_queue_schema_version",
+      "src_tauri_src_transfer_queue_set_speed_limits",
+      "src_tauri_src_transfer_queue_settings",
+      "src_tauri_src_transfer_queue_settings_defaults",
+      "src_tauri_src_transfer_queue_settings_from_saved",
+      "src_tauri_src_transfer_queue_settings_limits",
+      "src_tauri_src_transfer_queue_settings_validate",
+      "src_tauri_src_transfer_queue_store",
+      "src_tauri_src_transfer_queue_store_insert",
+      "src_tauri_src_transfer_queue_store_open",
+      "src_tauri_src_transfer_queue_store_prepare_restore",
+      "src_tauri_src_transfer_queue_store_remove",
+      "src_tauri_src_transfer_queue_store_replace",
+      "src_tauri_src_transfer_queue_store_save_settings",
+      "src_tauri_src_transfer_queue_temp_profile",
+      "src_tauri_src_transfer_queue_unreadable_engine_session_only_costs_the_legacy_pause_flags",
+      "src_tauri_src_transfer_queue_unreadable_settings_fall_back_to_defaults_and_keep_a_copy",
+      "torrent",
+      "torrentstatsstate",
+      "value"
+    ],
+    "4": [
       "ref_node_assert",
       "ref_node_child_process",
       "ref_node_crypto",
@@ -220,12 +282,11 @@
       "tests_integration_window_smoke_waitformaximized",
       "tests_integration_window_smoke_waituntil"
     ],
-    "4": [
+    "5": [
       "package",
       "package_dependencies",
       "package_dependencies_motion",
       "package_dependencies_radix_ui_react_dialog",
-      "package_dependencies_react",
       "package_dependencies_react_dom",
       "package_dependencies_tauri_apps_api",
       "package_dependencies_tauri_apps_plugin_dialog",
@@ -257,6 +318,7 @@
       "ref_react_dom",
       "ref_tailwindcss",
       "ref_tauri_apps_cli",
+      "ref_tauri_apps_plugin_dialog",
       "ref_types_react",
       "ref_types_react_dom",
       "ref_typescript",
@@ -265,46 +327,6 @@
       "ref_vitest",
       "ref_zustand",
       "vite_config"
-    ],
-    "5": [
-      "connection",
-      "deserialize",
-      "hashmap",
-      "limitsconfig",
-      "nonzerou32",
-      "optionalextension",
-      "params",
-      "src_tauri_src_transfer_queue",
-      "src_tauri_src_transfer_queue_entry",
-      "src_tauri_src_transfer_queue_get_settings",
-      "src_tauri_src_transfer_queue_in_queue",
-      "src_tauri_src_transfer_queue_library",
-      "src_tauri_src_transfer_queue_library_queue_snapshot",
-      "src_tauri_src_transfer_queue_library_save_locked",
-      "src_tauri_src_transfer_queue_library_schedule_locked",
-      "src_tauri_src_transfer_queue_library_set_paused",
-      "src_tauri_src_transfer_queue_library_settings",
-      "src_tauri_src_transfer_queue_library_tick_queue",
-      "src_tauri_src_transfer_queue_move_torrent",
-      "src_tauri_src_transfer_queue_quotas_match_engine_capacity_and_zero_disables_the_limit",
-      "src_tauri_src_transfer_queue_reorder",
-      "src_tauri_src_transfer_queue_reorder_uses_only_unfinished_positions",
-      "src_tauri_src_transfer_queue_rs_state",
-      "src_tauri_src_transfer_queue_save_settings",
-      "src_tauri_src_transfer_queue_set_speed_limits",
-      "src_tauri_src_transfer_queue_settings",
-      "src_tauri_src_transfer_queue_settings_defaults",
-      "src_tauri_src_transfer_queue_settings_limits",
-      "src_tauri_src_transfer_queue_settings_validate",
-      "src_tauri_src_transfer_queue_store",
-      "src_tauri_src_transfer_queue_store_insert",
-      "src_tauri_src_transfer_queue_store_open",
-      "src_tauri_src_transfer_queue_store_prepare_restore",
-      "src_tauri_src_transfer_queue_store_remove",
-      "src_tauri_src_transfer_queue_store_replace",
-      "src_tauri_src_transfer_queue_store_save_settings",
-      "torrent",
-      "torrentstatsstate"
     ],
     "6": [
       "src_tauri_tauri_conf",
@@ -335,7 +357,9 @@
       "src_tauri_tauri_conf_windows_webviewinstallmode"
     ],
     "7": [
+      "app",
       "apphandle",
+      "dialogext",
       "duration",
       "emitter",
       "manager",
@@ -351,6 +375,8 @@
       "src_tauri_src_desktop_show_window",
       "src_tauri_src_desktop_shutdown",
       "src_tauri_src_main",
+      "src_tauri_src_main_fatal",
+      "src_tauri_src_main_initialize",
       "src_tauri_src_main_main",
       "src_tauri_src_main_only_main_window_is_hidden_on_close",
       "src_tauri_src_main_should_hide_on_close",
@@ -379,6 +405,23 @@
       "github_workflows_ci_with_node_version"
     ],
     "9": [
+      "ref_tauri_apps_api",
+      "src_queuesettings",
+      "src_queuesettings_bytespersecond",
+      "src_queuesettings_queuefields",
+      "src_queuesettings_savequeuesettings",
+      "src_queuesettings_settings",
+      "src_queuesettingsdialog",
+      "src_queuesettingsdialog_queuesettingsdialog",
+      "src_queuesettingsdialog_queuesettingsdialog_save",
+      "src_trayevents",
+      "src_trayevents_subscribetotray",
+      "tests_unit_queuesettings_test",
+      "tests_unit_queuesettings_test_fields",
+      "tests_unit_queuesettings_test_settings",
+      "tests_unit_trayevents_test"
+    ],
+    "10": [
       "tsconfig",
       "tsconfig_compileroptions",
       "tsconfig_compileroptions_isolatedmodules",
@@ -392,19 +435,6 @@
       "tsconfig_compileroptions_strict",
       "tsconfig_compileroptions_target",
       "tsconfig_include"
-    ],
-    "10": [
-      "src_queuesettings",
-      "src_queuesettings_bytespersecond",
-      "src_queuesettings_queuefields",
-      "src_queuesettings_savequeuesettings",
-      "src_queuesettings_settings",
-      "src_queuesettingsdialog",
-      "src_queuesettingsdialog_queuesettingsdialog",
-      "src_queuesettingsdialog_queuesettingsdialog_save",
-      "tests_unit_queuesettings_test",
-      "tests_unit_queuesettings_test_fields",
-      "tests_unit_queuesettings_test_settings"
     ],
     "11": [
       "src_tauri_build",
@@ -428,17 +458,17 @@
     ]
   },
   "cohesion": {
-    "0": 0.07656341320864991,
-    "1": 0.05858585858585859,
-    "2": 0.08705882352941176,
-    "3": 0.09435707678075855,
-    "4": 0.0613107822410148,
-    "5": 0.11806543385490754,
+    "0": 0.07457627118644068,
+    "1": 0.05727644652250146,
+    "2": 0.07957393483709273,
+    "3": 0.09608843537414966,
+    "4": 0.09435707678075855,
+    "5": 0.06236786469344609,
     "6": 0.07692307692307693,
-    "7": 0.1619047619047619,
+    "7": 0.14,
     "8": 0.10526315789473684,
-    "9": 0.15384615384615385,
-    "10": 0.32727272727272727,
+    "9": 0.24761904761904763,
+    "10": 0.15384615384615385,
     "11": 1.0,
     "12": 1.0,
     "13": 1.0,
@@ -460,17 +490,17 @@
     {
       "id": "src_app_app",
       "label": "App()",
-      "degree": 13
+      "degree": 15
     },
     {
       "id": "src_tauri_src_transfer_parse_id",
       "label": "parse_id()",
-      "degree": 13
+      "degree": 14
     },
     {
       "id": "src_tauri_src_transfer_add_bytes",
       "label": "add_bytes()",
-      "degree": 12
+      "degree": 13
     },
     {
       "id": "tests_integration_window_smoke_execute",
@@ -488,28 +518,17 @@
       "degree": 11
     },
     {
-      "id": "src_tauri_src_transfer_queue_store",
-      "label": "Store",
+      "id": "src_tauri_src_transfer_queue_settings",
+      "label": "Settings",
       "degree": 11
     },
     {
-      "id": "src_transferrow_transferrow",
-      "label": "TransferRow()",
-      "degree": 10
+      "id": "src_tauri_src_transfer_queue_store",
+      "label": "Store",
+      "degree": 11
     }
   ],
   "surprises": [
-    {
-      "source": "recheck_reads_disk_and_preserves_a_paused_selection()",
-      "target": "add_bytes()",
-      "source_files": [
-        "src-tauri/src/transfer/actions.rs",
-        "src-tauri/src/transfer.rs"
-      ],
-      "confidence": "INFERRED",
-      "relation": "calls",
-      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
-    },
     {
       "source": "Library",
       "target": "Store",
@@ -519,6 +538,17 @@
       ],
       "confidence": "INFERRED",
       "relation": "references",
+      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
+    },
+    {
+      "source": "pending_rechecks()",
+      "target": "parse_id()",
+      "source_files": [
+        "src-tauri/src/transfer/actions.rs",
+        "src-tauri/src/transfer.rs"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
       "why": "inferred connection - not explicitly stated in source; bridges separate communities"
     },
     {
@@ -533,26 +563,26 @@
       "why": "inferred connection - not explicitly stated in source; bridges separate communities"
     },
     {
-      "source": "save()",
-      "target": "saveQueueSettings()",
+      "source": "read_legacy()",
+      "target": "parse_id()",
       "source_files": [
-        "src/QueueSettingsDialog.tsx",
-        "src/queueSettings.ts"
+        "src-tauri/src/transfer/queue.rs",
+        "src-tauri/src/transfer.rs"
       ],
-      "confidence": "EXTRACTED",
+      "confidence": "INFERRED",
       "relation": "calls",
-      "why": "peripheral node `save()` unexpectedly reaches hub `saveQueueSettings()`"
+      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
     },
     {
-      "source": "App()",
-      "target": "QueueSettingsDialog()",
+      "source": "a_long_recheck_does_not_hold_the_queue_lock()",
+      "target": "add_bytes()",
       "source_files": [
-        "src/App.tsx",
-        "src/QueueSettingsDialog.tsx"
+        "src-tauri/src/transfer/actions.rs",
+        "src-tauri/src/transfer.rs"
       ],
-      "confidence": "EXTRACTED",
+      "confidence": "INFERRED",
       "relation": "calls",
-      "why": "bridges separate communities"
+      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
     }
   ],
   "tokens": {

@@ -425,6 +425,32 @@ async function verifyQueue() {
         current.some(row => row.id === added[1] && partial(row)) &&
         current.some(row => row.id === added[2] && row.status === 'queued')
     }, 'M12: completion started only the next download')
+    const select = (id, value) => execute(`
+      const field = document.getElementById(arguments[0]);
+      field.value = arguments[1];
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    `, id, value)
+    const search = value => execute(`
+      const field = document.getElementById('library-search');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, arguments[0]);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    `, value)
+    const visible = () => execute(`
+      return [...document.querySelectorAll('.transfer')]
+        .map(row => row.dataset.torrentId).filter(id => arguments[0].includes(id));
+    `, added)
+    await search(swarms[2].name.toUpperCase())
+    await waitUntil(async () => (await visible()).join() === added[2], 'M22: search finds one torrent by name')
+    await select('library-filter', 'downloading')
+    await waitUntil(async () => (await visible()).length === 0, 'M22: search and status filter combine')
+    await search('')
+    await waitUntil(async () => (await visible()).join() === added[1], 'M22: clearing search keeps the status filter')
+    await select('library-filter', 'all')
+    await select('library-sort', 'progress')
+    await waitUntil(async () => (await visible()).join() === added.join(), 'M23: completed, partial, then queued by progress')
+    await execute('document.getElementById("library-sort-direction").click()')
+    await waitUntil(async () => (await visible()).join() === [...added].reverse().join(), 'M23: ascending progress reverses the order')
+    await select('library-sort', 'queue')
     await cap(2)
     await waitUntil(async () => (await rows()).filter(partial).length === 2,
       'M10: two independent downloads made partial progress while both remained active')

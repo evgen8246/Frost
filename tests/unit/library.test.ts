@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest'
+import { visibleTorrents } from '../../src/library'
+import { adjacentQueuePosition, queueLength, type Torrent } from '../../src/transfers'
+
+function row(name: string, position: number | null, changes: Partial<Torrent> = {}): Torrent {
+  return {
+    id: name, name, queuePosition: position, status: 'downloading', totalBytes: 1000, downloadedBytes: 0,
+    downloadBps: 0, uploadBps: 0, peers: 0, seeds: null, etaSeconds: null, ratio: null, error: null, ...changes,
+  }
+}
+
+const torrents = [
+  row('Альфа.iso', 0, { downloadBps: 9, downloadedBytes: 501 }),
+  row('Бета.iso', 1, { status: 'paused', totalBytes: 90, downloadedBytes: 45 }),
+  row('Альфа HD', 2, { status: 'queued', downloadBps: 0, downloadedBytes: 503 }),
+  row('Film', null, { status: 'seeding', totalBytes: 200, downloadedBytes: 200, uploadBps: 20 }),
+  row('Archive', null, { status: 'paused', totalBytes: 10, downloadedBytes: 10 }),
+]
+const ids = (rows: Torrent[]) => rows.map(torrent => torrent.id)
+
+describe('library view', () => {
+  it('combines a case-insensitive name match with the selected status and clears both', () => {
+    expect(ids(visibleTorrents(torrents, '  АЛьФа ', 'queued', 'queue', false))).toEqual(['Альфа HD'])
+    expect(visibleTorrents(torrents, 'Film', 'paused', 'queue', false)).toEqual([])
+    expect(ids(visibleTorrents(torrents, '', 'all', 'queue', false))).toEqual(ids(torrents))
+  })
+
+  it('includes paused completed files and seeds in the completed filter', () => {
+    expect(ids(visibleTorrents(torrents, '', 'completed', 'queue', false))).toEqual(['Film', 'Archive'])
+  })
+
+  it('sorts rates, size and progress numerically and uses queue order for ties', () => {
+    const original = ids(torrents)
+    expect(ids(visibleTorrents(torrents, '', 'all', 'totalBytes', true))).toEqual(['Archive', 'Бета.iso', 'Film', 'Альфа.iso', 'Альфа HD'])
+    expect(ids(visibleTorrents(torrents, '', 'all', 'downloadBps', false))[0]).toBe('Альфа.iso')
+    expect(ids(visibleTorrents(torrents, '', 'all', 'uploadBps', false))[0]).toBe('Film')
+    expect(ids(visibleTorrents(torrents, '', 'all', 'progress', false))).toEqual(['Film', 'Archive', 'Альфа HD', 'Альфа.iso', 'Бета.iso'])
+    expect(ids(torrents)).toEqual(original)
+  })
+
+  it('keeps actual queue coordinates when only one search result remains', () => {
+    const queueCount = queueLength(torrents)
+    const [visible] = visibleTorrents(torrents, 'HD', 'all', 'progress', false)
+    expect(queueCount).toBe(3)
+    expect(adjacentQueuePosition(visible.queuePosition, 'up', queueCount)).toBe(1)
+    expect(adjacentQueuePosition(visible.queuePosition, 'down', queueCount)).toBeNull()
+  })
+})

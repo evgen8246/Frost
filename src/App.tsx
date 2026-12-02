@@ -2,7 +2,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { Inbox, Minus, Plus, Snowflake, Square, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Inbox, Minus, Plus, Snowflake, Square, X } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { type WindowAction, runWindowAction } from './windowActions'
 import { type Torrent } from './transfers'
@@ -10,7 +10,8 @@ import { TransferRow } from './TransferRow'
 import { AddTorrentDialog } from './AddTorrentDialog'
 import { droppedTorrent, type Preview, type TorrentSource } from './torrentPreview'
 import { subscribeToTray } from './trayEvents'
-import { formatBytes } from './transfers'
+import { formatBytes, queueLength } from './transfers'
+import { visibleTorrents, type LibraryFilter, type LibrarySort } from './library'
 
 type SessionStats = {
   downloadBps: number
@@ -33,6 +34,12 @@ export function App() {
   const opening = useRef(false)
   const [torrents, setTorrents] = useState<Torrent[]>([])
   const [stats, setStats] = useState<SessionStats | null>(null)
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState<LibraryFilter>('all')
+  const [sort, setSort] = useState<LibrarySort>('queue')
+  const [ascending, setAscending] = useState(false)
+  const visible = visibleTorrents(torrents, search, filter, sort, ascending)
+  const queueCount = queueLength(torrents)
 
   useEffect(() => {
     let active = true
@@ -171,15 +178,48 @@ export function App() {
             {adding ? 'Открываю…' : 'Открыть'}
           </button>
         </form>}
-        <section className={torrents.length ? 'library populated' : 'library'} aria-label="Библиотека">
-          {torrents.length ? (
+        <div className="library-tools">
+          <input id="library-search" type="search" aria-label="Поиск по названию" placeholder="Поиск по названию"
+            value={search} onChange={event => setSearch(event.currentTarget.value)} />
+          <select id="library-filter" aria-label="Фильтр по состоянию" value={filter}
+            onChange={event => setFilter(event.currentTarget.value as LibraryFilter)}>
+            <option value="all">Все состояния</option>
+            <option value="downloading">Загрузки</option>
+            <option value="seeding">Раздачи</option>
+            <option value="completed">Готовые</option>
+            <option value="paused">Пауза</option>
+            <option value="queued">В очереди</option>
+            <option value="checking">Проверка файлов</option>
+            <option value="error">Ошибки</option>
+          </select>
+          <select id="library-sort" aria-label="Сортировка" value={sort}
+            onChange={event => setSort(event.currentTarget.value as LibrarySort)}>
+            <option value="queue">По очереди</option>
+            <option value="downloadBps">По скорости загрузки</option>
+            <option value="uploadBps">По скорости отдачи</option>
+            <option value="totalBytes">По размеру</option>
+            <option value="progress">По прогрессу</option>
+          </select>
+          {sort !== 'queue' && <button id="library-sort-direction" type="button" className="secondary"
+            title={ascending ? 'Сортировать по убыванию' : 'Сортировать по возрастанию'}
+            aria-label={ascending ? 'Сортировать по убыванию' : 'Сортировать по возрастанию'}
+            onClick={() => setAscending(value => !value)}>
+            {ascending ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+          </button>}
+        </div>
+        <section className={visible.length ? 'library populated' : 'library'} aria-label="Библиотека">
+          {visible.length ? (
             <ul className="transfers">
-              {torrents.map(torrent => <TransferRow key={torrent.id} torrent={torrent} count={torrents.length} onError={setError} />)}
+              {visible.map(torrent => <TransferRow key={torrent.id} torrent={torrent} queueLength={queueCount} onError={setError} />)}
             </ul>
           ) : (
             <div className="empty">
               <div className="empty-icon"><Inbox size={26} aria-hidden="true" /></div>
-              <h2>Библиотека пуста</h2>
+              <h2>{torrents.length ? 'Совпадений нет' : 'Библиотека пуста'}</h2>
+              {torrents.length > 0 && <button type="button" className="secondary" onClick={() => {
+                setSearch('')
+                setFilter('all')
+              }}>Сбросить поиск и фильтр</button>}
             </div>
           )}
         </section>

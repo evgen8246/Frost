@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adjacentQueuePosition, availableTransferToggle, formatBytes, formatEta, progressPercent, transferRequest } from '../../src/transfers'
+import { adjacentQueuePosition, availableTransferToggle, queueLength, formatBytes, formatEta, progressPercent, transferRequest } from '../../src/transfers'
 
 describe('transfer display', () => {
   it('distinguishes an unknown ETA from zero and displays hours', () => {
@@ -54,5 +54,18 @@ describe('transfer display', () => {
     expect(adjacentQueuePosition(2, 'down', 3)).toBeNull()
     expect(adjacentQueuePosition(0, 'down', 1)).toBeNull()
     expect(adjacentQueuePosition(5, 'up', 5)).toBeNull()
+  })
+
+  it('offers no queue moves for torrents outside the queue', () => {
+    expect(adjacentQueuePosition(null, 'up', 3)).toBeNull()
+    expect(adjacentQueuePosition(null, 'down', 3)).toBeNull()
+  })
+
+  it('counts only torrents that are in the queue, not the whole library', () => {
+    const rows = [{ queuePosition: 0 }, { queuePosition: 1 }, { queuePosition: null }, { queuePosition: null }]
+    expect(queueLength(rows)).toBe(2)
+    // The last queued torrent cannot move down even though seeding rows follow it.
+    expect(adjacentQueuePosition(1, 'down', queueLength(rows))).toBeNull()
+    expect(adjacentQueuePosition(1, 'up', queueLength(rows))).toBe(0)
   })
 })

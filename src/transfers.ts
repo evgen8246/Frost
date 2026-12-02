@@ -10,7 +10,8 @@ export interface Torrent {
   seeds: number | null
   etaSeconds: number | null
   ratio: number | null
-  queuePosition: number
+  /** Place in the download queue; null when the torrent is not in it (seeding, failed, ...). */
+  queuePosition: number | null
   error: string | null
 }
 
@@ -44,9 +45,14 @@ export function availableTransferToggle(status: Torrent['status']) {
   return null
 }
 
-export function adjacentQueuePosition(current: number, direction: 'up' | 'down', count: number) {
+export function queueLength(torrents: readonly Pick<Torrent, 'queuePosition'>[]) {
+  return torrents.filter(torrent => torrent.queuePosition !== null).length
+}
+
+export function adjacentQueuePosition(current: number | null, direction: 'up' | 'down', length: number) {
+  if (current === null) return null
   const target = current + (direction === 'up' ? -1 : 1)
-  return current >= 0 && current < count && target >= 0 && target < count ? target : null
+  return current >= 0 && current < length && target >= 0 && target < length ? target : null
 }
 
 export function transferRequest(action: 'pause' | 'resume' | 'recheck' | 'remove' | 'deleteConfirmed', id: string) {

@@ -6,7 +6,7 @@ use tauri::{
     AppHandle, Emitter, Manager,
 };
 
-fn show_window(app: AppHandle) -> Result<(), String> {
+pub(crate) fn show_window(app: AppHandle) -> Result<(), String> {
     let win = app
         .get_webview_window("main")
         .ok_or("Не удалось найти окно Frost.")?;

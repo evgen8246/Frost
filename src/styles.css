@@ -93,6 +93,18 @@ h1 { margin: 0; font-size: 27px; font-weight: 650; }
 }
 .empty h2 { margin: 0; font-weight: 550; font-size: 16px; }
 .library.populated { display: block; }
+.library-tools { display: flex; align-items: stretch; gap: 8px; margin-bottom: 12px; }
+.library-tools input, .library-tools select {
+  border: 1px solid #3a465a;
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: #1d222e;
+  color: inherit;
+  font: inherit;
+}
+.library-tools input { min-width: 80px; flex: 1; }
+.library-tools button { display: grid; place-items: center; }
+.empty button { margin-top: 12px; }
 .transfers { display: grid; gap: 10px; margin: 0; padding: 14px; list-style: none; }
 .transfer {
   min-width: 0;
