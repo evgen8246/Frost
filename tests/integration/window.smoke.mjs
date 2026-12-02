@@ -6,12 +6,20 @@ import { mkdir, open, readFile, statfs, unlink, writeFile } from 'node:fs/promis
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { encode, startLeecher, startSwarm } from './swarm.mjs'
+import { nativeProfilePid, useNativeTray } from './windows-tray.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = process.argv[3]
 const driver = process.env.FROST_WEBDRIVER_URL ?? 'http://127.0.0.1:4444'
+const realTray = process.env.FROST_REAL_TRAY === '1'
+const trayLabels = { open: 'Открыть Frost', pause: 'Приостановить все', resume: 'Возобновить все', quit: 'Выйти из приложения' }
+let nativeProcess
 async function tray(menuItem) {
   if (menuItem !== undefined) {
+    if (realTray) {
+      await useNativeTray(trayLabels[menuItem])
+      return
+    }
     if (menuItem === 'quit') {
       // Let WebDriver return before the tray action tears down its WebView.
       await execute(`
@@ -30,7 +38,13 @@ async function tray(menuItem) {
   return { pid, running: processIsRunning(pid), visible }
 }
 
-function getProcessId() {
+async function getProcessId() {
+  if (realTray) {
+    if (nativeProcess?.session !== path) {
+      nativeProcess = { session: path, pid: await nativeProfilePid(binary, resolve(profile)) }
+    }
+    return nativeProcess.pid
+  }
   return execute('return window.__TAURI_INTERNALS__.invoke("qa_process_id")')
 }
 

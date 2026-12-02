@@ -63,7 +63,19 @@ jobs:
           printf '%s\r\n' '@echo off' 'C:\OEM\pwsh\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File C:\OEM\windows11-guest.ps1 > Z:\windows11.log 2>&1' '>Z:\windows11.result echo %ERRORLEVEL%' > guest-input/install.bat
           password=$(openssl rand -hex 16)
           echo "::add-mask::$password"
-          trap 'docker logs --tail 50 frost-win11 || true; docker rm -f frost-win11 >/dev/null 2>&1 || true' EXIT
+          cleanup() {
+            local status=$?
+            local log
+            log=$(docker logs --tail 35 frost-win11 2>&1 || true)
+            if ((status != 0)); then
+              log=${log//%/%25}
+              log=${log//$'\r'/%0D}
+              log=${log//$'\n'/%0A}
+              printf '::notice title=Windows 11 boot log::%s\n' "$log"
+            fi
+            docker rm -f frost-win11 >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
           docker run --detach --name frost-win11 \
             --device=/dev/kvm --device=/dev/net/tun --cap-add=NET_ADMIN \
             -e VERSION=11e -e RAM_SIZE=6G -e CPU_CORES=3 -e DISK_SIZE=64G \

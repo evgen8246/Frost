@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { startSwarm } from './swarm.mjs'
+import { useNativeTray } from './windows-tray.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = process.argv[3]
@@ -70,6 +71,7 @@ try {
   execute = await openSession()
   originalSettings = await invoke('get_settings')
   assert.equal(await execute('return document.querySelector("h1")?.textContent'), 'Все торренты')
+  if (process.env.FROST_REAL_TRAY === '1') await useNativeTray('Выйти из приложения', true)
   const initialSurface = await execute(`
     return getComputedStyle(document.querySelector('.library')).backgroundColor;
   `)
@@ -152,6 +154,7 @@ try {
     return Math.abs(Number(getComputedStyle(document.documentElement)
       .getPropertyValue('--frost-opacity').trim()) - 0.73) < 0.001;
   `), 'M27: opacity took effect after restart')
+  if (process.env.FROST_REAL_TRAY === '1') await useNativeTray('Quit Frost', true)
   console.log('M25–M27: opacity and language saved, restored, and applied after restart.')
   console.log('Manual M25 check: disable Windows Transparency effects and confirm the opaque setting remains readable.')
   console.log('Manual M26 check: inspect the native Windows tray menu in both RU and EN.')

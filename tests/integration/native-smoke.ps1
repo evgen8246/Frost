@@ -4,6 +4,7 @@ param(
   [Parameter(Mandatory)][string]$Edge,
   [string]$Node = 'node',
   [string]$Directory = [IO.Path]::GetTempPath(),
+  [switch]$UseNativeTray,
   [string[]]$Cases = @(
     'recovery', 'torrent actions', 'queue and statistics', 'tray', 'outage', 'capacity', 'full disk',
     'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance'
@@ -14,6 +15,8 @@ $PSNativeCommandUseErrorActionPreference = $false
 $ErrorActionPreference = 'Stop'
 $failed = @()
 $passed = @()
+$env:FROST_REAL_TRAY = [string][int][bool]$UseNativeTray
+$env:FROST_TRAY_PWSH = (Get-Process -Id $PID).Path
 $scenarios = [ordered]@{
   recovery = 'window'
   'torrent actions' = 'window'

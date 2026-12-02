@@ -37,15 +37,15 @@ $edge = & .\tests\integration\edge-driver.ps1 -Directory $env:RUNNER_TEMP
 $driver = Join-Path $PSScriptRoot 'tauri-driver.exe'
 $node = Join-Path $PSScriptRoot 'node.exe'
 try {
-  & .\tests\integration\native-smoke.ps1 -Binary $installed -TauriDriver $driver -Edge $edge -Node $node `
-    -Cases @('torrent actions', 'outage', 'capacity', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
+  & .\tests\integration\native-smoke.ps1 -Binary $installed -TauriDriver $driver -Edge $edge -Node $node -UseNativeTray `
+    -Cases @('recovery', 'torrent actions', 'tray', 'outage', 'capacity', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
 } catch {
   $failed += 'installed WebView2 scenarios'
   Write-Host "::error title=Windows 11 installed scenarios::$($_.Exception.Message)"
 }
 try {
   & .\tests\integration\native-smoke.ps1 -Binary (Join-Path $PSScriptRoot 'frost.exe') `
-    -TauriDriver $driver -Edge $edge -Node $node -Cases @('recovery', 'queue and statistics', 'tray')
+    -TauriDriver $driver -Edge $edge -Node $node -Cases @('queue and statistics')
 } catch {
   $failed += 'diagnostic WebView2 scenarios'
   Write-Host "::error title=Windows 11 diagnostic scenarios::$($_.Exception.Message)"
@@ -59,5 +59,11 @@ $background = Start-Process (Join-Path $PSScriptRoot 'node.exe') -ArgumentList @
 if ($background.ExitCode -ne 0) {
   $failed += 'background startup and notifications'
   Write-Host "::error title=Windows 11 background startup and notifications::Node exited with $($background.ExitCode)"
+}
+try {
+  & .\tests\integration\installed-standard-user.ps1 -Installer $installer
+} catch {
+  $failed += 'standard-user setup and removal'
+  Write-Host "::error title=Windows 11 Q09::$($_.Exception.Message)"
 }
 if ($failed.Count) { throw "Windows 11 scenarios failed: $($failed -join ', ')" }
