@@ -3,8 +3,8 @@ import { createSocket } from 'node:dgram'
 import { once } from 'node:events'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { mkdir, open, readFile, statfs, unlink, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -776,6 +776,53 @@ async function verifyPeerOutage() {
   }
 }
 
+async function verifyFullDisk(reserve) {
+  assert.ok(isAbsolute(reserve) && basename(reserve) === 'frost-disk-full.reserve',
+    'Q08: provide the absolute path to the reserve file on the isolated volume')
+  const downloadDir = dirname(reserve)
+  const swarm = await startSwarm({ pieceCount: 128 })
+  const metadata = join(resolve(profile), swarm.name + '.torrent')
+  const invoke = (name, args = {}) =>
+    execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args)
+  const snapshot = async () => (await invoke('list_torrents')).find(row => row.id === swarm.id)
+  try {
+    const space = await statfs(downloadDir)
+    const totalBytes = swarm.files.reduce((sum, file) => sum + file.bytes.length, 0)
+    assert.ok(space.bavail * space.bsize < totalBytes, 'Q08: the test volume has less free space than the payload')
+    await writeFile(metadata, swarm.torrent)
+    let problem
+    try {
+      await invoke('add_torrent', { path: metadata, downloadDir })
+    } catch (error) {
+      problem = error.message
+    }
+    if (!problem) {
+      problem = await waitUntil(async () => {
+        const row = await snapshot()
+        return row?.status === 'error' && row.error
+      }, 'Q08: the torrent entered an error state when the volume filled')
+    }
+    assert.match(problem, /os error (39|112)\b/i, 'Q08: Windows reported insufficient disk space')
+    assert.ok((await invoke('get_session_stats')).activeDownloads === 0,
+      'Q08: the failed download freed its active slot')
+
+    await unlink(reserve)
+    if (await snapshot()) {
+      await invoke('recheck_torrent', { id: swarm.id })
+    } else {
+      await invoke('add_torrent', { path: metadata, downloadDir })
+    }
+    await waitUntil(async () => (await snapshot())?.status === 'seeding',
+      'Q08: the download completed after freeing space and retrying')
+    for (const file of swarm.files) {
+      assert.deepEqual(await readFile(join(downloadDir, swarm.id, file.name)), file.bytes)
+    }
+    console.log('Q08: the full-volume error was reported and retry after freeing space verified every payload.')
+  } finally {
+    await swarm.close()
+  }
+}
+
 let scenarioFailed = false
 try {
   path = await openSession()
@@ -820,6 +867,8 @@ try {
       await verifyCapacity()
     } else if (process.env.FROST_OUTAGE_ONLY === '1') {
       await verifyPeerOutage()
+    } else if (process.env.FROST_DISK_FULL_RESERVE) {
+      await verifyFullDisk(process.env.FROST_DISK_FULL_RESERVE)
     } else {
       if (process.env.FROST_I08_ONLY !== '1') {
         await verifyDownload()
