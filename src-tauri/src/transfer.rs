@@ -119,6 +119,7 @@ impl Library {
 
     pub async fn stop(&self) {
         let _guard = self.mutations.lock().await;
+        crate::desktop::trace_shutdown("library mutation lock acquired");
         self.session.stop().await;
     }
 

@@ -1,14 +1,59 @@
 use crate::transfer::Library;
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{
     menu::{Menu, MenuBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager,
+    AppHandle, Emitter, ExitRequestApi, Manager,
 };
 
 use tauri_plugin_dialog::DialogExt;
 
 pub(crate) struct StartupWarning(pub std::sync::Mutex<Option<String>>);
+
+#[derive(Debug, Default, PartialEq, Eq)]
+enum ShutdownState {
+    #[default]
+    Running,
+    Stopping,
+    Stopped,
+}
+
+#[derive(Default)]
+pub(crate) struct Shutdown(Mutex<ShutdownState>);
+
+impl ShutdownState {
+    fn start(&mut self) -> bool {
+        if *self != Self::Running {
+            return false;
+        }
+        *self = Self::Stopping;
+        true
+    }
+}
+
+pub(crate) fn on_exit_requested(app: &AppHandle, api: ExitRequestApi, code: Option<i32>) {
+    let shutdown = app.state::<Shutdown>();
+    let mut state = shutdown.0.lock().unwrap();
+    if *state == ShutdownState::Stopped {
+        return;
+    }
+    api.prevent_exit();
+    if !state.start() {
+        return;
+    }
+    drop(state);
+
+    // Stop transfers while the desktop event loop can still service WebView and tray work.
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        trace_shutdown("stopping library");
+        app.state::<Library>().stop().await;
+        trace_shutdown("library stopped");
+        *app.state::<Shutdown>().0.lock().unwrap() = ShutdownState::Stopped;
+        app.exit(code.unwrap_or(0));
+    });
+}
 
 pub(crate) fn trace_shutdown(_stage: &str) {
     #[cfg(feature = "qa-controls")]
@@ -48,7 +93,6 @@ pub(crate) fn show_window(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn shutdown(app: AppHandle) {
-    // The Exit handler joins Library::stop before the process terminates.
     trace_shutdown("shutdown command");
     app.exit(0);
 }
@@ -205,6 +249,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         let mut last_error = None;
         let mut completed = std::collections::HashSet::new();
         loop {
+            if *app.state::<Shutdown>().0.lock().unwrap() != ShutdownState::Running {
+                break;
+            }
             let library = app.state::<Library>();
             let error = library.tick_queue().await.err();
             if error != last_error {
@@ -254,7 +301,18 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{tooltip, wants_acrylic};
+    use super::{tooltip, wants_acrylic, ShutdownState};
+
+    #[test]
+    fn library_shutdown_starts_only_once() {
+        let mut state = ShutdownState::default();
+        assert!(state.start());
+        assert_eq!(state, ShutdownState::Stopping);
+        assert!(!state.start());
+        state = ShutdownState::Stopped;
+        assert!(!state.start());
+        assert_eq!(state, ShutdownState::Stopped);
+    }
 
     #[test]
     fn opacity_and_system_preference_must_both_allow_acrylic() {

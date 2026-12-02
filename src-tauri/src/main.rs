@@ -96,6 +96,7 @@ fn main() {
     }
     tauri::Builder::default()
         .manage(sources::PendingSources::new(initial))
+        .manage(desktop::Shutdown::default())
         .plugin(tauri_plugin_single_instance::init(sources::receive))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -137,14 +138,11 @@ fn main() {
         .build(context)
         .unwrap_or_else(|error| fatal(&format!("Не удалось запустить Frost.\n\n{error}")))
         .run(|handle, event| match event {
-            tauri::RunEvent::ExitRequested { .. } => desktop::trace_shutdown("exit requested"),
-            tauri::RunEvent::Exit => {
-                desktop::trace_shutdown("exit event");
-                if let Some(library) = handle.try_state::<transfer::Library>() {
-                    tauri::async_runtime::block_on(library.stop());
-                }
-                desktop::trace_shutdown("library stopped");
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
+                desktop::trace_shutdown("exit requested");
+                desktop::on_exit_requested(handle, api, code);
             }
+            tauri::RunEvent::Exit => desktop::trace_shutdown("exit event"),
             _ => {}
         });
 }
