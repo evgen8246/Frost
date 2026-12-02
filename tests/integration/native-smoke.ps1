@@ -4,17 +4,24 @@ param(
   [Parameter(Mandatory)][string]$Edge,
   [string]$Node = 'node',
   [string]$Directory = [IO.Path]::GetTempPath(),
-  [string[]]$Cases = @('transfers', 'outage', 'capacity', 'full disk', 'UDP', 'DHT', 'PEX', 'appearance')
+  [string[]]$Cases = @(
+    'recovery', 'torrent actions', 'queue and statistics', 'tray', 'outage', 'capacity', 'full disk',
+    'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance'
+  )
 )
 
 $PSNativeCommandUseErrorActionPreference = $false
 $ErrorActionPreference = 'Stop'
 $failed = @()
 $scenarios = [ordered]@{
-  transfers = 'window'
+  recovery = 'window'
+  'torrent actions' = 'window'
+  'queue and statistics' = 'window'
+  tray = 'window'
   outage = 'window'
   capacity = 'window'
   'full disk' = 'window'
+  HTTPS = 'window'
   UDP = 'window'
   DHT = 'window'
   PEX = 'pex'
@@ -22,6 +29,10 @@ $scenarios = [ordered]@{
 }
 foreach ($scenario in $Cases) {
   $env:FROST_PROFILE_DIR = Join-Path $Directory "frost-$([guid]::NewGuid())"
+  $env:FROST_RECOVERY_ONLY = [string][int]($scenario -eq 'recovery')
+  $env:FROST_ACTIONS_ONLY = [string][int]($scenario -eq 'torrent actions')
+  $env:FROST_I11_ONLY = [string][int]($scenario -eq 'queue and statistics')
+  $env:FROST_I08_ONLY = [string][int]($scenario -eq 'tray')
   $env:FROST_OUTAGE_ONLY = [string][int]($scenario -eq 'outage')
   $env:FROST_CAPACITY_ONLY = [string][int]($scenario -eq 'capacity')
   $env:FROST_UDP_ONLY = [string][int]($scenario -eq 'UDP')
@@ -30,11 +41,25 @@ foreach ($scenario in $Cases) {
   New-Item -ItemType Directory -Path $env:FROST_PROFILE_DIR | Out-Null
   $driver = $null
   $imagePath = $null
+  $certificate = $null
   try {
     Write-Host "Running Frost scenario: $scenario"
     if ($scenario -eq 'full disk') {
       $imagePath = Join-Path $env:FROST_PROFILE_DIR 'frost-test.vhd'
       $env:FROST_DISK_FULL_RESERVE = & (Join-Path $PSScriptRoot "full-volume.ps1") -ImagePath $imagePath
+    }
+    if ($scenario -eq 'HTTPS') {
+      $certificate = New-SelfSignedCertificate -Type Custom -Subject 'CN=Frost QA loopback' `
+        -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy Exportable `
+        -KeyUsage DigitalSignature, KeyEncipherment -NotAfter (Get-Date).AddDays(1) `
+        -TextExtension @('2.5.29.17={text}IPAddress=127.0.0.1', '2.5.29.37={text}1.3.6.1.5.5.7.3.1')
+      $public = Join-Path $env:FROST_PROFILE_DIR 'tracker.cer'
+      $env:FROST_QA_TLS_PFX = Join-Path $env:FROST_PROFILE_DIR 'tracker.pfx'
+      $env:FROST_QA_TLS_PASSWORD = [guid]::NewGuid().ToString('N')
+      $password = ConvertTo-SecureString $env:FROST_QA_TLS_PASSWORD -AsPlainText -Force
+      Export-Certificate -Cert $certificate -FilePath $public | Out-Null
+      Import-Certificate -FilePath $public -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+      Export-PfxCertificate -Cert $certificate -FilePath $env:FROST_QA_TLS_PFX -Password $password | Out-Null
     }
     $driver = Start-Process $TauriDriver -ArgumentList "--native-driver `"$edge`"" -PassThru -NoNewWindow
     $ready = $false
@@ -74,6 +99,14 @@ foreach ($scenario in $Cases) {
       $image = Get-DiskImage -ImagePath $imagePath
       if ($image.Attached) { Dismount-DiskImage -ImagePath $imagePath | Out-Null }
       Remove-Item -LiteralPath $imagePath
+    }
+    if ($certificate) {
+      foreach ($store in 'Root', 'My') {
+        $location = "Cert:\CurrentUser\$store\$($certificate.Thumbprint)"
+        if (Test-Path -LiteralPath $location) { Remove-Item -LiteralPath $location }
+      }
+      Remove-Item -LiteralPath $env:FROST_QA_TLS_PFX -ErrorAction SilentlyContinue
+      Remove-Item Env:FROST_QA_TLS_PFX, Env:FROST_QA_TLS_PASSWORD -ErrorAction SilentlyContinue
     }
   }
 }

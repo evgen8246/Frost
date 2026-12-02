@@ -492,10 +492,12 @@ async function verifyMagnetAndDrop() {
 }
 
 async function verifySingleTracker(protocol) {
-  const tls = protocol === 'HTTPS' ? {
-    cert: await readFile(process.env.FROST_QA_TLS_CERT),
-    key: await readFile(process.env.FROST_QA_TLS_KEY),
-  } : undefined
+  let tls
+  if (protocol === 'HTTPS') {
+    tls = process.env.FROST_QA_TLS_PFX
+      ? { pfx: await readFile(process.env.FROST_QA_TLS_PFX), passphrase: process.env.FROST_QA_TLS_PASSWORD }
+      : { cert: await readFile(process.env.FROST_QA_TLS_CERT), key: await readFile(process.env.FROST_QA_TLS_KEY) }
+  }
   const swarm = await startSwarm({ udp: protocol === 'UDP', tls })
   const metadata = join(resolve(profile), swarm.name + '.torrent')
   const invoke = (name, args = {}) =>
@@ -513,6 +515,12 @@ async function verifySingleTracker(protocol) {
   } finally {
     await swarm.close()
   }
+}
+
+async function verifyTorrentActions() {
+  await verifyRecheckAndRemoval()
+  await verifySelection()
+  await verifyMagnetAndDrop()
 }
 
 async function verifyQueue() {
@@ -631,6 +639,7 @@ async function verifySpeedLimits() {
       const active = rows.find(row => row.id === swarm.id)
       if (!active || active[field] <= 0 || !rows.some(row => row.id === idle && row[field] === 0) ||
         (await stats())[field] <= 0) return false
+      assert.ok(active.peers > 0, `M13: active ${direction} counts the connected test peer`)
       assert.equal(active.etaSeconds, direction === 'download'
         ? Math.ceil((active.totalBytes - active.downloadedBytes) / active.downloadBps) : null, 'M14: ETA matches transfer state and speed')
       if (active.downloadedBytes > 0) {
@@ -884,10 +893,14 @@ try {
         assert.deepEqual(await readFile(join(resolve(profile), 'downloads', dht.swarm.id, file.name)), file.bytes)
       }
       console.log('M09: trackerless magnet found its peer via DHT and payloads match.')
-    } else if (process.env.FROST_QA_TLS_CERT) {
+    } else if (process.env.FROST_QA_TLS_CERT || process.env.FROST_QA_TLS_PFX) {
       await verifySingleTracker('HTTPS')
     } else if (process.env.FROST_UDP_ONLY === '1') {
       await verifySingleTracker('UDP')
+    } else if (process.env.FROST_RECOVERY_ONLY === '1') {
+      await verifyDownload()
+    } else if (process.env.FROST_ACTIONS_ONLY === '1') {
+      await verifyTorrentActions()
     } else if (process.env.FROST_I11_ONLY === '1') {
       await verifyQueue()
       await verifySpeedLimits()
@@ -901,11 +914,7 @@ try {
     } else {
       if (process.env.FROST_I08_ONLY !== '1') {
         await verifyDownload()
-        await verifyRecheckAndRemoval()
-        await verifySelection()
-        await verifyMagnetAndDrop()
-      }
-      if (process.env.FROST_I08_ONLY !== '1') {
+        await verifyTorrentActions()
         await verifyQueue()
         await verifySpeedLimits()
       }
