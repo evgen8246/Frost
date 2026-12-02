@@ -22,7 +22,7 @@ custom-protocol = ["tauri/custom-protocol"]
 qa-controls = []
 
 [profile.dev]
-debug = 0
+debug = "line-tables-only"
 
 [profile.release]
 strip = true

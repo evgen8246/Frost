@@ -17,6 +17,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 pub(super) struct Payload {
+    root: PathBuf,
     // Keep each checked directory in place until all operations on its children finish.
     directories: HashMap<PathBuf, File>,
     files: Vec<File>,
@@ -46,12 +47,13 @@ impl Payload {
             return Err("Некорректная папка торрента.".into());
         }
         let mut payload = Self {
+            root: root.to_owned(),
             directories: HashMap::new(),
             files: Vec::new(),
         };
         let ancestors: Vec<_> = root.ancestors().filter(|p| p.is_absolute()).collect();
         for dir in ancestors.into_iter().rev() {
-            if !payload.lock_directory(dir, false)? {
+            if !payload.lock_directory(dir, false, delete && dir == root)? {
                 if delete && dir == root {
                     return Ok(payload);
                 }
@@ -67,7 +69,7 @@ impl Payload {
             let mut missing_dir = false;
             for component in &parts[..parts.len() - 1] {
                 path.push(component);
-                if !payload.lock_directory(&path, !delete)? {
+                if !payload.lock_directory(&path, !delete, delete)? {
                     missing_dir = true;
                     break;
                 }
@@ -123,13 +125,18 @@ impl Payload {
         Ok(payload)
     }
 
-    fn lock_directory(&mut self, path: &Path, create: bool) -> Result<bool, String> {
+    fn lock_directory(
+        &mut self,
+        path: &Path,
+        create: bool,
+        allow_delete: bool,
+    ) -> Result<bool, String> {
         if self.directories.contains_key(path) {
             return Ok(true);
         }
         let mut options = OpenOptions::new();
         options
-            .access_mode(FILE_READ_ATTRIBUTES)
+            .access_mode(FILE_READ_ATTRIBUTES | if allow_delete { DELETE } else { 0 })
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS);
         let file = match options.open(path) {
@@ -151,7 +158,7 @@ impl Payload {
         Ok(true)
     }
 
-    pub(super) fn delete_files(&self) -> Result<(), String> {
+    pub(super) fn delete_files(mut self) -> Result<(), String> {
         let action = FILE_DISPOSITION_INFO { DeleteFile: true };
         for file in &self.files {
             // Delete the validated file through its handle, with all parent directories pinned.
@@ -168,6 +175,30 @@ impl Payload {
                     "Не удалось удалить файл. {}",
                     io::Error::last_os_error()
                 ));
+            }
+        }
+        // Close file handles first so Windows unlinks them before empty directories are pruned.
+        self.files.clear();
+
+        let mut owned_dirs: Vec<PathBuf> = self
+            .directories
+            .keys()
+            .filter(|dir| dir.starts_with(&self.root))
+            .cloned()
+            .collect();
+        owned_dirs.sort_by(|a, b| b.components().count().cmp(&a.components().count()));
+
+        for dir_path in owned_dirs {
+            if let Some(dir_handle) = self.directories.remove(&dir_path) {
+                let _ = unsafe {
+                    SetFileInformationByHandle(
+                        dir_handle.as_raw_handle(),
+                        FileDispositionInfo,
+                        (&action as *const FILE_DISPOSITION_INFO).cast(),
+                        std::mem::size_of_val(&action) as u32,
+                    )
+                };
+                drop(dir_handle);
             }
         }
         Ok(())
@@ -215,11 +246,35 @@ mod tests {
         fs::remove_file(&shared).unwrap();
         let payload = Payload::open(&folder, &id, &files, true).unwrap();
         payload.delete_files().unwrap();
-        drop(payload);
         assert!(!known.exists());
         assert_eq!(fs::read(&extra).unwrap(), b"user");
         fs::remove_file(extra).unwrap();
         fs::remove_dir(&folder).unwrap();
         fs::remove_dir(folder.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn deletion_prunes_empty_subdirectories_and_root_folder() {
+        let id = "b".repeat(40);
+        let base = std::env::temp_dir().join(format!(
+            "frost-payload-prune-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let folder = base.join(&id);
+        fs::create_dir_all(folder.join("sub/nested")).unwrap();
+        fs::write(folder.join("sub/nested/item.bin"), b"1").unwrap();
+        let files = vec![TorrentFile {
+            index: 0,
+            path: "sub/nested/item.bin".into(),
+            size_bytes: 1,
+            selected: true,
+        }];
+        let payload = Payload::open(&folder, &id, &files, true).unwrap();
+        payload.delete_files().unwrap();
+        assert!(!folder.exists());
+        fs::remove_dir(&base).unwrap();
     }
 }

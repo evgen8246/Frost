@@ -51,7 +51,9 @@ impl Library {
                 .remove(&hash.as_string());
         }
         let Some(handle) = self.session.get(hash.into()) else {
-            return self.store.lock().unwrap().remove(&hash.as_string());
+            self.store.lock().unwrap().remove(&hash.as_string())?;
+            self.recheck_errors.lock().unwrap().remove(&hash.as_string());
+            return Ok(());
         };
         if delete_files {
             require_ready(&handle)?;
@@ -71,6 +73,7 @@ impl Library {
             .await
             .map_err(message)?;
         self.store.lock().unwrap().remove(&hash.as_string())?;
+        self.recheck_errors.lock().unwrap().remove(&hash.as_string());
         self.schedule_locked().await
     }
 
@@ -418,5 +421,41 @@ mod tests {
                 .expect("stop() must not wait for a running recheck");
         });
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn remove_clears_recheck_error_even_without_journal() {
+        let root = std::env::temp_dir().join(format!(
+            "frost-recheck-ghost-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        tauri::async_runtime::block_on(async {
+            let library = Library::new(root.join("downloads"), root.join("state"))
+                .await
+                .unwrap();
+            let bytes = b"d4:infod6:lengthi3e4:name3:abc12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxee".to_vec();
+            let added = add_bytes(&library, bytes, None, None, None).await.unwrap();
+            let hash = parse_id(&added.id).unwrap();
+            library
+                .session
+                .get(hash.into())
+                .unwrap()
+                .wait_until_initialized()
+                .await
+                .unwrap();
+
+            let _ = library.record_recheck(&added.id, Err("Ошибка проверки.".into()));
+            assert!(!library.state.join(format!("{}.recheck", added.id)).exists());
+            assert_eq!(library.rows().len(), 1);
+            assert_eq!(library.rows()[0].status, "error");
+
+            library.remove(&added.id, false).await.unwrap();
+            assert!(library.rows().is_empty());
+            library.stop().await;
+        });
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
