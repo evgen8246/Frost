@@ -32,14 +32,17 @@ jobs:
         shell: pwsh
         run: |
           $edge = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
+          $PSNativeCommandUseErrorActionPreference = $false
           $failed = @()
           foreach ($scenario in @('transfers', 'outage', 'capacity')) {
             $env:FROST_PROFILE_DIR = Join-Path $env:RUNNER_TEMP "frost-$([guid]::NewGuid())"
             $env:FROST_OUTAGE_ONLY = if ($scenario -eq 'outage') { '1' } else { '0' }
             $env:FROST_CAPACITY_ONLY = if ($scenario -eq 'capacity') { '1' } else { '0' }
             New-Item -ItemType Directory -Path $env:FROST_PROFILE_DIR | Out-Null
-            $driver = Start-Process tauri-driver -ArgumentList "--native-driver `"$edge`"" -PassThru -NoNewWindow
+            $driver = $null
             try {
+              Write-Host "Running Frost scenario: $scenario"
+              $driver = Start-Process tauri-driver -ArgumentList "--native-driver `"$edge`"" -PassThru -NoNewWindow
               $ready = $false
               for ($attempt = 0; $attempt -lt 30; $attempt++) {
                 if ($driver.HasExited) { throw "tauri-driver exited with code $($driver.ExitCode)" }
@@ -52,10 +55,19 @@ jobs:
                 }
               }
               if (!$ready) { throw 'tauri-driver did not become available' }
-              node tests/integration/window.smoke.mjs src-tauri/target/debug/frost.exe $env:FROST_PROFILE_DIR
-              if ($LASTEXITCODE -ne 0) { $failed += $scenario }
+              $output = @(node tests/integration/window.smoke.mjs src-tauri/target/debug/frost.exe $env:FROST_PROFILE_DIR 2>&1 | ForEach-Object {
+                Write-Host $_
+                "$_"
+              })
+              if ($LASTEXITCODE -ne 0) {
+                throw ($output -join "`n")
+              }
+            } catch {
+              $failed += $scenario
+              $detail = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host ('::error title=Frost {0}::{1}' -f $scenario, $detail)
             } finally {
-              if (!$driver.HasExited) {
+              if ($driver -and !$driver.HasExited) {
                 taskkill.exe /PID $driver.Id /T /F
                 $driver.WaitForExit()
               }
