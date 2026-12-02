@@ -153,15 +153,20 @@ async function waitForMaximized(expected) {
 }
 
 async function verifyDownload() {
-  const swarm = await startSwarm({ holdSecondPiece: true })
+  const swarm = await startSwarm({ holdSecondPiece: true, pieceCount: 3 })
   const active = await startSwarm({ holdSecondPiece: true })
   const metadata = join(resolve(profile), swarm.name + '.torrent')
   const invalid = join(resolve(profile), 'invalid.torrent')
   const unsafe = join(resolve(profile), 'unsafe.torrent')
-  const existing = join(resolve(profile), 'downloads', swarm.id)
+  const destination = join(resolve(profile), 'selected downloads')
+  const existing = join(destination, swarm.id)
+  const selectedFiles = [0, 1]
+  const selectedBytes = selectedFiles.reduce((sum, index) => sum + swarm.files[index].bytes.length, 0)
   try {
     await writeFile(invalid, 'invalid metadata')
-    const add = 'return window.__TAURI_INTERNALS__.invoke("add_torrent", { path: arguments[0] }).catch(error => ({error}))'
+    const add = `return window.__TAURI_INTERNALS__.invoke("add_torrent", {
+      path: arguments[0], ...arguments[1],
+    }).catch(error => ({error}))`
     const rejected = await execute(add, invalid)
     assert.match(rejected.error, /Не удалось прочитать/)
     const unsafeTorrent = Buffer.from(swarm.torrent)
@@ -174,7 +179,7 @@ async function verifyDownload() {
     const sentinel = join(existing, swarm.files[0].name)
     await writeFile(sentinel, 'existing file')
     await writeFile(metadata, swarm.torrent)
-    const torrent = await execute(add, metadata)
+    const torrent = await execute(add, metadata, { downloadDir: destination, selectedFiles })
     assert.equal(torrent.id, swarm.id, JSON.stringify(torrent))
     const duplicate = await execute(add, metadata)
     assert.match(duplicate.error, /уже есть/)
@@ -220,7 +225,7 @@ async function verifyDownload() {
     active.releaseSecondPiece()
     await waitUntil(async () => {
       const rows = await list()
-      return rows.some(row => row.id === swarm.id && row.status === 'paused') &&
+      return rows.some(row => row.id === swarm.id && row.status === 'paused' && row.totalBytes === selectedBytes) &&
         rows.some(row => row.id === active.id && row.status === 'seeding')
     }, 'restart kept the paused entry and automatically completed the previously active download')
     assert.equal(active.counters.blocks, 2, 'active transfer kept its valid piece across tray exit')
@@ -236,7 +241,7 @@ async function verifyDownload() {
     await clickButton('Возобновить')
     await waitUntil(async () => await progress() === 100, 'resumed transfer reached 100%')
     assert.ok(swarm.counters.announces > 0)
-    assert.ok(swarm.counters.blocks >= swarm.files.length)
+    assert.equal(swarm.counters.blocks, selectedFiles.length)
     assert.equal(swarm.counters.blocks - blocksAtPause, 1, 'only the missing piece was downloaded after restart')
 
     assert.equal(await status(), 'Раздаётся')
@@ -249,10 +254,12 @@ async function verifyDownload() {
     'removed transfer disappeared from the library')
 
     const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
-    for (const file of swarm.files) {
-      const downloaded = await readFile(join(resolve(profile), 'downloads', swarm.id + '-1', file.name))
+    for (const index of selectedFiles) {
+      const file = swarm.files[index]
+      const downloaded = await readFile(join(destination, swarm.id + '-1', file.name))
       assert.equal(sha256(downloaded), sha256(file.bytes), file.name)
     }
+    assert.equal(swarm.counters.pieceRequests[2], 0, 'restart did not change the saved file selection')
     assert.equal(await readFile(sentinel, 'utf8'), 'existing file')
     console.log(`Local torrent resumed at ${partial}% after restart. The missing piece was downloaded and both files match SHA-256.`)
   } finally {
