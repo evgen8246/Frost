@@ -62,8 +62,10 @@ foreach ($scenario in $Cases) {
       $env:FROST_QA_TLS_PASSWORD = [guid]::NewGuid().ToString('N')
       $password = ConvertTo-SecureString $env:FROST_QA_TLS_PASSWORD -AsPlainText -Force
       Export-Certificate -Cert $certificate -FilePath $public | Out-Null
-      Import-Certificate -FilePath $public -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
-      Export-PfxCertificate -Cert $certificate -FilePath $env:FROST_QA_TLS_PFX -Password $password | Out-Null
+      certutil.exe -f -addstore Root $public | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw 'Could not trust the loopback tracker certificate.' }
+      Export-PfxCertificate -Cert $certificate -FilePath $env:FROST_QA_TLS_PFX -Password $password `
+        -CryptoAlgorithmOption AES256_SHA256 | Out-Null
     }
     $driver = Start-Process $TauriDriver -ArgumentList "--native-driver `"$edge`"" -PassThru -NoNewWindow
     $ready = $false
@@ -82,8 +84,12 @@ foreach ($scenario in $Cases) {
     $stdout = Join-Path $env:FROST_PROFILE_DIR 'smoke.stdout'
     $stderr = Join-Path $env:FROST_PROFILE_DIR 'smoke.stderr'
     $nodeArgs = '"{0}" "{1}" "{2}"' -f $script, $Binary, $env:FROST_PROFILE_DIR
-    $testProcess = Start-Process $Node -ArgumentList $nodeArgs -PassThru -Wait -NoNewWindow `
+    $testProcess = Start-Process $Node -ArgumentList $nodeArgs -PassThru -NoNewWindow `
       -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    if (!$testProcess.WaitForExit(300000)) {
+      taskkill.exe /PID $testProcess.Id /T /F | Out-Null
+      throw "The $scenario smoke test did not finish within five minutes."
+    }
     $output = @(Get-Content -LiteralPath $stdout, $stderr -Encoding UTF8)
     $output | ForEach-Object { Write-Host $_ }
     if ($testProcess.ExitCode -ne 0) {
@@ -105,9 +111,9 @@ foreach ($scenario in $Cases) {
       Remove-Item -LiteralPath $imagePath
     }
     if ($certificate) {
-      foreach ($store in 'Root', 'My') {
-        $location = "Cert:\CurrentUser\$store\$($certificate.Thumbprint)"
-        if (Test-Path -LiteralPath $location) { Remove-Item -LiteralPath $location }
+      foreach ($store in 'LocalMachine\Root', 'CurrentUser\My') {
+        $location = "Cert:\$store\$($certificate.Thumbprint)"
+        if (Test-Path -LiteralPath $location) { Remove-Item -LiteralPath $location -Confirm:$false }
       }
       Remove-Item -LiteralPath $env:FROST_QA_TLS_PFX -ErrorAction SilentlyContinue
       Remove-Item Env:FROST_QA_TLS_PFX, Env:FROST_QA_TLS_PASSWORD -ErrorAction SilentlyContinue

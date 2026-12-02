@@ -28,6 +28,7 @@ jobs:
       - name: Install Tauri WebDriver
         run: cargo install tauri-driver --version 2.2.0 --locked
       - name: Match Edge WebDriver to the installed WebView2 Runtime
+        id: edge_driver
         shell: pwsh
         run: |
           $driver = & tests/integration/edge-driver.ps1 -Directory $env:RUNNER_TEMP
@@ -37,4 +38,12 @@ jobs:
         shell: pwsh
         run: |
           & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
-            -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP
+            -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP `
+            -Cases @('recovery', 'torrent actions', 'queue and statistics', 'tray', 'outage', 'capacity', 'full disk', 'UDP', 'DHT', 'PEX', 'appearance')
+      - name: Verify the HTTPS tracker
+        if: ${{ !cancelled() && steps.edge_driver.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
+            -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP -Cases 'HTTPS'
