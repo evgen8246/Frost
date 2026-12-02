@@ -641,12 +641,15 @@
       "tests_integration_full_volume"
     ],
     "21": [
-      "tests_integration_native_smoke"
+      "tests_integration_installed_resources"
     ],
     "22": [
-      "tests_integration_tray"
+      "tests_integration_native_smoke"
     ],
     "23": [
+      "tests_integration_tray"
+    ],
+    "24": [
       "tests_integration_windows11_guest"
     ]
   },
@@ -674,7 +677,8 @@
     "20": 1.0,
     "21": 1.0,
     "22": 1.0,
-    "23": 1.0
+    "23": 1.0,
+    "24": 1.0
   },
   "gods": [
     {
@@ -752,17 +756,6 @@
       "why": "inferred connection - not explicitly stated in source; peripheral node `pending_rechecks()` unexpectedly reaches hub `parse_id()`"
     },
     {
-      "source": "completed_transfers_are_announced_once_until_removed()",
-      "target": "snapshot()",
-      "source_files": [
-        "src-tauri/src/notifications.rs",
-        "src-tauri/src/transfer.rs"
-      ],
-      "confidence": "INFERRED",
-      "relation": "calls",
-      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
-    },
-    {
       "source": "move_torrent()",
       "target": "parse_id()",
       "source_files": [
@@ -778,6 +771,17 @@
       "target": "parse_id()",
       "source_files": [
         "src-tauri/src/transfer/queue.rs",
+        "src-tauri/src/transfer.rs"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
+    },
+    {
+      "source": "completed_transfers_are_announced_once_until_removed()",
+      "target": "snapshot()",
+      "source_files": [
+        "src-tauri/src/notifications.rs",
         "src-tauri/src/transfer.rs"
       ],
       "confidence": "INFERRED",

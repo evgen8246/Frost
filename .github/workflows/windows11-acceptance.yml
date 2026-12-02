@@ -32,6 +32,7 @@ jobs:
           Copy-Item src-tauri/target/debug/frost.exe guest-input/
           Copy-Item (Get-Command node).Source guest-input/node.exe
           Copy-Item (Get-Command tauri-driver).Source guest-input/tauri-driver.exe
+          Copy-Item (Split-Path (Get-Command pwsh).Source) guest-input/pwsh -Recurse
       - uses: actions/upload-artifact@v4
         with:
           name: frost-win11-input
@@ -54,17 +55,18 @@ jobs:
           sudo test -c /dev/kvm
           guest=$(sudo mktemp -d /mnt/frost-win11.XXXXXXXX)
           sudo chown "$(id -u):$(id -g)" "$guest"
+          echo "::notice title=Windows 11 host storage::$(df -h --output=avail "$guest" | tail -1 | xargs) free"
           mkdir -p "$guest/storage" "$guest/shared" guest-input/tests
           chmod a+w "$guest/shared"
           cp -r tests/integration guest-input/tests/
           cp tests/integration/windows11-guest.ps1 guest-input/
-          printf '%s\r\n' '@echo off' 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\OEM\windows11-guest.ps1 > Z:\windows11.log 2>&1' '>Z:\windows11.result echo %ERRORLEVEL%' > guest-input/install.bat
+          printf '%s\r\n' '@echo off' 'C:\OEM\pwsh\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File C:\OEM\windows11-guest.ps1 > Z:\windows11.log 2>&1' '>Z:\windows11.result echo %ERRORLEVEL%' > guest-input/install.bat
           password=$(openssl rand -hex 16)
           echo "::add-mask::$password"
           trap 'docker logs --tail 50 frost-win11 || true; docker rm -f frost-win11 >/dev/null 2>&1 || true' EXIT
           docker run --detach --name frost-win11 \
             --device=/dev/kvm --device=/dev/net/tun --cap-add=NET_ADMIN \
-            -e VERSION=11e -e RAM_SIZE=6G -e CPU_CORES=3 -e DISK_SIZE=32G \
+            -e VERSION=11e -e RAM_SIZE=6G -e CPU_CORES=3 -e DISK_SIZE=64G \
             -e USERNAME=FrostQA -e PASSWORD="$password" \
             -v "$guest/storage:/storage" -v "$guest/shared:/shared" -v "$PWD/guest-input:/oem:ro" \
             docker.io/dockurr/windows:6.06@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea

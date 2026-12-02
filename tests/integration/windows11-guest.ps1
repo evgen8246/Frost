@@ -5,17 +5,26 @@ $env:RUNNER_TEMP = [IO.Path]::GetTempPath()
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $version = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
-Write-Host "Windows $($version.EditionID) $($version.DisplayVersion), build $($version.CurrentBuild).$($version.UBR), $env:PROCESSOR_ARCHITECTURE"
+Write-Host "::notice title=Windows 11 environment::Windows $($version.EditionID) $($version.DisplayVersion), build $($version.CurrentBuild).$($version.UBR), $env:PROCESSOR_ARCHITECTURE"
 if ([int]$version.CurrentBuild -lt 22000 -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
   throw 'The guest must run Windows 11 x64.'
 }
 
 $installer = Join-Path $PSScriptRoot 'Frost-setup.exe'
 $sha = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
-Write-Host "NSIS candidate SHA-256 $sha, $((Get-Item -LiteralPath $installer).Length) bytes"
+$size = (Get-Item -LiteralPath $installer).Length
+Write-Host "::notice title=Windows 11 NSIS candidate::SHA-256 $sha, $size bytes"
+if ($size -gt 30000000) { throw 'Q04 exceeded 30 MB.' }
 $setup = Start-Process $installer -ArgumentList '/S' -PassThru -Wait
 if ($setup.ExitCode -ne 0) { throw "Frost NSIS installation exited with $($setup.ExitCode)." }
 $failed = @()
+try {
+  $installed = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
+  & .\tests\integration\installed-resources.ps1 -Binary $installed
+} catch {
+  $failed += 'installed resources'
+  Write-Host "::error title=Windows 11 installed resources::$($_.Exception.Message)"
+}
 try {
   & .\tests\integration\associations.smoke.ps1
   Write-Host '::notice title=Windows 11 installed associations::Scenario passed'

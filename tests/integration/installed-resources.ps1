@@ -1,0 +1,49 @@
+param([Parameter(Mandatory)][string]$Binary)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
+$label = [Windows.Automation.PropertyCondition]::new(
+  [Windows.Automation.AutomationElement]::NameProperty, 'Активные загрузки: 0'
+)
+$launches = @()
+$resources = $null
+
+for ($sample = 1; $sample -le 5; $sample++) {
+  $env:FROST_PROFILE_DIR = (New-Item -ItemType Directory -Path (
+    Join-Path ([IO.Path]::GetTempPath()) "frost-resources-$([guid]::NewGuid())"
+  )).FullName
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  $process = Start-Process -FilePath $Binary -PassThru
+  try {
+    $ready = $false
+    while ($clock.Elapsed.TotalSeconds -lt 20 -and !$process.HasExited) {
+      $process.Refresh()
+      if ($process.MainWindowHandle) {
+        $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+        if ($window.FindFirst([Windows.Automation.TreeScope]::Descendants, $label)) {
+          $ready = $true
+          break
+        }
+      }
+      Start-Sleep -Milliseconds 50
+    }
+    if (!$ready) { throw "Frost library unavailable in launch $sample." }
+    $launches += $clock.ElapsedMilliseconds
+    if ($sample -eq 5) {
+      Start-Sleep -Seconds 30
+      $resources = & (Join-Path $PSScriptRoot 'idle-resources.ps1') -FrostProcessId $process.Id |
+        ConvertFrom-Json
+    }
+  } finally {
+    if (!$process.HasExited) { $process.Kill() }
+    if (!$process.WaitForExit(15000)) { throw "Frost process from launch $sample did not stop." }
+    $process.Dispose()
+  }
+}
+
+Write-Host ('::notice title=Windows 11 Q01 cold launch::Five empty profiles, milliseconds: ' + ($launches -join ', '))
+$measurement = $resources | ConvertTo-Json -Compress
+Write-Host "::notice title=Windows 11 Q02/Q03 idle resources::$measurement"
+if (($launches | Measure-Object -Maximum).Maximum -gt 3000) { throw 'Q01 exceeded 3 seconds.' }
+if ($resources.CpuPercent -gt 1) { throw 'Q03 exceeded 1 percent CPU.' }
