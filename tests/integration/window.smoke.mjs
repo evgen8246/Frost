@@ -16,7 +16,7 @@ const driver = process.env.FROST_WEBDRIVER_URL ?? 'http://127.0.0.1:4444'
 const trayScript = fileURLToPath(new URL('./tray.ps1', import.meta.url))
 const runFile = promisify(execFile)
 
-async function tray(menuItem) {
+async function tray(menuItem, includeVisibility = true) {
   if (menuItem !== undefined) {
     await execute('return window.__TAURI_INTERNALS__.invoke("qa_tray_action", { action: arguments[0] })', menuItem)
     return
@@ -24,7 +24,7 @@ async function tray(menuItem) {
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', trayScript, '-Binary', binary, '-Profile', resolve(profile)]
   const { stdout } = await runFile('powershell.exe', args, { windowsHide: true, timeout: 12000, encoding: 'utf8' })
   const state = JSON.parse(stdout)
-  if (state.running) {
+  if (state.running && includeVisibility) {
     state.visible = await execute('return window.__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "main" })')
   }
   return state
@@ -193,7 +193,7 @@ async function verifyDownload() {
       row.id === active.id && row.status === 'downloading' && row.downloadedBytes > 0 && row.downloadedBytes < row.totalBytes),
     'second torrent was actively downloading when Frost quit')
     await tray('quit')
-    await waitUntil(async () => !(await tray()).running, 'tray exit closed Frost before restarting')
+    await waitUntil(async () => !(await tray(undefined, false)).running, 'tray exit closed Frost before restarting')
     await command('DELETE', path)
     path = null
     await unlink(metadata)
@@ -660,6 +660,7 @@ async function verifySpeedLimits() {
   }
 }
 
+let scenarioFailed = false
 try {
   path = await openSession()
   const deadline = Date.now() + 15000
@@ -713,9 +714,15 @@ try {
       await verifyBackground()
     }
   }
+} catch (error) {
+  scenarioFailed = true
+  throw error
 } finally {
   try {
     if (path) await command('DELETE', path)
+  } catch (error) {
+    if (!scenarioFailed) throw error
+    console.error('WebDriver cleanup failed:', error.message)
   } finally {
     await dht?.close()
   }

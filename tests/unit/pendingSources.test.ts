@@ -1,11 +1,19 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { subscribeToSources } from '../../src/pendingSources'
+import { nextPendingSource, subscribeToSources } from '../../src/pendingSources'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
 beforeEach(() => vi.resetAllMocks())
+
+it('holds the next source until the previous error is cleared', () => {
+  const queue = ['next.torrent', 'magnet:?xt=urn:btih:123']
+  expect(nextPendingSource(queue, 'Invalid torrent')).toBeNull()
+  expect(nextPendingSource(queue, '')).toEqual({ kind: 'file', value: 'next.torrent' })
+  expect(nextPendingSource(queue.slice(1), '')).toEqual({ kind: 'magnet', value: queue[1] })
+  expect(nextPendingSource([], '')).toBeNull()
+})
 
 it('registers for future launches before draining cold-launch sources', async () => {
   const stopListening = vi.fn()

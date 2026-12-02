@@ -1,0 +1,92 @@
+# Run with pwsh from the repository root after installing the NSIS candidate.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public class Shell {
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+  struct Info {
+    public int size, mask;
+    public IntPtr hwnd;
+    public string verb, file, parameters, directory;
+    public int show;
+    public IntPtr instance, list;
+    public string progId;
+    public IntPtr key;
+    public int hotkey;
+    public IntPtr icon, process;
+  }
+  [DllImport("shell32", CharSet=CharSet.Unicode, SetLastError=true)]
+  static extern bool ShellExecuteExW(ref Info info);
+  [DllImport("kernel32")]
+  static extern int GetProcessId(IntPtr process);
+  [DllImport("kernel32")]
+  static extern bool CloseHandle(IntPtr process);
+  public static int Open(string source, string id) {
+    // CLASSNAME | NOASYNC | NOCLOSEPROCESS
+    var info = new Info { size=Marshal.SizeOf<Info>(), mask=0x141, file=source, progId=id, verb="open", show=1 };
+    if (!ShellExecuteExW(ref info)) throw new System.ComponentModel.Win32Exception();
+    if (info.process == IntPtr.Zero) throw new InvalidOperationException("No launch process");
+    try { return GetProcessId(info.process); }
+    finally { CloseHandle(info.process); }
+  }
+}
+'@
+function Find-Preview($name) {
+    $deadline = (Get-Date).AddSeconds(40)
+    do {
+        Start-Sleep -Milliseconds 300
+        $app.Refresh()
+        if (!$app.MainWindowHandle) { continue }
+        $root = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+        $items = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+        $names = $items | ForEach-Object { $_.Current.Name }
+        if ($names -contains $name -and $names -contains 'Отмена') {
+            return $items | Where-Object { $_.Current.Name -eq 'Отмена' } | Select-Object -First 1
+        }
+    } while ((Get-Date) -lt $deadline)
+    throw "Missing preview $name. UI elements $names"
+}
+$exe = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
+$env:FROST_PROFILE_DIR = (New-Item -ItemType Directory ".qa-tmp/I14 пробел $(New-Guid)").FullName
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
+$start = [Diagnostics.ProcessStartInfo]::new('node')
+$start.RedirectStandardOutput = $true
+$start.CreateNoWindow = $true
+$start.ArgumentList.Add('--input-type=module')
+$start.ArgumentList.Add('-e')
+$start.ArgumentList.Add(@'
+import { startSwarm } from './tests/integration/swarm.mjs'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const file = await startSwarm(), link = await startSwarm({pieceCount:3})
+const path = join(process.env.FROST_PROFILE_DIR, 'тест файл.torrent')
+writeFileSync(path, file.torrent)
+console.log(JSON.stringify({Torrent:[path,file.name], Magnet:[link.magnet,link.name]}))
+'@)
+$start.StandardOutputEncoding = [Text.Encoding]::UTF8
+$seed = [Diagnostics.Process]::Start($start)
+try {
+    $fixtures = $seed.StandardOutput.ReadLine() | ConvertFrom-Json
+    foreach ($first in 'Torrent','Magnet') {
+        $second = if ($first -eq 'Torrent') { 'Magnet' } else { 'Torrent' }
+        $app = Get-Process -Id ([Shell]::Open($fixtures.$first[0], "Frost.$first"))
+        if ($app.Path -ne $exe) { throw 'Unexpected handler' }
+        $cancel = Find-Preview $fixtures.$first[1]
+        if (!(Test-Path "$env:FROST_PROFILE_DIR/state")) { throw 'Unexpected Frost profile' }
+        "PASS cold $first PID $($app.Id)"
+        $warm = Get-Process -Id ([Shell]::Open($fixtures.$second[0], "Frost.$second")) -ErrorAction Ignore
+        if ($warm -and !$warm.WaitForExit(5000)) { throw 'Unexpected second process' }
+        $cancel.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $null = Find-Preview $fixtures.$second[1]
+        "PASS warm $second PID $($app.Id)"
+        $app.Kill()
+        $app.WaitForExit()
+    }
+} finally {
+    foreach ($process in $app,$warm) {
+        if ($process -and !$process.HasExited -and $process.Path -eq $exe) { $process.Kill() }
+    }
+    if (!$seed.HasExited) { $seed.Kill() }
+}

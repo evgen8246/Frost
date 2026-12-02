@@ -34,7 +34,12 @@ fn fatal(message: &str) -> ! {
         let (text, title) = (wide(message), wide("Frost"));
         // SAFETY: both buffers are NUL-terminated and outlive the call.
         unsafe {
-            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR);
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
         }
     }
     #[cfg(not(windows))]
@@ -57,7 +62,9 @@ fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     };
     let library = tauri::async_runtime::block_on(transfer::Library::new(output, state))
         .map_err(std::io::Error::other)?;
-    app.manage(desktop::StartupWarning(std::sync::Mutex::new(library.network_warning.clone())));
+    app.manage(desktop::StartupWarning(std::sync::Mutex::new(
+        library.network_warning.clone(),
+    )));
     app.manage(library);
     // Finish rechecks interrupted by a previous run in the background: they can take minutes
     // and must not keep the window from opening.
@@ -73,18 +80,24 @@ fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
-    let args = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned());
+    let args = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned());
     let cwd = std::env::current_dir().unwrap_or_default();
     let initial = sources::Launch::parse(args, &cwd);
     let mut context = tauri::generate_context!();
     // Windows single-instance windows/mutexes are named after the application identifier.
     // An isolated profile can coexist with the installed client and still receive warm launches.
     if let Some(profile) = std::env::var_os("FROST_PROFILE_DIR") {
-        context.config_mut().identifier.push_str(&format!(".qa.{:016x}", autostart::profile_hash(&profile)));
+        context
+            .config_mut()
+            .identifier
+            .push_str(&format!(".qa.{:016x}", autostart::profile_hash(&profile)));
     }
     tauri::Builder::default()
         .manage(sources::PendingSources::new(initial))
-        .plugin(tauri_plugin_single_instance::init(sources::receive))        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_single_instance::init(sources::receive))
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // Do not return the error: Tauri turns it into a panic that the user never sees.
             if let Err(error) = initialize(app) {

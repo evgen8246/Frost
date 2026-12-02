@@ -58,6 +58,7 @@ impl Library {
         let mut ports = (!cfg!(test)).then_some(if qa { 41000..41100 } else { 49160..49260 });
         let mut enable_dht = !cfg!(test);
         let mut persist_dht = true;
+        let mut recovered_session = false;
         let mut warnings: Vec<String> = std::mem::take(&mut store.warnings);
         let session = loop {
             let options = SessionOptions {
@@ -85,6 +86,21 @@ impl Library {
                 Err(e) if enable_dht && !persist_dht && e.to_string() == "error initializing DHT" => {
                     enable_dht = false;
                     warnings.push("DHT недоступна. Для поиска пиров используйте торрент или magnet со своим трекером.".into());
+                }
+                Err(error) if !recovered_session && error.chain().any(|cause| {
+                    cause.to_string() == "error deserializing session database"
+                }) => {
+                    let stamp = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH).map_err(message)?.as_nanos();
+                    let backup = state.join(format!("session.invalid-{stamp}.json"));
+                    fs::rename(state.join("session.json"), &backup).await.map_err(|error| {
+                        format!("Не удалось сохранить повреждённую сессию Frost. {error}")
+                    })?;
+                    recovered_session = true;
+                    warnings.push(format!(
+                        "Сохранённая сессия повреждена. Frost запустился с пустым списком загрузок. Файлы загрузок сохранены. Копия сессии: {}",
+                        backup.display()
+                    ));
                 }
                 Err(error) => return Err(format!("Не удалось открыть сессию. {error:#}")),
             }
@@ -649,6 +665,25 @@ mod tests {
         std::fs::remove_dir(output).unwrap();
         std::fs::remove_dir(state).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn starts_with_a_backup_of_an_unreadable_engine_session() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("frost-corrupt-{}-{nonce}", std::process::id()));
+        let state = root.join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        let broken = [0; 478];
+        std::fs::write(state.join("session.json"), broken).unwrap();
+        tauri::async_runtime::block_on(async {
+            let library = Library::new(root.join("downloads"), state.clone()).await.unwrap();
+            let warning = library.network_warning.as_deref().unwrap();
+            let backup = warning.rsplit_once("Копия сессии: ").unwrap().1;
+            assert_eq!(std::fs::read(backup).unwrap(), broken);
+            library.stop().await;
+        });
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

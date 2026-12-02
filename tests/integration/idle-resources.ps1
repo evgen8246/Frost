@@ -20,6 +20,12 @@ function Measure-FrostTree {
         }
     }
     $sample = Get-Process -Id ([int[]]$tree) -ErrorAction SilentlyContinue
+    $privateWorkingSets = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process |
+        Where-Object { $tree.Contains([int]$_.IDProcess) })
+    $missingCounters = @($sample | Where-Object { $_.Id -notin $privateWorkingSets.IDProcess })
+    if ($missingCounters.Count) {
+        throw "Private working set counters unavailable for PIDs: $($missingCounters.Id -join ', ')"
+    }
     $cpu = @{}
     foreach ($process in $sample) {
         $cpu["$($process.Id)/$($process.StartTime.Ticks)"] = $process.TotalProcessorTime.TotalSeconds
@@ -28,6 +34,7 @@ function Measure-FrostTree {
         Cpu = $cpu
         WorkingSetBytes = ($sample | Measure-Object WorkingSet64 -Sum).Sum
         PrivateBytes = ($sample | Measure-Object PrivateMemorySize64 -Sum).Sum
+        PrivateWorkingSetBytes = ($privateWorkingSets | Measure-Object WorkingSetPrivate -Sum).Sum
     }
 }
 
@@ -54,4 +61,5 @@ for ($index = 1; $index -lt $samples.Count; $index++) {
     CpuPercent = [Math]::Round(100 * $cpuSeconds / $clock.Elapsed.TotalSeconds / [Environment]::ProcessorCount, 2)
     PeakSummedWorkingSetMiB = [Math]::Round(($samples | Measure-Object WorkingSetBytes -Maximum).Maximum / 1MB, 2)
     PeakSummedPrivateMiB = [Math]::Round(($samples | Measure-Object PrivateBytes -Maximum).Maximum / 1MB, 2)
+    PeakPrivateWorkingSetBytes = ($samples | Measure-Object PrivateWorkingSetBytes -Maximum).Maximum
 } | ConvertTo-Json

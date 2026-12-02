@@ -14,6 +14,7 @@ const english: Record<string, string> = {
   'Свернуть': 'Minimize',
   'Развернуть или восстановить': 'Maximize or restore',
   'Закрыть': 'Close',
+  'Понятно': 'Dismiss',
   'Все торренты': 'All torrents',
   'Настройки': 'Settings',
   'Добавить magnet': 'Add magnet',

@@ -1,98 +1,6 @@
 {
   "communities": {
     "0": [
-      "addtorrent",
-      "addtorrentoptions",
-      "addtorrentresponse",
-      "api",
-      "arc",
-      "asyncreadext",
-      "bytebuf",
-      "component",
-      "deserialize",
-      "duration",
-      "id20",
-      "magnet",
-      "managedtorrent",
-      "message",
-      "metadata",
-      "serialize",
-      "session",
-      "sessionoptions",
-      "sessionpersistenceconfig",
-      "src_tauri_src_transfer",
-      "src_tauri_src_transfer_accepts_normal_unicode_and_numbered_filenames",
-      "src_tauri_src_transfer_actions",
-      "src_tauri_src_transfer_actions_a_long_recheck_does_not_hold_the_queue_lock",
-      "src_tauri_src_transfer_actions_library",
-      "src_tauri_src_transfer_actions_library_apply_recheck",
-      "src_tauri_src_transfer_actions_library_recheck",
-      "src_tauri_src_transfer_actions_library_recheck_inner",
-      "src_tauri_src_transfer_actions_library_record_recheck",
-      "src_tauri_src_transfer_actions_library_recover_rechecks",
-      "src_tauri_src_transfer_actions_library_remove",
-      "src_tauri_src_transfer_actions_library_replay_recheck",
-      "src_tauri_src_transfer_actions_output",
-      "src_tauri_src_transfer_actions_pending_rechecks",
-      "src_tauri_src_transfer_actions_recheck",
-      "src_tauri_src_transfer_actions_recheck_reads_disk_and_preserves_a_paused_selection",
-      "src_tauri_src_transfer_actions_remove_clears_recheck_error_even_without_journal",
-      "src_tauri_src_transfer_actions_require_ready",
-      "src_tauri_src_transfer_add_bytes",
-      "src_tauri_src_transfer_add_magnet",
-      "src_tauri_src_transfer_add_torrent",
-      "src_tauri_src_transfer_bulk_controls_include_checking_torrents_and_are_idempotent",
-      "src_tauri_src_transfer_bytes_per_second",
-      "src_tauri_src_transfer_estimates_handle_unknown_values_and_round_eta_up",
-      "src_tauri_src_transfer_get_session_stats",
-      "src_tauri_src_transfer_inspect_bytes",
-      "src_tauri_src_transfer_inspect_torrent",
-      "src_tauri_src_transfer_is_regular_directory",
-      "src_tauri_src_transfer_library",
-      "src_tauri_src_transfer_library_active_downloads",
-      "src_tauri_src_transfer_library_completed_downloads",
-      "src_tauri_src_transfer_library_new",
-      "src_tauri_src_transfer_library_rows",
-      "src_tauri_src_transfer_library_set_all_paused",
-      "src_tauri_src_transfer_library_stop",
-      "src_tauri_src_transfer_list_torrents",
-      "src_tauri_src_transfer_magnet_keeps_the_tracker_and_ignores_untrusted_file_ranges",
-      "src_tauri_src_transfer_magnet_timeout",
-      "src_tauri_src_transfer_magnet_url",
-      "src_tauri_src_transfer_max_metadata",
-      "src_tauri_src_transfer_parse_id",
-      "src_tauri_src_transfer_parses_hex_infohash_and_rejects_other_identifiers",
-      "src_tauri_src_transfer_pause_torrent",
-      "src_tauri_src_transfer_preview",
-      "src_tauri_src_transfer_profile_can_be_reopened_after_its_owner_exits",
-      "src_tauri_src_transfer_qa_peer_port",
-      "src_tauri_src_transfer_read_source",
-      "src_tauri_src_transfer_recheck_torrent",
-      "src_tauri_src_transfer_rejects_ambiguous_and_reserved_windows_components",
-      "src_tauri_src_transfer_remove_torrent",
-      "src_tauri_src_transfer_reports_bytes_per_second",
-      "src_tauri_src_transfer_reserve_output",
-      "src_tauri_src_transfer_resolve_magnet",
-      "src_tauri_src_transfer_resume_torrent",
-      "src_tauri_src_transfer_rs_mutex",
-      "src_tauri_src_transfer_rs_state",
-      "src_tauri_src_transfer_selected_indices",
-      "src_tauri_src_transfer_selects_engine_indices_even_when_padding_is_hidden",
-      "src_tauri_src_transfer_snapshot",
-      "src_tauri_src_transfer_stats",
-      "src_tauri_src_transfer_torrent",
-      "src_tauri_src_transfer_torrentfile",
-      "src_tauri_src_transfer_transfer_estimates",
-      "src_tauri_src_transfer_valid_component",
-      "src_tauri_src_transfer_validated_files",
-      "systemtime",
-      "torrent_from_bytes",
-      "torrentmetav1borrowed",
-      "torrentstatsstate",
-      "url",
-      "write"
-    ],
-    "1": [
       "ref_react",
       "ref_tauri_apps_api",
       "ref_tauri_apps_plugin_dialog",
@@ -123,6 +31,7 @@
       "src_locale_uselocale",
       "src_main",
       "src_pendingsources",
+      "src_pendingsources_nextpendingsource",
       "src_pendingsources_subscribetosources",
       "src_pendingsources_subscribetosources_drain",
       "src_queuesettings",
@@ -180,14 +89,33 @@
       "tests_unit_windowactions_test",
       "tests_unit_windowactions_test_windowcontrols"
     ],
-    "2": [
+    "1": [
+      "ref_node_assert",
+      "ref_node_child_process",
       "ref_node_crypto",
       "ref_node_dgram",
       "ref_node_events",
       "ref_node_http",
       "ref_node_https",
       "ref_node_net",
+      "ref_node_path",
       "ref_node_test",
+      "ref_node_timers",
+      "ref_node_url",
+      "ref_node_util",
+      "tests_integration_appearance_smoke",
+      "tests_integration_appearance_smoke_binary",
+      "tests_integration_appearance_smoke_command",
+      "tests_integration_appearance_smoke_opensession",
+      "tests_integration_appearance_smoke_runfile",
+      "tests_integration_appearance_smoke_tray",
+      "tests_integration_appearance_smoke_trayscript",
+      "tests_integration_appearance_smoke_waituntil",
+      "tests_integration_pex_smoke",
+      "tests_integration_pex_smoke_binary",
+      "tests_integration_pex_smoke_command",
+      "tests_integration_pex_smoke_metadata",
+      "tests_integration_pex_smoke_waituntil",
       "tests_integration_pex_swarm",
       "tests_integration_pex_swarm_compactpeer",
       "tests_integration_pex_swarm_hash",
@@ -234,12 +162,77 @@
       "tests_integration_window_smoke_waitformaximized",
       "tests_integration_window_smoke_waituntil"
     ],
+    "2": [
+      "arc",
+      "asyncreadext",
+      "bytebuf",
+      "component",
+      "magnet",
+      "metadata",
+      "session",
+      "sessionoptions",
+      "sessionpersistenceconfig",
+      "src_tauri_src_transfer",
+      "src_tauri_src_transfer_accepts_normal_unicode_and_numbered_filenames",
+      "src_tauri_src_transfer_add_bytes",
+      "src_tauri_src_transfer_add_magnet",
+      "src_tauri_src_transfer_add_torrent",
+      "src_tauri_src_transfer_bulk_controls_include_checking_torrents_and_are_idempotent",
+      "src_tauri_src_transfer_bytes_per_second",
+      "src_tauri_src_transfer_estimates_handle_unknown_values_and_round_eta_up",
+      "src_tauri_src_transfer_get_session_stats",
+      "src_tauri_src_transfer_inspect_bytes",
+      "src_tauri_src_transfer_inspect_torrent",
+      "src_tauri_src_transfer_is_regular_directory",
+      "src_tauri_src_transfer_library",
+      "src_tauri_src_transfer_library_active_downloads",
+      "src_tauri_src_transfer_library_completed_downloads",
+      "src_tauri_src_transfer_library_new",
+      "src_tauri_src_transfer_library_rows",
+      "src_tauri_src_transfer_library_set_all_paused",
+      "src_tauri_src_transfer_library_stop",
+      "src_tauri_src_transfer_list_torrents",
+      "src_tauri_src_transfer_magnet_keeps_the_tracker_and_ignores_untrusted_file_ranges",
+      "src_tauri_src_transfer_magnet_timeout",
+      "src_tauri_src_transfer_magnet_url",
+      "src_tauri_src_transfer_max_metadata",
+      "src_tauri_src_transfer_parses_hex_infohash_and_rejects_other_identifiers",
+      "src_tauri_src_transfer_pause_torrent",
+      "src_tauri_src_transfer_preview",
+      "src_tauri_src_transfer_profile_can_be_reopened_after_its_owner_exits",
+      "src_tauri_src_transfer_qa_peer_port",
+      "src_tauri_src_transfer_read_source",
+      "src_tauri_src_transfer_recheck_torrent",
+      "src_tauri_src_transfer_rejects_ambiguous_and_reserved_windows_components",
+      "src_tauri_src_transfer_remove_torrent",
+      "src_tauri_src_transfer_reports_bytes_per_second",
+      "src_tauri_src_transfer_reserve_output",
+      "src_tauri_src_transfer_resolve_magnet",
+      "src_tauri_src_transfer_resume_torrent",
+      "src_tauri_src_transfer_selected_indices",
+      "src_tauri_src_transfer_selects_engine_indices_even_when_padding_is_hidden",
+      "src_tauri_src_transfer_snapshot",
+      "src_tauri_src_transfer_starts_with_a_backup_of_an_unreadable_engine_session",
+      "src_tauri_src_transfer_stats",
+      "src_tauri_src_transfer_torrent",
+      "src_tauri_src_transfer_torrentfile",
+      "src_tauri_src_transfer_transfer_estimates",
+      "src_tauri_src_transfer_valid_component",
+      "src_tauri_src_transfer_validated_files",
+      "state",
+      "torrent_from_bytes",
+      "torrentmetav1borrowed",
+      "url"
+    ],
     "3": [
       "connection",
+      "deserialize",
       "limitsconfig",
+      "message",
       "nonzerou32",
       "optionalextension",
       "params",
+      "serialize",
       "src_tauri_src_transfer_message",
       "src_tauri_src_transfer_queue",
       "src_tauri_src_transfer_queue_entry",
@@ -283,6 +276,7 @@
       "src_tauri_src_transfer_queue_unreadable_settings_fall_back_to_defaults_and_keep_a_copy",
       "src_tauri_tauri_conf_version",
       "torrent",
+      "torrentstatsstate",
       "value"
     ],
     "4": [
@@ -331,6 +325,7 @@
       "src_tauri_src_transfer_payload_payload_delete_files",
       "src_tauri_src_transfer_payload_payload_lock_directory",
       "src_tauri_src_transfer_payload_payload_open",
+      "systemtime",
       "torrentfile",
       "unix_epoch"
     ],
@@ -382,54 +377,8 @@
       "vite_config"
     ],
     "6": [
-      "ref_node_assert",
-      "ref_node_child_process",
-      "ref_node_fs",
-      "ref_node_os",
-      "ref_node_path",
-      "ref_node_timers",
-      "ref_node_url",
-      "ref_node_util",
-      "tests_integration_appearance_smoke",
-      "tests_integration_appearance_smoke_binary",
-      "tests_integration_appearance_smoke_command",
-      "tests_integration_appearance_smoke_opensession",
-      "tests_integration_appearance_smoke_runfile",
-      "tests_integration_appearance_smoke_tray",
-      "tests_integration_appearance_smoke_trayscript",
-      "tests_integration_appearance_smoke_waituntil",
-      "tests_integration_pex_smoke",
-      "tests_integration_pex_smoke_binary",
-      "tests_integration_pex_smoke_command",
-      "tests_integration_pex_smoke_metadata",
-      "tests_integration_pex_smoke_waituntil",
-      "tests_integration_startup_notifications_smoke",
-      "tests_integration_startup_notifications_smoke_addedids",
-      "tests_integration_startup_notifications_smoke_addheldswarm",
-      "tests_integration_startup_notifications_smoke_binary",
-      "tests_integration_startup_notifications_smoke_closesession",
-      "tests_integration_startup_notifications_smoke_command",
-      "tests_integration_startup_notifications_smoke_deletetestkey",
-      "tests_integration_startup_notifications_smoke_driver",
-      "tests_integration_startup_notifications_smoke_driverargs",
-      "tests_integration_startup_notifications_smoke_driverport",
-      "tests_integration_startup_notifications_smoke_finishheldswarm",
-      "tests_integration_startup_notifications_smoke_installcompletionlistener",
-      "tests_integration_startup_notifications_smoke_nativeport",
-      "tests_integration_startup_notifications_smoke_opensession",
-      "tests_integration_startup_notifications_smoke_profile",
-      "tests_integration_startup_notifications_smoke_profilehash",
-      "tests_integration_startup_notifications_smoke_profileprocess",
-      "tests_integration_startup_notifications_smoke_regquery",
-      "tests_integration_startup_notifications_smoke_runfile",
-      "tests_integration_startup_notifications_smoke_savebackgroundsettings",
-      "tests_integration_startup_notifications_smoke_settingsdialog",
-      "tests_integration_startup_notifications_smoke_trayscript",
-      "tests_integration_startup_notifications_smoke_visible",
-      "tests_integration_startup_notifications_smoke_waituntil"
-    ],
-    "7": [
       "app",
+      "apphandle",
       "emitter",
       "hashmap",
       "hashset",
@@ -462,14 +411,13 @@
       "src_tauri_src_sources_pendingsources_show_on_start",
       "src_tauri_src_sources_pendingsources_take",
       "src_tauri_src_sources_receive",
-      "src_tauri_src_sources_rs_apphandle",
       "src_tauri_src_sources_take_pending_sources",
-      "state",
       "super",
       "toast"
     ],
-    "8": [
+    "7": [
       "dialogext",
+      "duration",
       "menu",
       "menubuilder",
       "mousebutton",
@@ -496,6 +444,35 @@
       "trayiconevent",
       "webviewwindow",
       "wry"
+    ],
+    "8": [
+      "ref_node_fs",
+      "ref_node_os",
+      "tests_integration_startup_notifications_smoke",
+      "tests_integration_startup_notifications_smoke_addedids",
+      "tests_integration_startup_notifications_smoke_addheldswarm",
+      "tests_integration_startup_notifications_smoke_binary",
+      "tests_integration_startup_notifications_smoke_closesession",
+      "tests_integration_startup_notifications_smoke_command",
+      "tests_integration_startup_notifications_smoke_deletetestkey",
+      "tests_integration_startup_notifications_smoke_driver",
+      "tests_integration_startup_notifications_smoke_driverargs",
+      "tests_integration_startup_notifications_smoke_driverport",
+      "tests_integration_startup_notifications_smoke_finishheldswarm",
+      "tests_integration_startup_notifications_smoke_installcompletionlistener",
+      "tests_integration_startup_notifications_smoke_nativeport",
+      "tests_integration_startup_notifications_smoke_opensession",
+      "tests_integration_startup_notifications_smoke_profile",
+      "tests_integration_startup_notifications_smoke_profilehash",
+      "tests_integration_startup_notifications_smoke_profileprocess",
+      "tests_integration_startup_notifications_smoke_regquery",
+      "tests_integration_startup_notifications_smoke_runfile",
+      "tests_integration_startup_notifications_smoke_savebackgroundsettings",
+      "tests_integration_startup_notifications_smoke_settingsdialog",
+      "tests_integration_startup_notifications_smoke_trayscript",
+      "tests_integration_startup_notifications_smoke_visible",
+      "tests_integration_startup_notifications_smoke_waituntil",
+      "tests_unit_installer_test"
     ],
     "9": [
       "src_tauri_tauri_conf",
@@ -526,6 +503,32 @@
       "src_tauri_tauri_conf_windows_webviewinstallmode"
     ],
     "10": [
+      "addtorrent",
+      "addtorrentoptions",
+      "addtorrentresponse",
+      "api",
+      "id20",
+      "managedtorrent",
+      "src_tauri_src_transfer_actions",
+      "src_tauri_src_transfer_actions_a_long_recheck_does_not_hold_the_queue_lock",
+      "src_tauri_src_transfer_actions_library",
+      "src_tauri_src_transfer_actions_library_apply_recheck",
+      "src_tauri_src_transfer_actions_library_recheck",
+      "src_tauri_src_transfer_actions_library_recheck_inner",
+      "src_tauri_src_transfer_actions_library_record_recheck",
+      "src_tauri_src_transfer_actions_library_recover_rechecks",
+      "src_tauri_src_transfer_actions_library_remove",
+      "src_tauri_src_transfer_actions_library_replay_recheck",
+      "src_tauri_src_transfer_actions_output",
+      "src_tauri_src_transfer_actions_pending_rechecks",
+      "src_tauri_src_transfer_actions_recheck",
+      "src_tauri_src_transfer_actions_recheck_reads_disk_and_preserves_a_paused_selection",
+      "src_tauri_src_transfer_actions_remove_clears_recheck_error_even_without_journal",
+      "src_tauri_src_transfer_actions_require_ready",
+      "src_tauri_src_transfer_parse_id",
+      "write"
+    ],
+    "11": [
       "github_workflows_ci",
       "github_workflows_ci_env_cargo_profile_dev_debug",
       "github_workflows_ci_env_cargo_term_color",
@@ -546,7 +549,7 @@
       "github_workflows_ci_windows_steps",
       "github_workflows_ci_with_node_version"
     ],
-    "11": [
+    "12": [
       "tsconfig",
       "tsconfig_compileroptions",
       "tsconfig_compileroptions_isolatedmodules",
@@ -561,46 +564,52 @@
       "tsconfig_compileroptions_target",
       "tsconfig_include"
     ],
-    "12": [
+    "13": [
       "src_tauri_build",
       "src_tauri_build_main"
     ],
-    "13": [
+    "14": [
+      "tests_integration_associations_smoke",
+      "tests_integration_associations_smoke_find_preview"
+    ],
+    "15": [
       "tests_integration_idle_resources",
       "tests_integration_idle_resources_measure_frosttree"
     ],
-    "14": [
+    "16": [
       "pkg_frost"
     ],
-    "15": [
+    "17": [
       "postcss_config"
     ],
-    "16": [
+    "18": [
       "tailwind_config"
     ],
-    "17": [
+    "19": [
       "tests_integration_tray"
     ]
   },
   "cohesion": {
-    "0": 0.05418227215980025,
-    "1": 0.060191518467852256,
-    "2": 0.0942684766214178,
-    "3": 0.09608843537414966,
-    "4": 0.05920444033302498,
+    "0": 0.06041165463779738,
+    "1": 0.06438631790744467,
+    "2": 0.07514124293785311,
+    "3": 0.08490566037735849,
+    "4": 0.057624113475177305,
     "5": 0.05858585858585859,
-    "6": 0.07171717171717172,
-    "7": 0.0953058321479374,
-    "8": 0.1339031339031339,
+    "6": 0.09759759759759759,
+    "7": 0.12698412698412698,
+    "8": 0.1168091168091168,
     "9": 0.07692307692307693,
-    "10": 0.10526315789473684,
-    "11": 0.15384615384615385,
-    "12": 1.0,
+    "10": 0.2028985507246377,
+    "11": 0.10526315789473684,
+    "12": 0.15384615384615385,
     "13": 1.0,
     "14": 1.0,
     "15": 1.0,
     "16": 1.0,
-    "17": 1.0
+    "17": 1.0,
+    "18": 1.0,
+    "19": 1.0
   },
   "gods": [
     {
@@ -616,7 +625,7 @@
     {
       "id": "src_app_app",
       "label": "App()",
-      "degree": 17
+      "degree": 18
     },
     {
       "id": "src_tauri_src_transfer_parse_id",
@@ -644,13 +653,13 @@
       "degree": 12
     },
     {
-      "id": "src_transferrow_transferrow",
-      "label": "TransferRow()",
-      "degree": 11
+      "id": "ref_vitest",
+      "label": "vitest",
+      "degree": 12
     },
     {
-      "id": "src_tauri_src_transfer_queue_settings",
-      "label": "Settings",
+      "id": "src_transferrow_transferrow",
+      "label": "TransferRow()",
       "degree": 11
     }
   ],
@@ -667,32 +676,10 @@
       "why": "inferred connection - not explicitly stated in source; bridges separate communities"
     },
     {
-      "source": "completed_transfers_are_announced_once_until_removed()",
-      "target": "snapshot()",
+      "source": "a_long_recheck_does_not_hold_the_queue_lock()",
+      "target": "add_bytes()",
       "source_files": [
-        "src-tauri/src/notifications.rs",
-        "src-tauri/src/transfer.rs"
-      ],
-      "confidence": "INFERRED",
-      "relation": "calls",
-      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
-    },
-    {
-      "source": "move_torrent()",
-      "target": "parse_id()",
-      "source_files": [
-        "src-tauri/src/transfer/queue.rs",
-        "src-tauri/src/transfer.rs"
-      ],
-      "confidence": "INFERRED",
-      "relation": "calls",
-      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
-    },
-    {
-      "source": "read_legacy()",
-      "target": "parse_id()",
-      "source_files": [
-        "src-tauri/src/transfer/queue.rs",
+        "src-tauri/src/transfer/actions.rs",
         "src-tauri/src/transfer.rs"
       ],
       "confidence": "INFERRED",
@@ -709,6 +696,28 @@
       "confidence": "INFERRED",
       "relation": "calls",
       "why": "inferred connection - not explicitly stated in source; peripheral node `pending_rechecks()` unexpectedly reaches hub `parse_id()`"
+    },
+    {
+      "source": "recheck_reads_disk_and_preserves_a_paused_selection()",
+      "target": "add_bytes()",
+      "source_files": [
+        "src-tauri/src/transfer/actions.rs",
+        "src-tauri/src/transfer.rs"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
+    },
+    {
+      "source": "remove_clears_recheck_error_even_without_journal()",
+      "target": "add_bytes()",
+      "source_files": [
+        "src-tauri/src/transfer/actions.rs",
+        "src-tauri/src/transfer.rs"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
     }
   ],
   "tokens": {

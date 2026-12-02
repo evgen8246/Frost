@@ -16,26 +16,40 @@ impl Launch {
                 background = true;
                 continue;
             }
-            if arg.get(..8).is_some_and(|prefix| prefix.eq_ignore_ascii_case("magnet:?")) {
+            if arg
+                .get(..8)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("magnet:?"))
+            {
                 sources.push(format!("magnet:?{}", &arg[8..]));
                 continue;
             }
-            if arg.contains("://") { continue; }
+            if arg.contains("://") {
+                continue;
+            }
             let path = cwd.join(&arg);
-            if path.is_absolute() && path.extension().and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("torrent")) {
+            if path.is_absolute()
+                && path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("torrent"))
+            {
                 sources.push(path.to_string_lossy().into_owned());
             }
         }
         let foreground = !background || !sources.is_empty();
-        Self { sources, foreground }
+        Self {
+            sources,
+            foreground,
+        }
     }
 }
 
 pub struct PendingSources(Mutex<Launch>);
 
 impl PendingSources {
-    pub(crate) fn new(initial: Launch) -> Self { Self(Mutex::new(initial)) }
+    pub(crate) fn new(initial: Launch) -> Self {
+        Self(Mutex::new(initial))
+    }
 
     fn append(&self, launch: Launch) {
         let mut pending = self.0.lock().unwrap();
@@ -43,7 +57,9 @@ impl PendingSources {
         pending.sources.extend(launch.sources);
     }
 
-    pub(crate) fn show_on_start(&self) -> bool { self.0.lock().unwrap().foreground }
+    pub(crate) fn show_on_start(&self) -> bool {
+        self.0.lock().unwrap().foreground
+    }
 
     fn take(&self) -> Vec<String> {
         std::mem::take(&mut self.0.lock().unwrap().sources)
@@ -78,21 +94,44 @@ mod tests {
     use super::*;
 
     fn launch(args: &[&str]) -> Launch {
-        Launch::parse(args.iter().map(|s| s.to_string()), Path::new(r"C:\Каталог отправителя"))
+        Launch::parse(
+            args.iter().map(|s| s.to_string()),
+            Path::new(r"C:\Каталог отправителя"),
+        )
     }
 
     #[test]
     fn honors_sender_directory_and_preserves_magnet_parameters() {
-        let launch = launch(&["File One.TORRENT", r"D:\два.torrent", "MAGNET:?xt=urn:btih:test&dn=Foo%20bar", "https://host/a.torrent", "readme.txt"]);
+        let launch = launch(&[
+            "File One.TORRENT",
+            r"D:\два.torrent",
+            "MAGNET:?xt=urn:btih:test&dn=Foo%20bar",
+            "https://host/a.torrent",
+            "readme.txt",
+        ]);
         assert!(launch.foreground);
-        assert_eq!(launch.sources, [r"C:\Каталог отправителя\File One.TORRENT", r"D:\два.torrent", "magnet:?xt=urn:btih:test&dn=Foo%20bar"]);
+        assert_eq!(
+            launch.sources,
+            [
+                r"C:\Каталог отправителя\File One.TORRENT",
+                r"D:\два.torrent",
+                "magnet:?xt=urn:btih:test&dn=Foo%20bar"
+            ]
+        );
     }
 
     #[test]
     fn drains_cold_and_warm_requests_once_in_delivery_order() {
         let queue = PendingSources::new(launch(&["a.torrent"]));
         queue.append(launch(&["magnet:?xt=one", "b.torrent"]));
-        assert_eq!(queue.take(), [r"C:\Каталог отправителя\a.torrent", "magnet:?xt=one", r"C:\Каталог отправителя\b.torrent"]);
+        assert_eq!(
+            queue.take(),
+            [
+                r"C:\Каталог отправителя\a.torrent",
+                "magnet:?xt=one",
+                r"C:\Каталог отправителя\b.torrent"
+            ]
+        );
         assert!(queue.take().is_empty());
         queue.append(launch(&["c.torrent"]));
         assert_eq!(queue.take().len(), 1);
@@ -103,7 +142,7 @@ mod tests {
         let queue = PendingSources::new(launch(&["--background"]));
         queue.append(launch(&["--background"]));
         assert!(!queue.show_on_start());
-        queue.append(launch(&["--background","a.torrent"]));
+        queue.append(launch(&["--background", "a.torrent"]));
         assert!(queue.show_on_start());
         assert!(launch(&[]).foreground);
     }

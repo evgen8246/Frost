@@ -14,7 +14,7 @@ import { formatBytes, queueLength } from './transfers'
 import { visibleTorrents, type LibraryFilter, type LibrarySort } from './library'
 import { defaultAppearance, LanguageContext, translate, type Appearance } from './locale'
 import { type Settings } from './queueSettings'
-import { subscribeToSources } from './pendingSources'
+import { nextPendingSource, subscribeToSources } from './pendingSources'
 
 type SessionStats = {
   downloadBps: number
@@ -52,10 +52,10 @@ export function App() {
 
   // A row's native confirmation dialog can close independently of App state.
   useEffect(() => {
-    if (!pendingSources.length || opening.current || adding || draft || showSettings || document.querySelector('dialog[open]')) return
-    const value = pendingSources[0]
+    const source = nextPendingSource(pendingSources, error)
+    if (!source || opening.current || adding || draft || showSettings || document.querySelector('dialog[open]')) return
     setPendingSources(current => current.slice(1))
-    void prepareSource(async () => ({ kind: /^magnet:\?/i.test(value) ? 'magnet' : 'file', value }))
+    void prepareSource(async () => source)
   })
 
   useEffect(() => {
@@ -261,7 +261,9 @@ export function App() {
           <span>{t('Скорость отдачи')}: {formatBytes(stats.uploadBps, language)}/{t('с')} · {formatBytes(stats.uploadedBytes, language)}</span>
         </div>}
         {libraryError && <p role="alert" className="error">{t('Не удалось обновить библиотеку.')}</p>}
-        {error && <p role="alert" className="error">{t(error)}</p>}
+        {error && <p role="alert" className="error">{t(error)}{' '}
+          <button className="secondary" type="button" onClick={() => setError('')}>{t('Понятно')}</button>
+        </p>}
       </main>
       {draft && <AddTorrentDialog {...draft} onClose={() => setDraft(null)} />}
       {showSettings && <QueueSettingsDialog onAppearance={setAppearance} onClose={() => setShowSettings(false)} />}

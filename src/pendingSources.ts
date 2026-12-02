@@ -1,5 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import type { TorrentSource } from './torrentPreview'
+
+export function nextPendingSource(queue: string[], error: string): TorrentSource | null {
+  if (error || !queue.length) return null
+  const value = queue[0]
+  return { kind: /^magnet:\?/i.test(value) ? 'magnet' : 'file', value }
+}
 
 export function subscribeToSources(receive: (sources: string[]) => void, onError: (message: string) => void) {
   let active = true
