@@ -117,7 +117,9 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
     return true;
   }
   const sockets = new Set();
+  let seedOnline = true;
   const seed = createPeer(socket => {
+    if (!seedOnline) return socket.destroy();
     sockets.add(socket);
     socket.on('error', () => socket.destroy());
     socket.on('close', () => sockets.delete(socket));
@@ -193,7 +195,7 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
   peer.writeUInt16BE(seed.address().port, 4);
   const announcePeer = (req, res) => {
     counters.announces++;
-    res.end(encode({ interval: 2, complete: 1, incomplete: 0, peers: peer }));
+    res.end(encode({ interval: 2, complete: Number(seedOnline), incomplete: 0, peers: seedOnline ? peer : Buffer.alloc(0) }));
   };
   const tracker = udp ? createSocket('udp4') : tls ? createTlsTracker(tls, announcePeer) : createTracker(announcePeer);
   if (udp) {
@@ -209,10 +211,10 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
       } else if (action === 1 && token === connectionId && request.length >= 98 &&
         request.subarray(16, 36).equals(infoHash)) {
         counters.announces++;
-        response = Buffer.alloc(26);
+        response = Buffer.alloc(seedOnline ? 26 : 20);
         response.writeUInt32BE(2, 8);
-        response.writeUInt32BE(1, 16);
-        peer.copy(response, 20);
+        response.writeUInt32BE(Number(seedOnline), 16);
+        if (seedOnline) peer.copy(response, 20);
       } else {
         return;
       }
@@ -231,6 +233,11 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
   return {
     name, files, torrent, id, announce, counters, seedPort: seed.address().port,
     magnet: `magnet:?xt=urn:btih:${id}&tr=${encodeURIComponent(announce)}`,
+    connectedPeers: () => sockets.size,
+    setSeedOnline(online) {
+      seedOnline = online;
+      if (!online) for (const socket of sockets) socket.destroy();
+    },
     waitForPieceRequests,
     releaseSecondPiece() {
       secondPieceReleased = true;

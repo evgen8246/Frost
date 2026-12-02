@@ -66,6 +66,16 @@ function execute(script, ...args) {
   return command('POST', path + '/execute/sync', { script, args })
 }
 
+function processIsRunning(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    if (error.code === 'ESRCH') return false
+    throw error
+  }
+}
+
 async function startDhtFixture() {
   const swarm = await startSwarm({ publicTorrent: true })
   const socket = createSocket('udp4')
@@ -143,9 +153,8 @@ async function waitForMaximized(expected) {
 }
 
 async function verifyDownload() {
-  const delaySecondPieceMs = 4000
-  const swarm = await startSwarm({ delaySecondPieceMs })
-  const active = await startSwarm({ delaySecondPieceMs: 6000 })
+  const swarm = await startSwarm({ holdSecondPiece: true })
+  const active = await startSwarm({ holdSecondPiece: true })
   const metadata = join(resolve(profile), swarm.name + '.torrent')
   const invalid = join(resolve(profile), 'invalid.torrent')
   const unsafe = join(resolve(profile), 'unsafe.torrent')
@@ -176,12 +185,15 @@ async function verifyDownload() {
       const percent = await progress()
       return percent > 0 && percent < 100 && percent
     }, 'partial progress was visible in the library')
+    await waitUntil(() => swarm.counters.pieceRequests[1] > 0, 'the first torrent requested its missing piece')
     await clickButton('Приостановить')
     await waitUntil(async () => await status() === 'Пауза', 'paused status became visible')
     const pauseAgain = 'return window.__TAURI_INTERNALS__.invoke("pause_torrent", { id: arguments[0] }).then(() => true)'
     assert.equal(await execute(pauseAgain, swarm.id), true)
     const blocksAtPause = swarm.counters.blocks
-    await delay(delaySecondPieceMs + 400)
+    await waitUntil(() => swarm.connectedPeers() === 0, 'pause disconnected the seed')
+    swarm.releaseSecondPiece()
+    await delay(1000)
     assert.equal(await status(), 'Пауза')
     assert.equal(await progress(), partial)
     assert.equal(swarm.counters.blocks, blocksAtPause)
@@ -192,13 +204,20 @@ async function verifyDownload() {
     await waitUntil(async () => (await list()).some(row =>
       row.id === active.id && row.status === 'downloading' && row.downloadedBytes > 0 && row.downloadedBytes < row.totalBytes),
     'second torrent was actively downloading when Frost quit')
+    await waitUntil(() => active.counters.pieceRequests[1] > 0, 'the active torrent requested its missing piece')
+    const { pid } = await tray(undefined, false)
+    assert.ok(pid, 'the original Frost process owns the profile')
     await tray('quit')
-    await waitUntil(async () => !(await tray(undefined, false)).running, 'tray exit closed Frost before restarting')
+    await waitUntil(() => !processIsRunning(pid), `tray exit stopped Frost PID ${pid} before restarting`)
+    console.log(`Tray exit stopped Frost PID ${pid}; reopening the same profile.`)
     await command('DELETE', path)
     path = null
     await unlink(metadata)
     await unlink(activeMetadata)
     path = await openSession()
+    await waitUntil(() => active.counters.pieceRequests[1] >= 2,
+      'restored active torrent reconnected and requested its missing piece')
+    active.releaseSecondPiece()
     await waitUntil(async () => {
       const rows = await list()
       return rows.some(row => row.id === swarm.id && row.status === 'paused') &&
@@ -660,6 +679,103 @@ async function verifySpeedLimits() {
   }
 }
 
+async function verifyCapacity() {
+  const invoke = (name, args = {}) =>
+    execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args)
+  const total = 500
+  const activeCount = 20
+  const swarms = []
+  const settings = await invoke('get_settings')
+  const writeTorrent = async (name, bytes) => {
+    const file = join(resolve(profile), name + '.torrent')
+    await writeFile(file, bytes)
+    return invoke('add_torrent', { path: file })
+  }
+  try {
+    await invoke('save_settings', {
+      settings: { ...settings, maxActiveDownloads: activeCount, notifications: false },
+    })
+    for (let index = 0; index < activeCount; index++) {
+      const swarm = await startSwarm({ holdSecondPiece: true })
+      swarms.push(swarm)
+      await writeTorrent(swarm.name, swarm.torrent)
+    }
+
+    const payload = Buffer.from('Frost capacity fixture')
+    const digest = createHash('sha1').update(payload).digest()
+    let last
+    for (let index = activeCount; index < total; index++) {
+      const name = `Frost-Capacity-${index}`
+      last = await writeTorrent(name, encode({
+        info: { name, length: payload.length, 'piece length': 16384, pieces: digest, private: 1 },
+      }))
+    }
+    const rows = () => invoke('list_torrents')
+    await waitUntil(async () => {
+      const current = await rows()
+      return current.length === total &&
+        current.filter(row => row.status === 'queued').length === total - activeCount &&
+        current.filter(row => row.status === 'downloading' &&
+          row.downloadedBytes > 0 && row.downloadedBytes < row.totalBytes).length === activeCount
+    }, 'Q05/Q06: all 500 records are present and 20 independent transfers made progress')
+    assert.equal((await invoke('get_session_stats')).activeDownloads, activeCount)
+    assert.ok(swarms.every(swarm => swarm.counters.blocks === 1))
+    await waitUntil(() => execute('return document.querySelectorAll(".transfer").length === arguments[0]', total),
+      'Q06: the library rendered all 500 records')
+    await execute(`
+      const input = document.getElementById('library-search');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, arguments[0]);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    `, last.name)
+    await waitUntil(() => execute(`
+      const matches = document.querySelectorAll('.transfer');
+      return matches.length === 1 && matches[0].dataset.torrentId === arguments[0];
+    `, last.id), 'Q06: search isolated the requested queued transfer')
+    await clickButton('Убрать из списка, сохранив файлы')
+    await waitUntil(async () => (await rows()).length === total - 1,
+      'Q06: a library action removed the selected record')
+    assert.ok(!(await rows()).some(row => row.id === last.id))
+    console.log('Q05/Q06: 20 simultaneous transfers made progress, 500 records rendered, and search and removal worked.')
+  } finally {
+    await Promise.all(swarms.map(swarm => swarm.close()))
+  }
+}
+
+async function verifyPeerOutage() {
+  const swarm = await startSwarm({ holdSecondPiece: true })
+  const metadata = join(resolve(profile), swarm.name + '.torrent')
+  const snapshot = () => execute(`
+    return window.__TAURI_INTERNALS__.invoke('list_torrents').then(rows =>
+      rows.find(row => row.id === arguments[0]));
+  `, swarm.id)
+  try {
+    await writeFile(metadata, swarm.torrent)
+    await execute('return window.__TAURI_INTERNALS__.invoke("add_torrent", { path: arguments[0] })', metadata)
+    const partial = await waitUntil(async () => {
+      const row = await snapshot()
+      return row?.downloadedBytes > 0 && row.downloadedBytes < row.totalBytes &&
+        swarm.counters.pieceRequests[1] > 0 && row
+    }, 'Q08: Frost saved one piece before losing the seed')
+    swarm.setSeedOnline(false)
+    await waitUntil(() => swarm.connectedPeers() === 0, 'Q08: seed connections closed')
+    swarm.releaseSecondPiece()
+    await delay(1000)
+    assert.equal((await snapshot()).downloadedBytes, partial.downloadedBytes)
+    assert.equal(swarm.counters.blocks, 1)
+
+    swarm.setSeedOnline(true)
+    await waitUntil(async () => (await snapshot())?.status === 'seeding',
+      'Q08: download resumed after the seed came back', 90_000)
+    assert.equal(swarm.counters.blocks, 2, 'Frost reused the first verified piece')
+    for (const file of swarm.files) {
+      assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, file.name)), file.bytes)
+    }
+    console.log('Q08: Frost recovered on its own after a seed outage and both payloads match.')
+  } finally {
+    await swarm.close()
+  }
+}
+
 let scenarioFailed = false
 try {
   path = await openSession()
@@ -700,6 +816,10 @@ try {
       await verifyQueue()
       await verifySpeedLimits()
       console.log('M22/M23/M24: library search, filters, sorting and transfer statistics verified.')
+    } else if (process.env.FROST_CAPACITY_ONLY === '1') {
+      await verifyCapacity()
+    } else if (process.env.FROST_OUTAGE_ONLY === '1') {
+      await verifyPeerOutage()
     } else {
       if (process.env.FROST_I08_ONLY !== '1') {
         await verifyDownload()

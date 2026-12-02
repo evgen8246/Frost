@@ -82,3 +82,28 @@ test('a held piece is sent only after the test releases its gate', { timeout: 10
     await swarm.close();
   }
 });
+
+test('the seed can disappear and return at the same address', { timeout: 10000 }, async () => {
+  const swarm = await startSwarm({ holdSecondPiece: true });
+  const before = await startLeecher(swarm.seedPort, swarm);
+  let after;
+  try {
+    await swarm.waitForPieceRequests(1);
+    assert.equal(swarm.connectedPeers(), 1);
+    swarm.setSeedOnline(false);
+    await assert.rejects(before.done);
+    const response = await (await fetch(swarm.announce)).text();
+    assert.match(response, /5:peers0:/);
+    swarm.releaseSecondPiece();
+    assert.equal(swarm.counters.blocks, 1);
+
+    swarm.setSeedOnline(true);
+    after = await startLeecher(swarm.seedPort, swarm);
+    await after.done;
+    assert.equal(after.bytes(), 2 * 16384);
+  } finally {
+    before.close();
+    after?.close();
+    await swarm.close();
+  }
+});

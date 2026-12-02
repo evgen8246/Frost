@@ -27,29 +27,38 @@ jobs:
         run: cargo build --locked --features custom-protocol,qa-controls --manifest-path src-tauri/Cargo.toml
       - name: Install Tauri WebDriver
         run: cargo install tauri-driver --version 2.2.0 --locked
-      - name: Exercise transfers and profile recovery
-        timeout-minutes: 8
+      - name: Exercise transfers, outage recovery and library capacity
+        timeout-minutes: 12
         shell: pwsh
         run: |
-          $env:FROST_PROFILE_DIR = Join-Path $env:RUNNER_TEMP "frost-$([guid]::NewGuid())"
-          New-Item -ItemType Directory -Path $env:FROST_PROFILE_DIR | Out-Null
           $edge = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
-          $driver = Start-Process tauri-driver -ArgumentList "--native-driver `"$edge`"" -PassThru -NoNewWindow
-          try {
-            $ready = $false
-            for ($attempt = 0; $attempt -lt 30; $attempt++) {
-              if ($driver.HasExited) { throw "tauri-driver exited with code $($driver.ExitCode)" }
-              try {
-                Invoke-RestMethod http://127.0.0.1:4444/status -TimeoutSec 1 | Out-Null
-                $ready = $true
-                break
-              } catch {
-                Start-Sleep -Milliseconds 500
+          $failed = @()
+          foreach ($scenario in @('transfers', 'outage', 'capacity')) {
+            $env:FROST_PROFILE_DIR = Join-Path $env:RUNNER_TEMP "frost-$([guid]::NewGuid())"
+            $env:FROST_OUTAGE_ONLY = if ($scenario -eq 'outage') { '1' } else { '0' }
+            $env:FROST_CAPACITY_ONLY = if ($scenario -eq 'capacity') { '1' } else { '0' }
+            New-Item -ItemType Directory -Path $env:FROST_PROFILE_DIR | Out-Null
+            $driver = Start-Process tauri-driver -ArgumentList "--native-driver `"$edge`"" -PassThru -NoNewWindow
+            try {
+              $ready = $false
+              for ($attempt = 0; $attempt -lt 30; $attempt++) {
+                if ($driver.HasExited) { throw "tauri-driver exited with code $($driver.ExitCode)" }
+                try {
+                  Invoke-RestMethod http://127.0.0.1:4444/status -TimeoutSec 1 | Out-Null
+                  $ready = $true
+                  break
+                } catch {
+                  Start-Sleep -Milliseconds 500
+                }
+              }
+              if (!$ready) { throw 'tauri-driver did not become available' }
+              node tests/integration/window.smoke.mjs src-tauri/target/debug/frost.exe $env:FROST_PROFILE_DIR
+              if ($LASTEXITCODE -ne 0) { $failed += $scenario }
+            } finally {
+              if (!$driver.HasExited) {
+                taskkill.exe /PID $driver.Id /T /F
+                $driver.WaitForExit()
               }
             }
-            if (!$ready) { throw 'tauri-driver did not become available' }
-            node tests/integration/window.smoke.mjs src-tauri/target/debug/frost.exe $env:FROST_PROFILE_DIR
-            if ($LASTEXITCODE -ne 0) { throw "Frost smoke failed with code $LASTEXITCODE" }
-          } finally {
-            if (!$driver.HasExited) { Stop-Process -Id $driver.Id }
           }
+          if ($failed.Count) { throw "Failed scenarios: $($failed -join ', ')" }
