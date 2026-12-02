@@ -1,0 +1,90 @@
+name: Windows 11 guest acceptance
+on:
+  push:
+    branches: [codex/i15-acceptance]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows11]')
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run tauri -- build --bundles nsis -- --locked
+      - run: cargo build --locked --features custom-protocol,qa-controls --manifest-path src-tauri/Cargo.toml
+      - run: cargo install tauri-driver --version 2.2.0 --locked
+      - name: Assemble the isolated test inputs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path guest-input | Out-Null
+          $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
+          if (@($installer).Count -ne 1) { throw 'Expected one NSIS x64 installer.' }
+          Copy-Item $installer.FullName guest-input/Frost-setup.exe
+          Copy-Item src-tauri/target/debug/frost.exe guest-input/
+          Copy-Item (Get-Command node).Source guest-input/node.exe
+          Copy-Item (Get-Command tauri-driver).Source guest-input/tauri-driver.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frost-win11-input
+          path: guest-input/
+          retention-days: 3
+          if-no-files-found: error
+  windows-11:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: frost-win11-input
+          path: guest-input/
+      - name: Run on Windows 11 Enterprise Evaluation x64
+        shell: bash
+        run: |
+          sudo test -c /dev/kvm
+          guest=$(sudo mktemp -d /mnt/frost-win11.XXXXXXXX)
+          sudo chown "$(id -u):$(id -g)" "$guest"
+          mkdir -p "$guest/storage" "$guest/shared" guest-input/tests
+          chmod a+w "$guest/shared"
+          cp -r tests/integration guest-input/tests/
+          cp tests/integration/windows11-guest.ps1 guest-input/
+          printf '%s\r\n' '@echo off' 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\OEM\windows11-guest.ps1 > Z:\windows11.log 2>&1' '>Z:\windows11.result echo %ERRORLEVEL%' > guest-input/install.bat
+          password=$(openssl rand -hex 16)
+          echo "::add-mask::$password"
+          trap 'docker logs --tail 50 frost-win11 || true; docker rm -f frost-win11 >/dev/null 2>&1 || true' EXIT
+          docker run --detach --name frost-win11 \
+            --device=/dev/kvm --device=/dev/net/tun --cap-add=NET_ADMIN \
+            -e VERSION=11e -e RAM_SIZE=6G -e CPU_CORES=3 -e DISK_SIZE=32G \
+            -e USERNAME=FrostQA -e PASSWORD="$password" \
+            -v "$guest/storage:/storage" -v "$guest/shared:/shared" -v "$PWD/guest-input:/oem:ro" \
+            docker.io/dockurr/windows:6.06@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea
+          for ((attempt = 0; attempt < 200; attempt++)); do
+            if [[ -s "$guest/shared/windows11.result" ]]; then break; fi
+            if [[ "$(docker inspect -f '{{.State.Running}}' frost-win11)" != true ]]; then
+              echo '::error title=Windows 11 guest::The VM stopped before reporting a result.'
+              exit 1
+            fi
+            sleep 10
+          done
+          if [[ -f "$guest/shared/windows11.log" ]]; then
+            cat "$guest/shared/windows11.log"
+          fi
+          if [[ ! -s "$guest/shared/windows11.result" ]]; then
+            echo '::error title=Windows 11 guest::The VM did not report a result before the deadline.'
+            exit 1
+          fi
+          result=$(tr -d '\r\n ' < "$guest/shared/windows11.result")
+          if [[ "$result" != 0 ]]; then
+            echo "::error title=Windows 11 guest::The guest test script exited with $result."
+            exit 1
+          fi

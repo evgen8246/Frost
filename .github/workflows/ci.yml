@@ -6,20 +6,6 @@ on:
 permissions:
   contents: read
 jobs:
-  windows-11-virtualization:
-    if: github.ref == 'refs/heads/codex/i15-acceptance'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    steps:
-      - name: Check whether this runner can host the Windows 11 test target
-        run: |
-          if test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm; then
-            echo '::notice title=Windows 11 guest::KVM is available to the runner.'
-          elif test -c /dev/kvm && sudo test -r /dev/kvm && sudo test -w /dev/kvm; then
-            echo '::notice title=Windows 11 guest::KVM is available with runner sudo.'
-          else
-            echo '::notice title=Windows 11 guest::KVM is unavailable on this runner.'
-          fi
   windows:
     runs-on: windows-2022
     env:
@@ -44,100 +30,11 @@ jobs:
       - name: Match Edge WebDriver to the installed WebView2 Runtime
         shell: pwsh
         run: |
-          try {
-            $runtimePath = Join-Path ${env:ProgramFiles(x86)} 'Microsoft/EdgeWebView/Application'
-            $runtime = Get-ChildItem -LiteralPath $runtimePath -Directory |
-              Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' -and (Test-Path (Join-Path $_.FullName 'msedgewebview2.exe')) } |
-              Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-            if (!$runtime) { throw 'The installed WebView2 Runtime version could not be found.' }
-            $version = [version]$runtime.Name
-            $edge = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
-            $driverVersion = [version](Get-Item -LiteralPath $edge).VersionInfo.ProductVersion
-            if ($version.ToString(3) -ne $driverVersion.ToString(3)) {
-              $zip = Join-Path $env:RUNNER_TEMP 'frost-edgedriver.zip'
-              $destination = Join-Path $env:RUNNER_TEMP 'frost-edgedriver'
-              Invoke-WebRequest "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile $zip
-              Expand-Archive -LiteralPath $zip -DestinationPath $destination
-              $edge = Join-Path $destination 'msedgedriver.exe'
-              $driverVersion = [version](Get-Item -LiteralPath $edge).VersionInfo.ProductVersion
-            }
-            if ($version.ToString(3) -ne $driverVersion.ToString(3)) {
-              throw "WebView2 $version is incompatible with Edge WebDriver $driverVersion."
-            }
-            Write-Host "WebView2 $version; Edge WebDriver $driverVersion"
-            "FROST_EDGE_DRIVER=$edge" >> $env:GITHUB_ENV
-          } catch {
-            Write-Host "::error title=WebView2 driver setup failed::$($_.Exception.Message)"
-            throw
-          }
+          $driver = & tests/integration/edge-driver.ps1 -Directory $env:RUNNER_TEMP
+          "FROST_EDGE_DRIVER=$driver" >> $env:GITHUB_ENV
       - name: Exercise Frost with native WebView2
         timeout-minutes: 15
         shell: pwsh
         run: |
-          $edge = $env:FROST_EDGE_DRIVER
-          $PSNativeCommandUseErrorActionPreference = $false
-          $failed = @()
-          $scenarios = [ordered]@{
-            transfers = 'window'
-            outage = 'window'
-            capacity = 'window'
-            'full disk' = 'window'
-            UDP = 'window'
-            DHT = 'window'
-            PEX = 'pex'
-            appearance = 'appearance'
-          }
-          foreach ($scenario in $scenarios.Keys) {
-            $env:FROST_PROFILE_DIR = Join-Path $env:RUNNER_TEMP "frost-$([guid]::NewGuid())"
-            $env:FROST_OUTAGE_ONLY = [string][int]($scenario -eq 'outage')
-            $env:FROST_CAPACITY_ONLY = [string][int]($scenario -eq 'capacity')
-            $env:FROST_UDP_ONLY = [string][int]($scenario -eq 'UDP')
-            $env:FROST_DHT_ONLY = [string][int]($scenario -eq 'DHT')
-            Remove-Item Env:FROST_DISK_FULL_RESERVE -ErrorAction SilentlyContinue
-            New-Item -ItemType Directory -Path $env:FROST_PROFILE_DIR | Out-Null
-            $driver = $null
-            $imagePath = $null
-            try {
-              Write-Host "Running Frost scenario: $scenario"
-              if ($scenario -eq 'full disk') {
-                $imagePath = Join-Path $env:FROST_PROFILE_DIR 'frost-test.vhd'
-                $env:FROST_DISK_FULL_RESERVE = & tests/integration/full-volume.ps1 -ImagePath $imagePath
-              }
-              $driver = Start-Process tauri-driver -ArgumentList "--native-driver `"$edge`"" -PassThru -NoNewWindow
-              $ready = $false
-              for ($attempt = 0; $attempt -lt 30; $attempt++) {
-                if ($driver.HasExited) { throw "tauri-driver exited with code $($driver.ExitCode)" }
-                try {
-                  Invoke-RestMethod http://127.0.0.1:4444/status -TimeoutSec 1 | Out-Null
-                  $ready = $true
-                  break
-                } catch {
-                  Start-Sleep -Milliseconds 500
-                }
-              }
-              if (!$ready) { throw 'tauri-driver did not become available' }
-              $output = @(node "tests/integration/$($scenarios[$scenario]).smoke.mjs" src-tauri/target/debug/frost.exe $env:FROST_PROFILE_DIR 2>&1 | ForEach-Object {
-                Write-Host $_
-                "$_"
-              })
-              if ($LASTEXITCODE -ne 0) {
-                throw ($output -join "`n")
-              }
-              Write-Host ('::notice title=Frost {0}::Scenario passed' -f $scenario)
-            } catch {
-              $failed += $scenario
-              $detail = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-              Write-Host ('::error title=Frost {0}::{1}' -f $scenario, $detail)
-            } finally {
-              if ($driver -and !$driver.HasExited) {
-                taskkill.exe /PID $driver.Id /T /F
-                $driver.WaitForExit()
-              }
-              if ($imagePath -and (Test-Path -LiteralPath $imagePath)) {
-                $image = Get-DiskImage -ImagePath $imagePath
-                if ($image.Attached) { Dismount-DiskImage -ImagePath $imagePath | Out-Null }
-                Remove-Item -LiteralPath $imagePath
-              }
-            }
-          }
-          if ($failed.Count) { throw "Failed scenarios: $($failed -join ', ')" }
+          & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
+            -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP
