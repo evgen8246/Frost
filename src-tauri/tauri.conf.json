@@ -13,7 +13,7 @@
     "windows": [{
       "label": "main", "title": "Frost", "width": 1100, "height": 720,
       "minWidth": 800, "minHeight": 500, "decorations": false,
-      "center": true, "backgroundColor": "#101219"
+      "visible": false, "center": true, "transparent": true, "backgroundColor": "#101219"
     }],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'; base-uri 'none'"
@@ -23,7 +23,7 @@
     "active": true, "targets": ["nsis"], "icon": ["icons/icon.ico","icons/icon.png"],
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
-      "nsis": { "installMode": "currentUser", "languages": ["Russian", "English"], "displayLanguageSelector": true }
+      "nsis": { "installMode": "currentUser", "languages": ["Russian", "English"], "displayLanguageSelector": true, "installerHooks": "installer-hooks.nsh" }
     }
   }
 }

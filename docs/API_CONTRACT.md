@@ -13,7 +13,7 @@ type Torrent = {
   uploadedBytes: number
   downloadBps: number
   uploadBps: number
-  peers: number
+  peers: number | null // null when the engine has no live peer statistics
   seeds: number | null
   etaSeconds: number | null
   ratio: number | null
@@ -70,6 +70,8 @@ type Stats = {
 Команда add_magnet также проверяет expectedId. Для magnet нужен идентификатор BitTorrent v1. Пиры для получения метаданных ищутся через DHT и указанные трекеры HTTP, HTTPS или UDP. Если DHT недоступна, для magnet нужен поддерживаемый трекер. После получения метаданных движок также использует PEX с совместимыми пирами публичных торрентов. Предпросмотр ждёт метаданные до 25 секунд. Выбор файлов задаёт selectedFiles из Preview.
 
 Ошибка команды отклоняет Promise, вызывающая сторона сохраняет введённые данные и выводит сообщение.
+
+`get_settings` сообщает, зарегистрирован ли запуск текущего Frost в фоне при входе пользователя в Windows. `save_settings` применяет эту настройку и сохраняет предпочтение о показе системных уведомлений после завершения фоновой загрузки. Ошибка доступа к настройке автозапуска возвращается вызывающей стороне.
 
 ## События
 

@@ -1,10 +1,14 @@
 use crate::transfer::Library;
 use std::time::Duration;
 use tauri::{
-    menu::MenuBuilder,
+    menu::{Menu, MenuBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager,
 };
+
+use tauri_plugin_dialog::DialogExt;
+
+pub(crate) struct StartupWarning(pub std::sync::Mutex<Option<String>>);
 
 pub(crate) fn show_window(app: AppHandle) -> Result<(), String> {
     let win = app
@@ -13,7 +17,13 @@ pub(crate) fn show_window(app: AppHandle) -> Result<(), String> {
     win.show()
         .and_then(|_| win.unminimize())
         .and_then(|_| win.set_focus())
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if let Some(state) = app.try_state::<StartupWarning>() {
+        if let Some(warning) = state.0.lock().unwrap().take() {
+            app.dialog().message(warning).title("Frost").show(|_| {});
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -58,17 +68,70 @@ pub async fn qa_tray_action(app: AppHandle, action: String) -> Result<(), String
     }
 }
 
+const TRAY_ITEMS: [(&str, &str, &str); 6] = [
+    ("open", "Открыть Frost", "Open Frost"),
+    ("add", "Добавить торрент", "Add torrent"),
+    ("pause", "Приостановить все", "Pause all"),
+    ("resume", "Возобновить все", "Resume all"),
+    ("settings", "Настройки", "Settings"),
+    ("quit", "Выйти из приложения", "Quit Frost"),
+];
+
+fn menu_for(app: &AppHandle, english: bool) -> tauri::Result<Menu<tauri::Wry>> {
+    let mut menu = MenuBuilder::new(app);
+    for (id, ru, en) in TRAY_ITEMS {
+        if matches!(id, "pause" | "settings") {
+            menu = menu.separator();
+        }
+        menu = menu.text(id, if english { en } else { ru });
+    }
+    menu.build()
+}
+
+fn tooltip(english: bool, count: usize) -> String {
+    let label = if english {
+        "Active downloads"
+    } else {
+        "Активные загрузки"
+    };
+    format!("Frost · {label}: {count}")
+}
+
+fn system_transparency_enabled() -> bool {
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|key| key.get_value::<u32, _>("EnableTransparency"))
+        .is_ok_and(|enabled| enabled == 1)
+}
+
+fn wants_acrylic(opacity: f64, system_enabled: bool) -> bool {
+    opacity < 1.0 && system_enabled
+}
+
+fn set_backdrop(window: &tauri::WebviewWindow, enable: bool) -> tauri::Result<()> {
+    use tauri::window::Color;
+    // Keep WebView2 opaque until Windows has accepted the desktop backdrop.
+    if enable && window_vibrancy::apply_acrylic(window, Some((16, 18, 25, 160))).is_ok() {
+        let webview = window.as_ref();
+        // Tao paints an opaque RGB brush even for an alpha-zero background color.
+        webview.window().set_background_color(None)?;
+        webview.set_background_color(Some(Color(0, 0, 0, 0)))
+    } else {
+        window.set_background_color(Some(Color(16, 18, 25, 255)))?;
+        let _ = window_vibrancy::clear_acrylic(window);
+        Ok(())
+    }
+}
+
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
-    let menu = MenuBuilder::new(app)
-        .text("open", "Открыть Frost")
-        .text("add", "Добавить торрент")
-        .separator()
-        .text("pause", "Приостановить все")
-        .text("resume", "Возобновить все")
-        .separator()
-        .text("settings", "Настройки")
-        .text("quit", "Выйти из приложения")
-        .build()?;
+    let initial = app.state::<Library>().settings();
+    let mut menu_english = initial.language == "en";
+    let menu = menu_for(app, menu_english)?;
+    let window = app
+        .get_webview_window("main")
+        .ok_or(tauri::Error::WindowNotFound)?;
+    let mut acrylic = wants_acrylic(initial.opacity, system_transparency_enabled());
+    set_backdrop(&window, acrylic)?;
     let tray = TrayIconBuilder::with_id("frost")
         .icon(
             app.default_window_icon()
@@ -118,23 +181,70 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     tauri::async_runtime::spawn(async move {
         let mut previous = None;
         let mut last_error = None;
+        let mut completed = std::collections::HashSet::new();
         loop {
             let library = app.state::<Library>();
             let error = library.tick_queue().await.err();
             if error != last_error {
-                if let Some(message) = &error { let _ = app.emit_to("main", "frost://error", message); }
+                if let Some(message) = &error {
+                    let _ = app.emit_to("main", "frost://error", message);
+                }
                 last_error = error;
             }
-            let count = library.active_downloads();
-            if previous != Some(count)
-                && tray
-                    .set_tooltip(Some(format!("Frost · Активные загрузки: {count}")))
+            let settings = library.settings();
+            let english = settings.language == "en";
+            crate::notifications::check(&app, &mut completed, settings.notifications, english);
+            if english != menu_english
+                && menu_for(&app, english)
+                    .and_then(|menu| tray.set_menu(Some(menu)))
                     .is_ok()
             {
-                previous = Some(count);
+                menu_english = english;
+            }
+            let count = library.active_downloads();
+            if previous != Some((english, count))
+                && tray.set_tooltip(Some(tooltip(english, count))).is_ok()
+            {
+                previous = Some((english, count));
+            }
+            let requested = wants_acrylic(
+                settings.opacity,
+                settings.opacity < 1.0 && system_transparency_enabled(),
+            );
+            if requested != acrylic {
+                let window = window.clone();
+                if app
+                    .run_on_main_thread(move || {
+                        if let Err(error) = set_backdrop(&window, requested) {
+                            eprintln!("Failed to set window backdrop: {error}");
+                        }
+                    })
+                    .is_ok()
+                {
+                    acrylic = requested;
+                }
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{tooltip, wants_acrylic};
+
+    #[test]
+    fn opacity_and_system_preference_must_both_allow_acrylic() {
+        assert!(wants_acrylic(0.0, true));
+        assert!(wants_acrylic(0.6, true));
+        assert!(!wants_acrylic(1.0, true));
+        assert!(!wants_acrylic(0.6, false));
+    }
+
+    #[test]
+    fn status_tooltip_follows_saved_language_even_for_the_same_count() {
+        assert_eq!(tooltip(false, 2), "Frost · Активные загрузки: 2");
+        assert_eq!(tooltip(true, 2), "Frost · Active downloads: 2");
+    }
 }

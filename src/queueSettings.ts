@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { Appearance } from './locale'
 
 export interface Settings {
   downloadDir: string
@@ -15,6 +16,8 @@ export interface QueueFields {
   maxActiveDownloads: string
   downloadLimitKib: string
   uploadLimitKib: string
+  autostart?: boolean
+  notifications?: boolean
 }
 
 const maxU32 = 4_294_967_295
@@ -27,7 +30,7 @@ function bytesPerSecond(value: string) {
   return bytes
 }
 
-export async function saveQueueSettings(current: Settings, fields: QueueFields) {
+export async function saveQueueSettings(current: Settings, fields: QueueFields, appearance: Appearance = current) {
   const maxActiveDownloads = Number(fields.maxActiveDownloads)
   if (!Number.isInteger(maxActiveDownloads) || maxActiveDownloads < 1 || maxActiveDownloads > maxU32) {
     throw new Error('Введите целое число одновременных загрузок от 1 до 4 294 967 295.')
@@ -36,8 +39,13 @@ export async function saveQueueSettings(current: Settings, fields: QueueFields) 
     downloadLimitBps: bytesPerSecond(fields.downloadLimitKib),
     uploadLimitBps: bytesPerSecond(fields.uploadLimitKib),
   }
-  if (maxActiveDownloads !== current.maxActiveDownloads) {
-    await invoke('save_settings', { settings: { ...current, ...speeds, maxActiveDownloads } })
+  const autostart = fields.autostart ?? current.autostart
+  const notifications = fields.notifications ?? current.notifications
+  if (maxActiveDownloads !== current.maxActiveDownloads || appearance.language !== current.language || appearance.opacity !== current.opacity
+      || autostart !== current.autostart || notifications !== current.notifications) {
+    await invoke('save_settings', { settings: {
+      ...current, ...speeds, maxActiveDownloads, language: appearance.language, opacity: appearance.opacity, autostart, notifications,
+    } })
   } else if (speeds.downloadLimitBps !== current.downloadLimitBps || speeds.uploadLimitBps !== current.uploadLimitBps) {
     await invoke('set_speed_limits', speeds)
   }

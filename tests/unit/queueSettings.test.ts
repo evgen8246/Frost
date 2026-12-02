@@ -28,6 +28,24 @@ it('skips unchanged values', async () => {
   expect(invoke).not.toHaveBeenCalled()
 })
 
+it('saves both background preferences with queue and appearance changes in one request', async () => {
+  await saveQueueSettings(settings, { ...fields, autostart: false, notifications: true, maxActiveDownloads: '4' },
+    { language: 'en', opacity: 0.7 })
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('save_settings', { settings: {
+    ...settings, autostart: false, notifications: true, maxActiveDownloads: 4, language: 'en', opacity: 0.7,
+  } })
+})
+
+it('only updates the selected background preference', async () => {
+  await saveQueueSettings(settings, { ...fields, notifications: true })
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('save_settings', { settings: { ...settings, notifications: true } })
+})
+
+it('persists language and opacity alongside queue settings in one call', async () => {
+  await saveQueueSettings(settings, fields, { language: 'en', opacity: 0 })
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('save_settings', { settings: { ...settings, language: 'en', opacity: 0 } })
+})
+
 it.each(['', '0.1', '15.9', '-1', 'Infinity', '4194304', '16.00001'])('rejects an unsupported rate %s', async rate => {
   await expect(saveQueueSettings(settings, { ...fields, uploadLimitKib: rate })).rejects.toThrow('скорость')
   expect(invoke).not.toHaveBeenCalled()

@@ -1,11 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autostart;
 mod desktop;
+mod notifications;
+mod sources;
 mod transfer;
 
 use std::path::PathBuf;
 use tauri::Manager;
-use tauri_plugin_dialog::DialogExt;
 
 fn should_hide_on_close(window_label: &str) -> bool {
     window_label == "main"
@@ -55,9 +57,7 @@ fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     };
     let library = tauri::async_runtime::block_on(transfer::Library::new(output, state))
         .map_err(std::io::Error::other)?;
-    if let Some(warning) = &library.network_warning {
-        app.dialog().message(warning.as_str()).title("Frost").show(|_| {});
-    }
+    app.manage(desktop::StartupWarning(std::sync::Mutex::new(library.network_warning.clone())));
     app.manage(library);
     // Finish rechecks interrupted by a previous run in the background: they can take minutes
     // and must not keep the window from opening.
@@ -66,23 +66,25 @@ fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         handle.state::<transfer::Library>().recover_rechecks().await;
     });
     desktop::setup(app.handle())?;
+    if app.state::<sources::PendingSources>().show_on_start() {
+        desktop::show_window(app.handle().clone()).map_err(std::io::Error::other)?;
+    }
     Ok(())
 }
 
 fn main() {
-    let mut builder = tauri::Builder::default();
-    // A second launch must surface the running instance instead of failing on the profile
-    // lock. QA runs use their own FROST_PROFILE_DIR and may coexist with a user's Frost.
-    // The single-instance plugin has to be registered before every other plugin.
-    if std::env::var_os("FROST_PROFILE_DIR").is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Err(error) = desktop::show_window(app.clone()) {
-                eprintln!("Failed to show Frost window: {error}");
-            }
-        }));
+    let args = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned());
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let initial = sources::Launch::parse(args, &cwd);
+    let mut context = tauri::generate_context!();
+    // Windows single-instance windows/mutexes are named after the application identifier.
+    // An isolated profile can coexist with the installed client and still receive warm launches.
+    if let Some(profile) = std::env::var_os("FROST_PROFILE_DIR") {
+        context.config_mut().identifier.push_str(&format!(".qa.{:016x}", autostart::profile_hash(&profile)));
     }
-    builder
-        .plugin(tauri_plugin_dialog::init())
+    tauri::Builder::default()
+        .manage(sources::PendingSources::new(initial))
+        .plugin(tauri_plugin_single_instance::init(sources::receive))        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // Do not return the error: Tauri turns it into a panic that the user never sees.
             if let Err(error) = initialize(app) {
@@ -101,6 +103,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            sources::take_pending_sources,
             desktop::shutdown,
             desktop::qa_tray_action,
             transfer::qa_peer_port,
@@ -118,7 +121,7 @@ fn main() {
             transfer::recheck_torrent,
             transfer::remove_torrent
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .unwrap_or_else(|error| fatal(&format!("Не удалось запустить Frost.\n\n{error}")))
         .run(|handle, event| {
             if let tauri::RunEvent::Exit = event {

@@ -12,6 +12,9 @@ import { droppedTorrent, type Preview, type TorrentSource } from './torrentPrevi
 import { subscribeToTray } from './trayEvents'
 import { formatBytes, queueLength } from './transfers'
 import { visibleTorrents, type LibraryFilter, type LibrarySort } from './library'
+import { defaultAppearance, LanguageContext, translate, type Appearance } from './locale'
+import { type Settings } from './queueSettings'
+import { subscribeToSources } from './pendingSources'
 
 type SessionStats = {
   downloadBps: number
@@ -23,6 +26,9 @@ type SessionStats = {
 import { QueueSettingsDialog } from './QueueSettingsDialog'
 
 export function App() {
+  const [appearance, setAppearance] = useState<Appearance>(defaultAppearance)
+  const language = appearance.language
+  const t = (text: string) => translate(language, text)
   const [error, setError] = useState('')
   const [libraryError, setLibraryError] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -31,6 +37,7 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [magnet, setMagnet] = useState('')
   const [dragging, setDragging] = useState(false)
+  const [pendingSources, setPendingSources] = useState<string[]>([])
   const opening = useRef(false)
   const [torrents, setTorrents] = useState<Torrent[]>([])
   const [stats, setStats] = useState<SessionStats | null>(null)
@@ -40,6 +47,31 @@ export function App() {
   const [ascending, setAscending] = useState(false)
   const visible = visibleTorrents(torrents, search, filter, sort, ascending)
   const queueCount = queueLength(torrents)
+
+  useEffect(() => subscribeToSources(batch => setPendingSources(current => [...current, ...batch]), setError), [])
+
+  // A row's native confirmation dialog can close independently of App state.
+  useEffect(() => {
+    if (!pendingSources.length || opening.current || adding || draft || showSettings || document.querySelector('dialog[open]')) return
+    const value = pendingSources[0]
+    setPendingSources(current => current.slice(1))
+    void prepareSource(async () => ({ kind: /^magnet:\?/i.test(value) ? 'magnet' : 'file', value }))
+  })
+
+  useEffect(() => {
+    let active = true
+    void invoke<Settings>('get_settings').then(({ language, opacity }) => {
+      if (active) setAppearance({ language, opacity })
+    }).catch(() => {
+      if (active) setError('Не удалось загрузить настройки.')
+    })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.lang = language
+    document.documentElement.style.setProperty('--frost-opacity', String(appearance.opacity))
+  }, [language, appearance.opacity])
 
   useEffect(() => {
     let active = true
@@ -136,33 +168,33 @@ export function App() {
   }
 
   return (
-    <div className="shell">
+    <LanguageContext.Provider value={language}><div className="shell">
       <header className="titlebar" data-tauri-drag-region>
         <span className="brand" data-tauri-drag-region>
           <Snowflake size={17} aria-hidden="true" /> Frost
         </span>
         <div className="controls">
-          <button type="button" aria-label="Свернуть" onClick={() => void control('minimize')}>
+          <button type="button" aria-label={t('Свернуть')} onClick={() => void control('minimize')}>
             <Minus size={14} aria-hidden="true" />
           </button>
-          <button type="button" aria-label="Развернуть или восстановить" onClick={() => void control('toggleMaximize')}>
+          <button type="button" aria-label={t('Развернуть или восстановить')} onClick={() => void control('toggleMaximize')}>
             <Square size={12} aria-hidden="true" />
           </button>
-          <button className="close" type="button" aria-label="Закрыть" onClick={() => void control('hide')}>
+          <button className="close" type="button" aria-label={t('Закрыть')} onClick={() => void control('hide')}>
             <X size={15} aria-hidden="true" />
           </button>
         </div>
       </header>
       <main>
         <div className="library-heading">
-          <h1>Все торренты</h1>
+          <h1>{t('Все торренты')}</h1>
           <div className="source-actions">
             <button id="queue-settings" className="secondary" type="button" disabled={adding}
-              onClick={() => setShowSettings(true)}>Очередь и скорость</button>
-            <button className="secondary" type="button" aria-label="Добавить magnet" aria-expanded={showMagnet}
+              onClick={() => setShowSettings(true)}>{t('Настройки')}</button>
+            <button className="secondary" type="button" aria-label={t('Добавить magnet')} aria-expanded={showMagnet}
               disabled={adding} onClick={() => setShowMagnet(open => !open)}>Magnet</button>
             <button className="add" type="button" disabled={adding} onClick={() => void chooseTorrent()}>
-              <Plus size={16} aria-hidden="true" /> Добавить
+              <Plus size={16} aria-hidden="true" /> {t('Добавить')}
             </button>
           </div>
         </div>
@@ -171,43 +203,43 @@ export function App() {
           const value = magnet.trim()
           if (value) void prepareSource(async () => ({ kind: 'magnet', value }))
         }}>
-          <label htmlFor="magnet-source">Magnet-ссылка</label>
+          <label htmlFor="magnet-source">{t('Magnet-ссылка')}</label>
           <input id="magnet-source" value={magnet} placeholder="magnet:?xt=urn:btih:…" disabled={adding}
             onChange={event => setMagnet(event.currentTarget.value)} />
-          <button className="secondary" type="submit" aria-label="Открыть magnet" disabled={adding || !magnet.trim()}>
-            {adding ? 'Открываю…' : 'Открыть'}
+          <button className="secondary" type="submit" aria-label={t('Открыть magnet')} disabled={adding || !magnet.trim()}>
+            {t(adding ? 'Открываю…' : 'Открыть')}
           </button>
         </form>}
         <div className="library-tools">
-          <input id="library-search" type="search" aria-label="Поиск по названию" placeholder="Поиск по названию"
+          <input id="library-search" type="search" aria-label={t('Поиск по названию')} placeholder={t('Поиск по названию')}
             value={search} onChange={event => setSearch(event.currentTarget.value)} />
-          <select id="library-filter" aria-label="Фильтр по состоянию" value={filter}
+          <select id="library-filter" aria-label={t('Фильтр по состоянию')} value={filter}
             onChange={event => setFilter(event.currentTarget.value as LibraryFilter)}>
-            <option value="all">Все состояния</option>
-            <option value="downloading">Загрузки</option>
-            <option value="seeding">Раздачи</option>
-            <option value="completed">Готовые</option>
-            <option value="paused">Пауза</option>
-            <option value="queued">В очереди</option>
-            <option value="checking">Проверка файлов</option>
-            <option value="error">Ошибки</option>
+            <option value="all">{t('Все состояния')}</option>
+            <option value="downloading">{t('Загрузки')}</option>
+            <option value="seeding">{t('Раздачи')}</option>
+            <option value="completed">{t('Готовые')}</option>
+            <option value="paused">{t('Пауза')}</option>
+            <option value="queued">{t('В очереди')}</option>
+            <option value="checking">{t('Проверка файлов')}</option>
+            <option value="error">{t('Ошибки')}</option>
           </select>
-          <select id="library-sort" aria-label="Сортировка" value={sort}
+          <select id="library-sort" aria-label={t('Сортировка')} value={sort}
             onChange={event => setSort(event.currentTarget.value as LibrarySort)}>
-            <option value="queue">По очереди</option>
-            <option value="downloadBps">По скорости загрузки</option>
-            <option value="uploadBps">По скорости отдачи</option>
-            <option value="totalBytes">По размеру</option>
-            <option value="progress">По прогрессу</option>
+            <option value="queue">{t('По очереди')}</option>
+            <option value="downloadBps">{t('По скорости загрузки')}</option>
+            <option value="uploadBps">{t('По скорости отдачи')}</option>
+            <option value="totalBytes">{t('По размеру')}</option>
+            <option value="progress">{t('По прогрессу')}</option>
           </select>
           {sort !== 'queue' && <button id="library-sort-direction" type="button" className="secondary"
-            title={ascending ? 'Сортировать по убыванию' : 'Сортировать по возрастанию'}
-            aria-label={ascending ? 'Сортировать по убыванию' : 'Сортировать по возрастанию'}
+            title={t(ascending ? 'Сортировать по убыванию' : 'Сортировать по возрастанию')}
+            aria-label={t(ascending ? 'Сортировать по убыванию' : 'Сортировать по возрастанию')}
             onClick={() => setAscending(value => !value)}>
             {ascending ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
           </button>}
         </div>
-        <section className={visible.length ? 'library populated' : 'library'} aria-label="Библиотека">
+        <section className={visible.length ? 'library populated' : 'library'} aria-label={t('Библиотека')}>
           {visible.length ? (
             <ul className="transfers">
               {visible.map(torrent => <TransferRow key={torrent.id} torrent={torrent} queueLength={queueCount} onError={setError} />)}
@@ -215,25 +247,25 @@ export function App() {
           ) : (
             <div className="empty">
               <div className="empty-icon"><Inbox size={26} aria-hidden="true" /></div>
-              <h2>{torrents.length ? 'Совпадений нет' : 'Библиотека пуста'}</h2>
+              <h2>{t(torrents.length ? 'Совпадений нет' : 'Библиотека пуста')}</h2>
               {torrents.length > 0 && <button type="button" className="secondary" onClick={() => {
                 setSearch('')
                 setFilter('all')
-              }}>Сбросить поиск и фильтр</button>}
+              }}>{t('Сбросить поиск и фильтр')}</button>}
             </div>
           )}
         </section>
-        {stats && <div className="transfer-stats" aria-label="Общая статистика">
-          <span>Активные загрузки: {stats.activeDownloads}</span>
-          <span>Загрузка: {formatBytes(stats.downloadBps)}/с · {formatBytes(stats.downloadedBytes)}</span>
-          <span>Отдача: {formatBytes(stats.uploadBps)}/с · {formatBytes(stats.uploadedBytes)}</span>
+        {stats && <div className="transfer-stats" aria-label={t('Общая статистика')}>
+          <span>{t('Активные загрузки')}: {stats.activeDownloads}</span>
+          <span>{t('Скорость загрузки')}: {formatBytes(stats.downloadBps, language)}/{t('с')} · {formatBytes(stats.downloadedBytes, language)}</span>
+          <span>{t('Скорость отдачи')}: {formatBytes(stats.uploadBps, language)}/{t('с')} · {formatBytes(stats.uploadedBytes, language)}</span>
         </div>}
-        {libraryError && <p role="alert" className="error">Не удалось обновить библиотеку.</p>}
-        {error && <p role="alert" className="error">{error}</p>}
+        {libraryError && <p role="alert" className="error">{t('Не удалось обновить библиотеку.')}</p>}
+        {error && <p role="alert" className="error">{t(error)}</p>}
       </main>
       {draft && <AddTorrentDialog {...draft} onClose={() => setDraft(null)} />}
-      {showSettings && <QueueSettingsDialog onClose={() => setShowSettings(false)} />}
-      {dragging && !draft && !showSettings && <div className="drop-overlay">Отпустите файл .torrent</div>}
-    </div>
+      {showSettings && <QueueSettingsDialog onAppearance={setAppearance} onClose={() => setShowSettings(false)} />}
+      {dragging && !draft && !showSettings && <div className="drop-overlay">{t('Отпустите файл .torrent')}</div>}
+    </div></LanguageContext.Provider>
   )
 }

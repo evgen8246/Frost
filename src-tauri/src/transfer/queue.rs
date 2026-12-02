@@ -319,7 +319,7 @@ impl Store {
 }
 
 impl Library {
-    pub(super) fn settings(&self) -> Settings {
+    pub(crate) fn settings(&self) -> Settings {
         self.store.lock().unwrap().settings.clone()
     }
 
@@ -425,10 +425,15 @@ impl Library {
         self.schedule_locked().await
     }
 
-    pub(super) async fn save_locked(&self, settings: Settings) -> Result<(), String> {
+    pub(super) async fn save_locked(&self, settings: Settings, sync_autostart: bool) -> Result<(), String> {
         let limits = settings.limits()?;
         let previous = self.settings();
-        self.store.lock().unwrap().save_settings(settings.clone())?;
+        let persist = || self.store.lock().unwrap().save_settings(settings.clone());
+        if sync_autostart {
+            crate::autostart::save(settings.autostart, persist)?;
+        } else {
+            persist()?;
+        }
         if previous.download_limit_bps != settings.download_limit_bps {
             self.session
                 .ratelimits
@@ -442,14 +447,16 @@ impl Library {
 }
 
 #[tauri::command]
-pub fn get_settings(library: State<'_, Library>) -> Settings {
-    library.settings()
+pub fn get_settings(library: State<'_, Library>) -> Result<Settings, String> {
+    let mut settings = library.settings();
+    settings.autostart = crate::autostart::enabled()?;
+    Ok(settings)
 }
 
 #[tauri::command]
 pub async fn save_settings(library: State<'_, Library>, settings: Settings) -> Result<(), String> {
     let _guard = library.mutations.lock().await;
-    library.save_locked(settings).await
+    library.save_locked(settings, true).await
 }
 
 #[tauri::command]
@@ -462,7 +469,7 @@ pub async fn set_speed_limits(
     let mut settings = library.settings();
     settings.download_limit_bps = download_limit_bps;
     settings.upload_limit_bps = upload_limit_bps;
-    library.save_locked(settings).await
+    library.save_locked(settings, false).await
 }
 
 fn in_queue(t: &Torrent) -> bool {
@@ -648,7 +655,7 @@ mod tests {
     fn row(id: &str, status: &'static str, downloaded: u64) -> Torrent {
         Torrent {
             id: id.into(), name: id.into(), status, total_bytes: 100, downloaded_bytes: downloaded,
-            uploaded_bytes: 0, download_bps: 0, upload_bps: 0, peers: 0, seeds: None,
+            uploaded_bytes: 0, download_bps: 0, upload_bps: 0, peers: None, seeds: None,
             eta_seconds: None, ratio: None, queue_position: None, sort_key: 0, error: None,
         }
     }

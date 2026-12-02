@@ -1,0 +1,47 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { subscribeToSources } from '../../src/pendingSources'
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
+beforeEach(() => vi.resetAllMocks())
+
+it('registers for future launches before draining cold-launch sources', async () => {
+  const stopListening = vi.fn()
+  let register!: (stop: () => void) => void
+  vi.mocked(listen).mockReturnValue(new Promise(resolve => { register = resolve }))
+  vi.mocked(invoke).mockResolvedValue(['first.torrent', 'magnet:?xt=urn:btih:123'])
+  const receive = vi.fn()
+  const close = subscribeToSources(receive, vi.fn())
+  expect(invoke).not.toHaveBeenCalled()
+  register(stopListening)
+  await vi.waitFor(() => expect(receive).toHaveBeenCalledWith(['first.torrent', 'magnet:?xt=urn:btih:123']))
+  expect(invoke).toHaveBeenCalledWith('take_pending_sources')
+  close()
+  expect(stopListening).toHaveBeenCalledOnce()
+})
+
+it('preserves order if several launches arrive during a drain', async () => {
+  vi.mocked(listen).mockResolvedValue(vi.fn())
+  let first!: (sources: string[]) => void
+  vi.mocked(invoke).mockReturnValueOnce(new Promise(resolve => { first = resolve })).mockResolvedValueOnce(['b.torrent'])
+  const receive = vi.fn()
+  const close = subscribeToSources(receive, vi.fn())
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledOnce())
+  const [event, notify] = vi.mocked(listen).mock.calls[0]
+  notify({event, id: 1, payload: null})
+  notify({event, id: 2, payload: null})
+  expect(invoke).toHaveBeenCalledOnce()
+  first(['a.torrent'])
+  await vi.waitFor(() => expect(receive.mock.calls).toEqual([[['a.torrent']], [['b.torrent']]]))
+  close()
+})
+
+it('releases a late subscription without consuming sources after unmount', async () => {
+  const stopListening = vi.fn()
+  vi.mocked(listen).mockResolvedValue(stopListening)
+  subscribeToSources(vi.fn(), vi.fn())()
+  await vi.waitFor(() => expect(stopListening).toHaveBeenCalledOnce())
+  expect(invoke).not.toHaveBeenCalled()
+})

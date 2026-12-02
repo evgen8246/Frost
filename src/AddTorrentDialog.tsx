@@ -1,3 +1,4 @@
+import { useLocale } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useRef, useState } from 'react'
@@ -10,6 +11,7 @@ export function AddTorrentDialog({ source, preview, onClose }: {
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const { language, t } = useLocale()
   const [indices, setIndices] = useState(preview.files.filter(file => file.selected).map(file => file.index))
   const [downloadDir, setDownloadDir] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -58,17 +60,17 @@ export function AddTorrentDialog({ source, preview, onClose }: {
       event.preventDefault()
       if (!busy) onClose()
     }}>
-      <h2 id="add-torrent-title">Добавить торрент</h2>
+      <h2 id="add-torrent-title">{t('Добавить торрент')}</h2>
       <p className="torrent-preview-name">{preview.name}</p>
       <div className="destination">
         <div>
-          <strong>Папка назначения</strong>
-          <div title={downloadDir ?? undefined}>{downloadDir ?? 'По умолчанию · Загрузки / Frost'}</div>
+          <strong>{t('Папка назначения')}</strong>
+          <div title={downloadDir ?? undefined}>{downloadDir ?? t('По умолчанию · Загрузки / Frost')}</div>
         </div>
-        <button className="secondary" type="button" disabled={busy} onClick={() => void chooseFolder()}>Выбрать папку</button>
+        <button className="secondary" type="button" disabled={busy} onClick={() => void chooseFolder()}>{t('Выбрать папку')}</button>
       </div>
       <fieldset disabled={busy}>
-        <legend>Файлы</legend>
+        <legend>{t('Файлы')}</legend>
         <div className="file-options">
           {preview.files.map(file => (
             <label className="file-option" key={file.index}>
@@ -77,17 +79,17 @@ export function AddTorrentDialog({ source, preview, onClose }: {
                 setIndices(current => checked ? [...current, file.index] : current.filter(index => index !== file.index))
               }} />
               <span title={file.path}>{file.path}</span>
-              <span className="file-size">{formatBytes(file.sizeBytes)}</span>
+              <span className="file-size">{formatBytes(file.sizeBytes, language)}</span>
             </label>
           ))}
         </div>
       </fieldset>
-      <p className="selection-summary">Выбрано {selection.length} из {preview.files.length} · {formatBytes(size)}</p>
-      {error && <p role="alert" className="error">{error}</p>}
+      <p className="selection-summary">{t('Выбрано')} {selection.length} {t('из')} {preview.files.length} · {formatBytes(size, language)}</p>
+      {error && <p role="alert" className="error">{t(error)}</p>}
       <div className="dialog-actions">
-        <button className="secondary" type="button" disabled={busy} onClick={onClose}>Отмена</button>
-        <button className="add" type="button" aria-label="Скачать" disabled={busy || selection.length === 0}
-          onClick={() => void submit()}>Скачать</button>
+        <button className="secondary" type="button" disabled={busy} onClick={onClose}>{t('Отмена')}</button>
+        <button className="add" type="button" aria-label={t('Скачать')} disabled={busy || selection.length === 0}
+          onClick={() => void submit()}>{t('Скачать')}</button>
       </div>
     </dialog>
   )

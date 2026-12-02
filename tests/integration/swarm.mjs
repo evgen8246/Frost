@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { createSocket } from 'node:dgram';
 import { createServer as createTracker } from 'node:http';
+import { createServer as createTlsTracker } from 'node:https';
 import { createConnection, createServer as createPeer } from 'node:net';
 import { once } from 'node:events';
 
@@ -77,7 +79,7 @@ export async function startLeecher(port, swarm) {
   return { done, bytes: () => bytes, close: () => socket.destroy() };
 }
 
-export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = false, pieceCount = 2 } = {}) {
+export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = false, pieceCount = 2, udp = false, tls, publicTorrent = false } = {}) {
   const name = `Frost-QA-${randomUUID()}`;
   const files = Array.from({ length: pieceCount }, (_, index) => ({
     name: ['first.bin', 'second.bin'][index] ?? `part-${index}.bin`,
@@ -86,7 +88,7 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
   const bitfield = Buffer.alloc(Math.ceil(pieceCount / 8), 0xff);
   if (pieceCount % 8) bitfield[bitfield.length - 1] <<= 8 - pieceCount % 8;
   const info = encode({
-    name, private: 1, 'piece length': pieceLength,
+    name, ...(!publicTorrent && { private: 1 }), 'piece length': pieceLength,
     files: files.map(f => ({ length: f.bytes.length, path: [f.name] })),
     pieces: Buffer.concat(files.map(f => hash('sha1', f.bytes))),
   });
@@ -189,13 +191,41 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
   await once(seed, 'listening');
   const peer = Buffer.from([127, 0, 0, 1, 0, 0]);
   peer.writeUInt16BE(seed.address().port, 4);
-  const tracker = createTracker((req, res) => {
+  const announcePeer = (req, res) => {
     counters.announces++;
     res.end(encode({ interval: 2, complete: 1, incomplete: 0, peers: peer }));
-  });
-  tracker.listen(0, '127.0.0.1');
+  };
+  const tracker = udp ? createSocket('udp4') : tls ? createTlsTracker(tls, announcePeer) : createTracker(announcePeer);
+  if (udp) {
+    const connectionId = 1n;
+    tracker.on('message', (request, sender) => {
+      if (request.length < 16) return;
+      const action = request.readUInt32BE(8);
+      const token = request.readBigUInt64BE(0);
+      let response;
+      if (action === 0 && token === 0x41727101980n) {
+        response = Buffer.alloc(16);
+        response.writeBigUInt64BE(connectionId, 8);
+      } else if (action === 1 && token === connectionId && request.length >= 98 &&
+        request.subarray(16, 36).equals(infoHash)) {
+        counters.announces++;
+        response = Buffer.alloc(26);
+        response.writeUInt32BE(2, 8);
+        response.writeUInt32BE(1, 16);
+        peer.copy(response, 20);
+      } else {
+        return;
+      }
+      response.writeUInt32BE(action, 0);
+      request.copy(response, 4, 12, 16);
+      tracker.send(response, sender.port, sender.address);
+    });
+    tracker.bind(0, '127.0.0.1');
+  } else {
+    tracker.listen(0, '127.0.0.1');
+  }
   await once(tracker, 'listening');
-  const announce = `http://127.0.0.1:${tracker.address().port}/announce`;
+  const announce = `${udp ? 'udp' : tls ? 'https' : 'http'}://127.0.0.1:${tracker.address().port}/announce`;
   const torrent = Buffer.concat([Buffer.from('d8:announce'), encode(announce), Buffer.from('4:info'), info, Buffer.from('e')]);
   const id = infoHash.toString('hex');
   return {
@@ -208,7 +238,7 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
     },
     async close() {
       for (const socket of sockets) socket.destroy();
-      tracker.closeAllConnections();
+      tracker.closeAllConnections?.();
       await Promise.all([tracker, seed].map(server => new Promise(resolve => server.close(resolve))));
     },
   };

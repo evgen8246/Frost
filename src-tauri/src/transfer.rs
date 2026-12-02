@@ -119,7 +119,7 @@ pub struct Torrent {
     uploaded_bytes: u64,
     download_bps: u64,
     upload_bps: u64,
-    peers: usize,
+    peers: Option<usize>,
     seeds: Option<usize>,
     eta_seconds: Option<u64>,
     ratio: Option<f64>,
@@ -143,13 +143,25 @@ fn parse_id(id: &str) -> Result<Id20, String> {
     id.parse().map_err(message)
 }
 
+fn transfer_estimates(
+    downloading: bool,
+    remaining: u64,
+    download_bps: u64,
+    downloaded: u64,
+    uploaded: u64,
+) -> (Option<u64>, Option<f64>) {
+    let eta = (downloading && download_bps > 0).then(|| remaining.div_ceil(download_bps));
+    let ratio = (downloaded > 0).then(|| uploaded as f64 / downloaded as f64);
+    (eta, ratio)
+}
+
 fn snapshot(handle: &ManagedTorrent) -> Torrent {
     let stats = handle.stats();
-    let (download_bps, upload_bps, peers) = stats.live.as_ref().map_or((0, 0, 0), |live| {
+    let (download_bps, upload_bps, peers) = stats.live.as_ref().map_or((0, 0, None), |live| {
         (
             bytes_per_second(live.download_speed.mbps),
             bytes_per_second(live.upload_speed.mbps),
-            live.snapshot.peer_stats.live,
+            Some(live.snapshot.peer_stats.live),
         )
     });
     let status = match stats.state {
@@ -160,6 +172,13 @@ fn snapshot(handle: &ManagedTorrent) -> Torrent {
         TorrentStatsState::Error => "error",
     };
     let id = handle.info_hash().as_string();
+    let (eta_seconds, ratio) = transfer_estimates(
+        status == "downloading",
+        stats.total_bytes.saturating_sub(stats.progress_bytes),
+        download_bps,
+        stats.progress_bytes,
+        stats.uploaded_bytes,
+    );
     Torrent {
         name: handle.name().unwrap_or_else(|| id.clone()),
         id,
@@ -171,9 +190,8 @@ fn snapshot(handle: &ManagedTorrent) -> Torrent {
         upload_bps,
         peers,
         seeds: None,
-        eta_seconds: (status == "downloading" && download_bps > 0)
-            .then(|| stats.total_bytes.saturating_sub(stats.progress_bytes).div_ceil(download_bps)),
-        ratio: (stats.progress_bytes > 0).then(|| stats.uploaded_bytes as f64 / stats.progress_bytes as f64),
+        eta_seconds,
+        ratio,
         queue_position: None,
         sort_key: handle.id(),
         error: stats.error,
@@ -213,7 +231,14 @@ pub fn get_session_stats(library: State<'_, Library>) -> Stats {
 
 #[cfg(test)]
 mod stats_tests {
-    use super::bytes_per_second;
+    use super::{bytes_per_second, transfer_estimates};
+
+    #[test]
+    fn estimates_handle_unknown_values_and_round_eta_up() {
+        assert_eq!(transfer_estimates(true, 101, 50, 200, 50), (Some(3), Some(0.25)));
+        assert_eq!(transfer_estimates(true, 101, 0, 0, 0), (None, None));
+        assert_eq!(transfer_estimates(false, 0, 50, 200, 0), (None, Some(0.0)));
+    }
 
     #[test]
     fn reports_bytes_per_second() {
@@ -236,7 +261,7 @@ fn rows(&self) -> Vec<Torrent> {
             torrents.push(Torrent {
                 id: id.clone(), name: id.clone(), status: "error", total_bytes: 0,
                 downloaded_bytes: 0, uploaded_bytes: 0, download_bps: 0, upload_bps: 0,
-                peers: 0, seeds: None, eta_seconds: None, ratio: None, queue_position: None, sort_key: u32::MAX as usize,
+                peers: None, seeds: None, eta_seconds: None, ratio: None, queue_position: None, sort_key: u32::MAX as usize,
                 error: Some(error.clone()),
             });
         }
@@ -262,6 +287,16 @@ pub fn qa_peer_port(library: State<'_, Library>) -> Result<u16, String> {
         .ok_or_else(|| "Порт QA недоступен.".into())
 }
 impl Library {
+    pub(crate) fn completed_downloads(&self) -> HashMap<String, Option<String>> {
+        self.session.with_torrents(|entries| entries.map(|(_, handle)| {
+            let id = handle.info_hash().as_string();
+            let completed_here = handle.live().is_some_and(|live|
+                live.get_downloaded_bytes() > 0 && live.get_hns().is_some_and(|progress| progress.finished()));
+            let name = completed_here.then(|| handle.name().unwrap_or_else(|| id.clone()));
+            (id, name)
+        }).collect())
+    }
+
     pub fn active_downloads(&self) -> usize {
         self.session.with_torrents(|entries| entries.filter(|(_, handle)| {
             handle.live().and_then(|live| live.get_hns()).is_some_and(|progress| !progress.finished())

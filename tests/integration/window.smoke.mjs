@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { createSocket } from 'node:dgram'
+import { once } from 'node:events'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises'
@@ -6,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { startLeecher, startSwarm } from './swarm.mjs'
+import { encode, startLeecher, startSwarm } from './swarm.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = process.argv[3]
@@ -34,7 +36,7 @@ async function command(method, path, body) {
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
-  })
+  }).catch(error => { throw new Error(`WebDriver ${method} ${path}: ${error.message}`, { cause: error }) })
   const data = await response.json()
   if (!response.ok) throw new Error(`${method} ${path}: ${data.value?.message ?? response.status}`)
   return data.value
@@ -54,10 +56,59 @@ async function openSession() {
   return nextPath
 }
 
-let path = await openSession()
+let dht
+if (profile && process.env.FROST_DHT_ONLY === '1') {
+  dht = await startDhtFixture()
+}
+let path
 
 function execute(script, ...args) {
   return command('POST', path + '/execute/sync', { script, args })
+}
+
+async function startDhtFixture() {
+  const swarm = await startSwarm({ publicTorrent: true })
+  const socket = createSocket('udp4')
+  socket.bind(0, '127.0.0.1')
+  await once(socket, 'listening')
+  const nodeId = Buffer.alloc(20, 0x42)
+  const hash = Buffer.from(swarm.id, 'hex')
+  const peer = Buffer.from([127, 0, 0, 1, 0, 0])
+  peer.writeUInt16BE(swarm.seedPort, 4)
+  let lookups = 0
+  socket.on('message', (request, sender) => {
+    const match = /1:t(\d+):/.exec(request.toString('latin1'))
+    if (!match) return
+    const offset = match.index + match[0].length
+    const transaction = request.subarray(offset, offset + Number(match[1]))
+    const result = { id: nodeId }
+    if (request.includes(Buffer.from('9:get_peers'))) {
+      result.token = 'qa'
+      if (request.includes(hash)) {
+        result.values = [peer]
+        lookups++
+      } else {
+        result.nodes = Buffer.alloc(0)
+      }
+    } else if (request.includes(Buffer.from('9:find_node'))) {
+      result.nodes = Buffer.alloc(0)
+    }
+    socket.send(encode({ t: transaction, y: 'r', r: result }), sender.port, sender.address)
+  })
+  const state = join(resolve(profile), 'state')
+  await mkdir(state, { recursive: true })
+  const id = '11'.repeat(20)
+  await writeFile(join(state, 'dht.json'), JSON.stringify({
+    addr: '127.0.0.1:0',
+    table: { id, size: 1, buckets: { size: 1, max_size: 512, data: [{
+      bits: 160, start: '00'.repeat(20), end_inclusive: 'ff'.repeat(20),
+      data: { Leaf: { nodes: [{ id: nodeId.toString('hex'), addr: `127.0.0.1:${socket.address().port}` }] } },
+    }] } },
+    peer_store: null,
+  }))
+  return { swarm, lookups: () => lookups, async close() {
+    await Promise.all([new Promise(resolve => socket.close(resolve)), swarm.close()])
+  } }
 }
 
 async function clickButton(label) {
@@ -392,6 +443,30 @@ async function verifyMagnetAndDrop() {
   }
 }
 
+async function verifySingleTracker(protocol) {
+  const tls = protocol === 'HTTPS' ? {
+    cert: await readFile(process.env.FROST_QA_TLS_CERT),
+    key: await readFile(process.env.FROST_QA_TLS_KEY),
+  } : undefined
+  const swarm = await startSwarm({ udp: protocol === 'UDP', tls })
+  const metadata = join(resolve(profile), swarm.name + '.torrent')
+  const invoke = (name, args = {}) =>
+    execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args)
+  try {
+    await writeFile(metadata, swarm.torrent)
+    await invoke('add_torrent', { path: metadata })
+    await waitUntil(async () => (await invoke('list_torrents')).some(row =>
+      row.id === swarm.id && row.status === 'seeding'), `M09: download via local ${protocol} tracker completed`)
+    assert.ok(swarm.counters.announces > 0, `M09: Frost announced via ${protocol}`)
+    for (const file of swarm.files) {
+      assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, file.name)), file.bytes)
+    }
+    console.log(`M09: ${protocol} tracker supplied the peer and downloaded contents match.`)
+  } finally {
+    await swarm.close()
+  }
+}
+
 async function verifyQueue() {
   const invoke = (name, args = {}) =>
     execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args)
@@ -404,7 +479,7 @@ async function verifyQueue() {
   try {
     await cap(1)
     for (let index = 0; index < 3; index++) {
-      const swarm = await startSwarm({ holdSecondPiece: true })
+      const swarm = await startSwarm({ holdSecondPiece: true, pieceCount: [2, 4, 3][index] })
       swarms.push(swarm)
       const metadata = join(resolve(profile), swarm.name + '.torrent')
       await writeFile(metadata, swarm.torrent)
@@ -417,6 +492,10 @@ async function verifyQueue() {
         waiting.map(row => row.id).join() === added.slice(1).join() &&
         waiting.every(row => row.status === 'queued' && row.downloadedBytes === 0)
     }, 'M12: one active download and two waiting in FIFO order')
+    const [activeRow, ...queuedRows] = await rows()
+    assert.ok(activeRow.peers > 0, 'M13: Frost reports a live peer during the download')
+    assert.ok(queuedRows.every(row => row.peers === null),
+      'M13: Frost reports unknown peer counts for queued torrents')
     assert.ok(swarms.slice(1).every(swarm => swarm.counters.pieceRequests.every(count => count === 0)))
     swarms[0].releaseSecondPiece()
     await waitUntil(async () => {
@@ -445,7 +524,18 @@ async function verifyQueue() {
     await waitUntil(async () => (await visible()).length === 0, 'M22: search and status filter combine')
     await search('')
     await waitUntil(async () => (await visible()).join() === added[1], 'M22: clearing search keeps the status filter')
+    await select('library-filter', 'completed')
+    await waitUntil(async () => (await visible()).join() === added[0], 'M22: completed filter shows the finished torrent')
+    await select('library-filter', 'queued')
+    await waitUntil(async () => (await visible()).join() === added[2], 'M22: queued filter shows the waiting torrent')
+    await waitUntil(() => execute(`
+      const row = [...document.querySelectorAll('.transfer')].find(el => el.dataset.torrentId === arguments[0]);
+      return row && !row.querySelector('[data-queue-action="up"]').disabled &&
+        row.querySelector('[data-queue-action="down"]').disabled;
+    `, added[2]), 'M22: filtering preserves the full queue bounds')
     await select('library-filter', 'all')
+    await select('library-sort', 'totalBytes')
+    await waitUntil(async () => (await visible()).join() === [added[1], added[2], added[0]].join(), 'M23: size is sorted numerically')
     await select('library-sort', 'progress')
     await waitUntil(async () => (await visible()).join() === added.join(), 'M23: completed, partial, then queued by progress')
     await execute('document.getElementById("library-sort-direction").click()')
@@ -481,10 +571,44 @@ async function verifySpeedLimits() {
   const limit = 256 * 1024
   const setLimits = (downloadLimitBps, uploadLimitBps) =>
     invoke('set_speed_limits', { downloadLimitBps, uploadLimitBps })
+  const idle = (await invoke('list_torrents')).find(row => row.status === 'seeding')?.id
+  assert.ok(idle, 'M23: an idle completed torrent is available for comparison')
   const swarm = await startSwarm({ pieceCount: 512 })
   let leecher
+  const stats = () => invoke('get_session_stats')
+  async function verifySpeedOrder(direction) {
+    const field = direction === 'download' ? 'downloadBps' : 'uploadBps'
+    await waitUntil(async () => {
+      const rows = await invoke('list_torrents')
+      const active = rows.find(row => row.id === swarm.id)
+      if (!active || active[field] <= 0 || !rows.some(row => row.id === idle && row[field] === 0) ||
+        (await stats())[field] <= 0) return false
+      assert.equal(active.etaSeconds, direction === 'download'
+        ? Math.ceil((active.totalBytes - active.downloadedBytes) / active.downloadBps) : null, 'M14: ETA matches transfer state and speed')
+      if (active.downloadedBytes > 0) {
+        assert.equal(active.ratio, active.uploadedBytes / active.downloadedBytes, 'M14: ratio matches byte counters')
+      }
+      return true
+    }, `M24: Frost reports active ${direction} speed and an idle torrent reports zero`)
+    await execute(`
+      const select = document.getElementById('library-sort');
+      select.value = arguments[0];
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    `, field)
+    const order = () => execute(`
+      return [...document.querySelectorAll('.transfer')].map(row => row.dataset.torrentId)
+        .filter(id => arguments[0].includes(id)).join();
+    `, [idle, swarm.id])
+    await waitUntil(async () => await order() === [idle, swarm.id].join(),
+      `M23: ascending ${direction} speed puts the idle torrent first`)
+    await execute('document.getElementById("library-sort-direction").click()')
+    await waitUntil(async () => await order() === [swarm.id, idle].join(),
+      `M23: descending ${direction} speed puts the active torrent first`)
+    await execute('document.getElementById("library-sort-direction").click()')
+  }
   async function measureLimited(counter, direction) {
     await waitUntil(() => counter() > 0, `M11: ${direction} began`)
+    await verifySpeedOrder(direction)
     await delay(1500)
     const before = counter()
     const start = performance.now()
@@ -502,6 +626,7 @@ async function verifySpeedLimits() {
     return Math.round(rate)
   }
   try {
+    const initialStats = await stats()
     await setLimits(limit, 0)
     const metadata = join(resolve(profile), swarm.name + '.torrent')
     await writeFile(metadata, swarm.torrent)
@@ -512,20 +637,31 @@ async function verifySpeedLimits() {
     const clearDown = await measureRemoval(download, 'download')
     await waitUntil(async () => (await invoke('list_torrents')).some(row => row.id === swarm.id && row.status === 'seeding'),
       'M11: Frost completed the download and started seeding')
+    assert.equal((await stats()).downloadedBytes - initialStats.downloadedBytes, download(),
+      'M24: Frost download counter matches the payload sent by the seed')
+    const beforeUpload = (await stats()).uploadedBytes
     leecher = await startLeecher(await invoke('qa_peer_port'), swarm)
     const cappedUp = await measureLimited(leecher.bytes, 'upload')
     await setLimits(0, 0)
     const clearUp = await measureRemoval(leecher.bytes, 'upload')
     await leecher.done
+    await waitUntil(async () => (await stats()).uploadedBytes - beforeUpload === leecher.bytes(),
+      'M24: Frost upload counter matches the payload received by the peer')
     console.log(`M11: download ${cappedDown} → ${clearDown} B/s, upload ${cappedUp} → ${clearUp} B/s.`)
   } finally {
     leecher?.close()
     await swarm.close()
     await setLimits(original.downloadLimitBps, original.uploadLimitBps)
+    await execute(`
+      const select = document.getElementById('library-sort');
+      select.value = 'queue';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    `)
   }
 }
 
 try {
+  path = await openSession()
   const deadline = Date.now() + 15000
   let windowText
   do {
@@ -542,19 +678,46 @@ try {
   await waitForMaximized(initial)
   console.log('Frost displayed the empty library, maximized, and restored successfully.')
   if (profile) {
-    if (process.env.FROST_I08_ONLY !== '1') {
-      await verifyDownload()
-      await verifyRecheckAndRemoval()
-      await verifySelection()
-      await verifyMagnetAndDrop()
-    }
-    if (process.env.FROST_I08_ONLY !== '1') {
+    if (dht) {
+      const magnet = `magnet:?xt=urn:btih:${dht.swarm.id}`
+      await execute('return window.__TAURI_INTERNALS__.invoke("add_magnet", { magnet: arguments[0] })', magnet)
+      await waitUntil(() => execute(`
+        return window.__TAURI_INTERNALS__.invoke("list_torrents").then(rows =>
+          rows.some(row => row.id === arguments[0] && row.status === 'seeding'));
+      `, dht.swarm.id), 'M09: trackerless DHT download completed')
+      assert.ok(dht.lookups() > 0)
+      assert.equal(dht.swarm.counters.announces, 0)
+      for (const file of dht.swarm.files) {
+        assert.deepEqual(await readFile(join(resolve(profile), 'downloads', dht.swarm.id, file.name)), file.bytes)
+      }
+      console.log('M09: trackerless magnet found its peer via DHT and payloads match.')
+    } else if (process.env.FROST_QA_TLS_CERT) {
+      await verifySingleTracker('HTTPS')
+    } else if (process.env.FROST_UDP_ONLY === '1') {
+      await verifySingleTracker('UDP')
+    } else if (process.env.FROST_I11_ONLY === '1') {
       await verifyQueue()
       await verifySpeedLimits()
+      console.log('M22/M23/M24: library search, filters, sorting and transfer statistics verified.')
+    } else {
+      if (process.env.FROST_I08_ONLY !== '1') {
+        await verifyDownload()
+        await verifyRecheckAndRemoval()
+        await verifySelection()
+        await verifyMagnetAndDrop()
+      }
+      if (process.env.FROST_I08_ONLY !== '1') {
+        await verifyQueue()
+        await verifySpeedLimits()
+      }
+      await verifyBackground()
     }
-    await verifyBackground()
   }
 } finally {
-  if (path) await command('DELETE', path)
+  try {
+    if (path) await command('DELETE', path)
+  } finally {
+    await dht?.close()
+  }
 }
 
