@@ -6,6 +6,20 @@ on:
 permissions:
   contents: read
 jobs:
+  windows-11-virtualization:
+    if: github.ref == 'refs/heads/codex/i15-acceptance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check whether this runner can host the Windows 11 test target
+        run: |
+          if test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm; then
+            echo '::notice title=Windows 11 guest::KVM is available to the runner.'
+          elif test -c /dev/kvm && sudo test -r /dev/kvm && sudo test -w /dev/kvm; then
+            echo '::notice title=Windows 11 guest::KVM is available with runner sudo.'
+          else
+            echo '::notice title=Windows 11 guest::KVM is unavailable on this runner.'
+          fi
   windows:
     runs-on: windows-2022
     env:

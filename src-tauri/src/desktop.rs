@@ -10,6 +10,26 @@ use tauri_plugin_dialog::DialogExt;
 
 pub(crate) struct StartupWarning(pub std::sync::Mutex<Option<String>>);
 
+pub(crate) fn trace_shutdown(_stage: &str) {
+    #[cfg(feature = "qa-controls")]
+    {
+        use std::io::Write;
+        use std::path::PathBuf;
+        let Some(profile) = std::env::var_os("FROST_PROFILE_DIR").map(PathBuf::from) else {
+            return;
+        };
+        if profile.is_absolute() {
+            if let Ok(mut log) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(profile.join("shutdown.trace"))
+            {
+                let _ = writeln!(log, "{} {_stage}", std::process::id());
+            }
+        }
+    }
+}
+
 pub(crate) fn show_window(app: AppHandle) -> Result<(), String> {
     let win = app
         .get_webview_window("main")
@@ -29,6 +49,7 @@ pub(crate) fn show_window(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn shutdown(app: AppHandle) {
     // The Exit handler joins Library::stop before the process terminates.
+    trace_shutdown("shutdown command");
     app.exit(0);
 }
 
@@ -48,6 +69,7 @@ async fn run_tray_action(app: &AppHandle, action: &str) -> Result<(), String> {
             app.state::<Library>().set_all_paused(pause).await
         }
         "quit" => {
+            trace_shutdown("tray quit");
             app.exit(0);
             Ok(())
         }

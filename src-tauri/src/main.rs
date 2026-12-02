@@ -136,11 +136,15 @@ fn main() {
         ])
         .build(context)
         .unwrap_or_else(|error| fatal(&format!("Не удалось запустить Frost.\n\n{error}")))
-        .run(|handle, event| {
-            if let tauri::RunEvent::Exit = event {
+        .run(|handle, event| match event {
+            tauri::RunEvent::ExitRequested { .. } => desktop::trace_shutdown("exit requested"),
+            tauri::RunEvent::Exit => {
+                desktop::trace_shutdown("exit event");
                 if let Some(library) = handle.try_state::<transfer::Library>() {
                     tauri::async_runtime::block_on(library.stop());
                 }
+                desktop::trace_shutdown("library stopped");
             }
+            _ => {}
         });
 }

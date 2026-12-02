@@ -227,7 +227,13 @@ async function verifyDownload() {
     const { pid } = await tray(undefined, false)
     assert.ok(pid, 'the original Frost process owns the profile')
     await tray('quit')
-    await waitUntil(() => !processIsRunning(pid), `tray exit stopped Frost PID ${pid} before restarting`)
+    try {
+      await waitUntil(() => !processIsRunning(pid), `tray exit stopped Frost PID ${pid} before restarting`)
+    } catch (error) {
+      const trace = await readFile(join(resolve(profile), 'shutdown.trace'), 'utf8')
+        .catch(() => 'No shutdown events recorded')
+      throw new Error(`${error.message}\nFrost shutdown trace:\n${trace}`, { cause: error })
+    }
     console.log(`Tray exit stopped Frost PID ${pid}; reopening the same profile.`)
     await command('DELETE', path).catch(error => {
       if (error.webdriverCode !== 'invalid session id') throw error
