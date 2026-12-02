@@ -18,6 +18,16 @@ const runFile = promisify(execFile)
 
 async function tray(menuItem, includeVisibility = true) {
   if (menuItem !== undefined) {
+    if (menuItem === 'quit') {
+      // Let WebDriver return before the tray action tears down its WebView.
+      await execute(`
+        setTimeout(() => {
+          void window.__TAURI_INTERNALS__.invoke("qa_tray_action", { action: "quit" });
+        }, 100);
+        return true;
+      `)
+      return
+    }
     await execute('return window.__TAURI_INTERNALS__.invoke("qa_tray_action", { action: arguments[0] })', menuItem)
     return
   }
@@ -38,7 +48,11 @@ async function command(method, path, body) {
     signal: AbortSignal.timeout(20000),
   }).catch(error => { throw new Error(`WebDriver ${method} ${path}: ${error.message}`, { cause: error }) })
   const data = await response.json()
-  if (!response.ok) throw new Error(`${method} ${path}: ${data.value?.message ?? response.status}`)
+  if (!response.ok) {
+    const error = new Error(`${method} ${path}: ${data.value?.message ?? response.status}`)
+    error.webdriverCode = data.value?.error
+    throw error
+  }
   return data.value
 }
 
@@ -215,7 +229,9 @@ async function verifyDownload() {
     await tray('quit')
     await waitUntil(() => !processIsRunning(pid), `tray exit stopped Frost PID ${pid} before restarting`)
     console.log(`Tray exit stopped Frost PID ${pid}; reopening the same profile.`)
-    await command('DELETE', path)
+    await command('DELETE', path).catch(error => {
+      if (error.webdriverCode !== 'invalid session id') throw error
+    })
     path = null
     await unlink(metadata)
     await unlink(activeMetadata)

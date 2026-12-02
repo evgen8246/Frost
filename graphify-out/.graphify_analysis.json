@@ -670,8 +670,8 @@
       "degree": 12
     },
     {
-      "id": "src_tauri_src_transfer_queue_settings",
-      "label": "Settings",
+      "id": "src_transferrow_transferrow",
+      "label": "TransferRow()",
       "degree": 11
     }
   ],
@@ -710,21 +710,21 @@
       "why": "inferred connection - not explicitly stated in source; bridges separate communities"
     },
     {
-      "source": "profile_from_a_newer_schema_is_refused_and_unversioned_is_adopted()",
-      "target": "version",
-      "source_files": [
-        "src-tauri/src/transfer/queue.rs",
-        "src-tauri/tauri.conf.json"
-      ],
-      "confidence": "INFERRED",
-      "relation": "references",
-      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
-    },
-    {
       "source": "read_legacy()",
       "target": "parse_id()",
       "source_files": [
         "src-tauri/src/transfer/queue.rs",
+        "src-tauri/src/transfer.rs"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
+    },
+    {
+      "source": "completed_transfers_are_announced_once_until_removed()",
+      "target": "snapshot()",
+      "source_files": [
+        "src-tauri/src/notifications.rs",
         "src-tauri/src/transfer.rs"
       ],
       "confidence": "INFERRED",

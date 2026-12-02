@@ -56,17 +56,30 @@ jobs:
             Write-Host "::error title=WebView2 driver setup failed::$($_.Exception.Message)"
             throw
           }
-      - name: Exercise transfers, outage recovery, library capacity and disk exhaustion
+      - name: Exercise Frost with native WebView2
         timeout-minutes: 15
         shell: pwsh
         run: |
           $edge = $env:FROST_EDGE_DRIVER
           $PSNativeCommandUseErrorActionPreference = $false
           $failed = @()
-          foreach ($scenario in @('transfers', 'outage', 'capacity', 'full disk')) {
+          $scenarios = [ordered]@{
+            transfers = 'window'
+            outage = 'window'
+            capacity = 'window'
+            'full disk' = 'window'
+            UDP = 'window'
+            DHT = 'window'
+            PEX = 'pex'
+            appearance = 'appearance'
+          }
+          foreach ($scenario in $scenarios.Keys) {
             $env:FROST_PROFILE_DIR = Join-Path $env:RUNNER_TEMP "frost-$([guid]::NewGuid())"
-            $env:FROST_OUTAGE_ONLY = if ($scenario -eq 'outage') { '1' } else { '0' }
-            $env:FROST_CAPACITY_ONLY = if ($scenario -eq 'capacity') { '1' } else { '0' }
+            $env:FROST_OUTAGE_ONLY = [string][int]($scenario -eq 'outage')
+            $env:FROST_CAPACITY_ONLY = [string][int]($scenario -eq 'capacity')
+            $env:FROST_UDP_ONLY = [string][int]($scenario -eq 'UDP')
+            $env:FROST_DHT_ONLY = [string][int]($scenario -eq 'DHT')
+            Remove-Item Env:FROST_DISK_FULL_RESERVE -ErrorAction SilentlyContinue
             New-Item -ItemType Directory -Path $env:FROST_PROFILE_DIR | Out-Null
             $driver = $null
             $imagePath = $null
@@ -89,13 +102,14 @@ jobs:
                 }
               }
               if (!$ready) { throw 'tauri-driver did not become available' }
-              $output = @(node tests/integration/window.smoke.mjs src-tauri/target/debug/frost.exe $env:FROST_PROFILE_DIR 2>&1 | ForEach-Object {
+              $output = @(node "tests/integration/$($scenarios[$scenario]).smoke.mjs" src-tauri/target/debug/frost.exe $env:FROST_PROFILE_DIR 2>&1 | ForEach-Object {
                 Write-Host $_
                 "$_"
               })
               if ($LASTEXITCODE -ne 0) {
                 throw ($output -join "`n")
               }
+              Write-Host ('::notice title=Frost {0}::Scenario passed' -f $scenario)
             } catch {
               $failed += $scenario
               $detail = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
