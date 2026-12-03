@@ -44,7 +44,7 @@ function Find-FrostIcon {
     $root = Find-Root $class
     if (!$root) { continue }
     foreach ($item in $root.FindAll($descendants, [Windows.Automation.Condition]::TrueCondition)) {
-      $isFrost = $item.Current.Name -match '^Frost \u00B7' -or
+      $isFrost = $item.Current.Name -match '^Frost(?: Frost)?\s+\u00B7' -or
         ($class -ne 'Shell_TrayWnd' -and $item.Current.Name -eq 'Frost')
       if ($isFrost -and !$item.Current.IsOffscreen) { return $item }
     }
@@ -55,8 +55,13 @@ $icon = Find-FrostIcon
 if (!$icon) {
   $taskbar = Find-Root 'Shell_TrayWnd'
   if (!$taskbar) { throw 'The Windows taskbar is unavailable.' }
-  $hidden = [Windows.Automation.PropertyCondition]::new($nameProperty, 'Show hidden icons')
-  $chevron = $taskbar.FindFirst($descendants, $hidden)
+  $automationId = [Windows.Automation.PropertyCondition]::new(
+    [Windows.Automation.AutomationElement]::AutomationIdProperty, 'SystemTrayIcon')
+  $buttonType = [Windows.Automation.PropertyCondition]::new(
+    [Windows.Automation.AutomationElement]::ControlTypeProperty,
+    [Windows.Automation.ControlType]::Button)
+  $chevron = $taskbar.FindFirst($descendants,
+    [Windows.Automation.AndCondition]::new($automationId, $buttonType))
   if ($chevron) { Click-Element $chevron }
   for ($attempt = 0; !$icon -and $attempt -lt 30; $attempt++) {
     Start-Sleep -Milliseconds 200

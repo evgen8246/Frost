@@ -66,14 +66,17 @@ foreach ($scenario in $Cases) {
       $certificate = New-SelfSignedCertificate -Type Custom -Subject 'CN=Frost QA loopback' `
         -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy Exportable `
         -KeyUsage DigitalSignature, KeyEncipherment -NotAfter (Get-Date).AddDays(1) `
-        -TextExtension @('2.5.29.17={text}IPAddress=127.0.0.1', '2.5.29.37={text}1.3.6.1.5.5.7.3.1')
+        -TextExtension @('2.5.29.19={critical}{text}ca=TRUE', '2.5.29.17={text}IPAddress=127.0.0.1',
+          '2.5.29.37={text}1.3.6.1.5.5.7.3.1')
       $public = Join-Path $env:FROST_PROFILE_DIR 'tracker.cer'
       $env:FROST_QA_TLS_PFX = Join-Path $env:FROST_PROFILE_DIR 'tracker.pfx'
       $env:FROST_QA_TLS_PASSWORD = [guid]::NewGuid().ToString('N')
       $password = ConvertTo-SecureString $env:FROST_QA_TLS_PASSWORD -AsPlainText -Force
       Export-Certificate -Cert $certificate -FilePath $public | Out-Null
-      certutil.exe -f -addstore Root $public | Out-Null
-      if ($LASTEXITCODE -ne 0) { throw 'Could not trust the loopback tracker certificate.' }
+      Import-Certificate -FilePath $public -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+      if (!(Test-Path "Cert:\CurrentUser\Root\$($certificate.Thumbprint)")) {
+        throw 'Could not trust the loopback tracker certificate.'
+      }
       Export-PfxCertificate -Cert $certificate -FilePath $env:FROST_QA_TLS_PFX -Password $password `
         -CryptoAlgorithmOption AES256_SHA256 | Out-Null
     }
@@ -131,9 +134,13 @@ foreach ($scenario in $Cases) {
       Remove-Item -LiteralPath $imagePath
     }
     if ($certificate) {
-      foreach ($store in 'LocalMachine\Root', 'CurrentUser\My') {
-        $location = "Cert:\$store\$($certificate.Thumbprint)"
-        if (Test-Path -LiteralPath $location) { Remove-Item -LiteralPath $location -Confirm:$false }
+      $userCertificate = "Cert:\CurrentUser\My\$($certificate.Thumbprint)"
+      if (Test-Path -LiteralPath $userCertificate) {
+        Remove-Item -LiteralPath $userCertificate -Confirm:$false
+      }
+      if (Get-ChildItem Cert:\CurrentUser\Root | Where-Object Thumbprint -eq $certificate.Thumbprint) {
+        certutil.exe -user -delstore Root $certificate.Thumbprint | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not remove the loopback tracker from the user root store.' }
       }
       Remove-Item -LiteralPath $env:FROST_QA_TLS_PFX -ErrorAction SilentlyContinue
       Remove-Item Env:FROST_QA_TLS_PFX, Env:FROST_QA_TLS_PASSWORD -ErrorAction SilentlyContinue

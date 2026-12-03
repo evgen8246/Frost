@@ -7,12 +7,16 @@ if (Test-Path -LiteralPath $ImagePath) {
 $script = "$ImagePath.diskpart"
 try {
     Set-Content -LiteralPath $script -Value ('create vdisk file="{0}" maximum=64 type=expandable' -f $ImagePath) -Encoding ascii
-    $result = diskpart.exe /s $script
-    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ImagePath)) {
-        throw "Could not create the 64 MiB test VHD: $($result -join ' ')"
+    $stdout = "$script.stdout"
+    $stderr = "$script.stderr"
+    $process = Start-Process diskpart.exe -ArgumentList @('/s', "`"$script`"") -PassThru -Wait `
+        -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $ImagePath)) {
+        $detail = @(Get-Content -LiteralPath $stdout, $stderr -ErrorAction SilentlyContinue) -join ' '
+        throw "Could not create the 64 MiB test VHD: $detail"
     }
 } finally {
-    Remove-Item -ErrorAction SilentlyContinue -LiteralPath $script
+    Remove-Item -ErrorAction SilentlyContinue -LiteralPath $script, "$script.stdout", "$script.stderr"
 }
 
 $image = Mount-DiskImage -ImagePath $ImagePath -PassThru

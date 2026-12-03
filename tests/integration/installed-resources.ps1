@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
 $label = [Windows.Automation.PropertyCondition]::new(
-  [Windows.Automation.AutomationElement]::NameProperty, 'Активные загрузки: 0'
+  [Windows.Automation.AutomationElement]::NameProperty, 'Общая статистика'
 )
 $launches = @()
 $resources = $null
