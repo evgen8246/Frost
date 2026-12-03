@@ -1,6 +1,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { ArrowDown, ArrowUp, Inbox, Minus, Plus, Snowflake, Square, X } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -8,7 +9,7 @@ import { type WindowAction, runWindowAction } from './windowActions'
 import { type Torrent } from './transfers'
 import { TransferRow } from './TransferRow'
 import { AddTorrentDialog } from './AddTorrentDialog'
-import { droppedTorrent, type Preview, type TorrentSource } from './torrentPreview'
+import { droppedTorrent, type Details, type Preview, type TorrentSource } from './torrentPreview'
 import { subscribeToTray } from './trayEvents'
 import { formatBytes, queueLength } from './transfers'
 import { visibleTorrents, type LibraryFilter, type LibrarySort } from './library'
@@ -33,14 +34,16 @@ export function App() {
   const [libraryError, setLibraryError] = useState(false)
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState<{ source: TorrentSource; preview: Preview } | null>(null)
+  const [details, setDetails] = useState<Details | null>(null)
   const [showMagnet, setShowMagnet] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [magnet, setMagnet] = useState('')
   const [dragging, setDragging] = useState(false)
   const [pendingSources, setPendingSources] = useState<string[]>([])
   const opening = useRef(false)
-  const [torrents, setTorrents] = useState<Torrent[]>([])
-  const [stats, setStats] = useState<SessionStats | null>(null)
+  const [{ torrents, stats }, setSnapshot] = useState<{ torrents: Torrent[]; stats: SessionStats | null }>({
+    torrents: [], stats: null,
+  })
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<LibraryFilter>('all')
   const [sort, setSort] = useState<LibrarySort>('queue')
@@ -75,33 +78,19 @@ export function App() {
 
   useEffect(() => {
     let active = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    async function refresh() {
-      try {
-        const [next, totals] = await Promise.all([
-          invoke<Torrent[]>('list_torrents'),
-          invoke<SessionStats>('get_session_stats'),
-        ])
-        if (active) {
-          setTorrents(next)
-          setStats(totals)
-          setLibraryError(false)
-        }
-      } catch {
-        if (active) setLibraryError(true)
-      } finally {
-        if (active) timer = setTimeout(refresh, 600)
-      }
-    }
-    void refresh()
+    const subscription = listen<{ torrents: Torrent[]; stats: SessionStats }>('frost://snapshot', ({ payload }) => {
+      if (active) setSnapshot(payload)
+    }).catch(() => {
+      if (active) setLibraryError(true)
+    })
     return () => {
       active = false
-      clearTimeout(timer)
+      void subscription.then(unlisten => unlisten?.())
     }
   }, [])
 
   async function prepareSource(pick: () => Promise<TorrentSource | null>) {
-    if (opening.current || draft) return
+    if (opening.current || draft || details || document.querySelector('dialog[open]')) return
     opening.current = true
     setAdding(true)
     setError('')
@@ -113,6 +102,22 @@ export function App() {
       }
     } catch (cause) {
       setError(typeof cause === 'string' ? cause : 'Не удалось добавить торрент.')
+    } finally {
+      opening.current = false
+      setAdding(false)
+    }
+  }
+
+  async function showTorrentDetails(id: string) {
+    if (opening.current || draft || details || document.querySelector('dialog[open]')) return
+    opening.current = true
+    setAdding(true)
+    setError('')
+    try {
+      const result = await invoke<Details>('get_torrent_details', { id })
+      if (!document.querySelector('dialog[open]')) setDetails(result)
+    } catch (cause) {
+      setError(typeof cause === 'string' ? cause : 'Не удалось открыть подробности торрента.')
     } finally {
       opening.current = false
       setAdding(false)
@@ -242,7 +247,7 @@ export function App() {
         <section className={visible.length ? 'library populated' : 'library'} aria-label={t('Библиотека')}>
           {visible.length ? (
             <ul className="transfers">
-              {visible.map(torrent => <TransferRow key={torrent.id} torrent={torrent} queueLength={queueCount} onError={setError} />)}
+              {visible.map(torrent => <TransferRow key={torrent.id} torrent={torrent} queueLength={queueCount} onError={setError} onDetails={showTorrentDetails} openingDialog={adding} />)}
             </ul>
           ) : (
             <div className="empty">
@@ -265,6 +270,7 @@ export function App() {
           <button className="secondary" type="button" onClick={() => setError('')}>{t('Понятно')}</button>
         </p>}
       </main>
+      {details && <AddTorrentDialog key={details.torrent.id} details={details} onClose={() => setDetails(null)} />}
       {draft && <AddTorrentDialog {...draft} onClose={() => setDraft(null)} />}
       {showSettings && <QueueSettingsDialog onAppearance={setAppearance} onClose={() => setShowSettings(false)} />}
       {dragging && !draft && !showSettings && <div className="drop-overlay">{t('Отпустите файл .torrent')}</div>}

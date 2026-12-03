@@ -1,6 +1,6 @@
 import { useLocale } from './locale'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowDown, ArrowUp, ListMinus, Pause, Play, RotateCcw, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, FolderOpen, Info, ListMinus, Pause, Play, RotateCcw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { adjacentQueuePosition, availableTransferToggle, formatBytes, formatEta, progressPercent, statusText, transferRequest, type Torrent } from './transfers'
 
@@ -15,7 +15,13 @@ function showConfirmation(element: HTMLDialogElement | null) {
   if (element && !element.open) element.showModal()
 }
 
-export function TransferRow({ torrent, queueLength, onError }: { torrent: Torrent; queueLength: number; onError: (error: string) => void }) {
+export function TransferRow({ torrent, queueLength, onError, onDetails, openingDialog }: {
+  openingDialog: boolean
+  torrent: Torrent
+  queueLength: number
+  onError: (error: string) => void
+  onDetails: (id: string) => Promise<void>
+}) {
   const { language, t } = useLocale()
   const [pending, setPending] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -47,6 +53,14 @@ export function TransferRow({ torrent, queueLength, onError }: { torrent: Torren
           <span>{percent}%{torrent.downloadBps > 0 && ` · ↓ ${formatBytes(torrent.downloadBps, language)}/${t('с')}`}</span>
         </div>
         <div className="transfer-actions">
+          <button type="button" aria-label={t('Подробности торрента')} title={t('Подробности торрента')}
+            disabled={pending || openingDialog} onClick={() => void onDetails(torrent.id)}>
+            <Info size={15} aria-hidden="true" />
+          </button>
+          <button type="button" aria-label={t('Открыть папку загрузки')} title={t('Открыть папку загрузки')}
+            disabled={pending} onClick={() => void run({ command: 'open_download_folder', args: { id: torrent.id } })}>
+            <FolderOpen size={15} aria-hidden="true" />
+          </button>
           {(['up', 'down'] as const).map(direction => {
             const position = adjacentQueuePosition(torrent.queuePosition, direction, queueLength)
             const label = direction === 'up' ? 'Выше в очереди' : 'Ниже в очереди'
@@ -69,7 +83,7 @@ export function TransferRow({ torrent, queueLength, onError }: { torrent: Torren
             )
           })}
           <button type="button" aria-label={t('Удалить торрент и файлы')} title={t('Удалить торрент и файлы')}
-            disabled={pending} onClick={() => setConfirmDelete(true)}>
+            disabled={pending || openingDialog} onClick={() => setConfirmDelete(true)}>
             <Trash2 size={15} aria-hidden="true" />
           </button>
         </div>

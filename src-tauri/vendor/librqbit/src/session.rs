@@ -1684,8 +1684,18 @@ impl Session {
         handle: &ManagedTorrentHandle,
         only_files: &HashSet<usize>,
     ) -> anyhow::Result<()> {
-        handle.update_only_files(only_files)?;
-        self.try_update_persistence_metadata(handle).await;
+        let previous = handle.only_files().map(|files| files.into_iter().collect());
+        handle.update_only_files(Some(only_files))?;
+        if let Some(persistence) = self.persistence.as_ref()
+            && let Err(error) = persistence.update_metadata(handle.id(), handle).await
+        {
+            handle.update_only_files(previous.as_ref()).with_context(|| {
+                format!("failed to restore the previous file selection after a persistence error: {error:#}")
+            })?;
+            // Restore the previous metadata in the persistence cache as well.
+            self.try_update_persistence_metadata(handle).await;
+            return Err(error).context("error saving file selection");
+        }
         Ok(())
     }
 

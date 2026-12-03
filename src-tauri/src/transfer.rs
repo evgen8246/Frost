@@ -16,7 +16,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tauri::{State, Url};
+use tauri::{Emitter, State, Url};
 use tokio::{fs, io::AsyncReadExt, sync::Mutex};
 
 const MAX_METADATA: u64 = 16 * 1024 * 1024;
@@ -135,7 +135,7 @@ impl Library {
 
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Torrent {
     id: String,
@@ -230,7 +230,7 @@ pub fn list_torrents(library: State<'_, Library>) -> Vec<Torrent> {
     library.rows()
 }
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Stats {
     download_bps: u64,
@@ -246,13 +246,32 @@ fn bytes_per_second(mib_per_second: f64) -> u64 {
 
 #[tauri::command]
 pub fn get_session_stats(library: State<'_, Library>) -> Stats {
-    let snapshot = library.session.stats_snapshot();
-    Stats {
-        download_bps: bytes_per_second(snapshot.download_speed.mbps),
-        upload_bps: bytes_per_second(snapshot.upload_speed.mbps),
-        downloaded_bytes: snapshot.counters.fetched_bytes,
-        uploaded_bytes: snapshot.counters.uploaded_bytes,
-        active_downloads: library.active_downloads(),
+    library.stats(library.active_downloads())
+}
+
+#[derive(Clone, Serialize)]
+pub(crate) struct Snapshot {
+    torrents: Vec<Torrent>,
+    stats: Stats,
+}
+
+impl Library {
+    pub(crate) fn try_snapshot(&self) -> Option<Snapshot> {
+        let _guard = self.mutations.try_lock().ok()?;
+        let torrents = self.rows();
+        let active_downloads = torrents.iter().filter(|row| row.status == "downloading").count();
+        Some(Snapshot { torrents, stats: self.stats(active_downloads) })
+    }
+
+    fn stats(&self, active_downloads: usize) -> Stats {
+        let snapshot = self.session.stats_snapshot();
+        Stats {
+            download_bps: bytes_per_second(snapshot.download_speed.mbps),
+            upload_bps: bytes_per_second(snapshot.upload_speed.mbps),
+            downloaded_bytes: snapshot.counters.fetched_bytes,
+            uploaded_bytes: snapshot.counters.uploaded_bytes,
+            active_downloads,
+        }
     }
 }
 
@@ -428,6 +447,168 @@ pub struct Preview {
     id: String,
     name: String,
     files: Vec<TorrentFile>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Details {
+    torrent: Torrent,
+    files: Vec<TorrentFile>,
+    download_dir: PathBuf,
+}
+
+impl Library {
+    fn torrent_handle(&self, id: &str) -> Result<Arc<ManagedTorrent>, String> {
+        self.session
+            .get(parse_id(id)?.into())
+            .ok_or_else(|| "Торрент не найден.".into())
+    }
+
+    fn details(&self, id: &str) -> Result<Details, String> {
+        let handle = self.torrent_handle(id)?;
+        let torrent = self
+            .rows()
+            .into_iter()
+            .find(|row| row.id == handle.info_hash().as_string())
+            .ok_or("Торрент не найден.")?;
+        let mut files = torrent_files(&handle)?;
+        if let Some(selection) = handle.only_files() {
+            let selection: HashSet<_> = selection.into_iter().collect();
+            for file in &mut files {
+                file.selected = selection.contains(&file.index);
+            }
+        }
+        Ok(Details {
+            torrent,
+            files,
+            download_dir: handle.output_folder().to_owned(),
+        })
+    }
+
+    async fn set_selection(&self, id: &str, selected_files: Vec<usize>) -> Result<Option<String>, String> {
+        let _guard = self.mutations.lock().await;
+        let handle = self.torrent_handle(id)?;
+        let id = handle.info_hash().as_string();
+        if self.rechecking.lock().unwrap().contains(&id)
+            || self.state.join(format!("{id}.recheck")).try_exists().map_err(message)?
+            || matches!(handle.stats().state, TorrentStatsState::Initializing { .. })
+        {
+            return Err("Дождитесь завершения проверки файлов.".into());
+        }
+        let selection = selected_indices(&torrent_files(&handle)?, Some(selected_files))?;
+        if handle.only_files().as_ref() == Some(&selection) {
+            return Ok(None);
+        }
+        let selection = selection.into_iter().collect();
+        // Apply the selection off the network. The scheduler restores the user's
+        // pause intent and enforces the active limit after the save or rollback.
+        if matches!(handle.stats().state, TorrentStatsState::Live) {
+            self.session.pause(&handle).await.map_err(message)?;
+        }
+        let save = self.session.update_only_files(&handle, &selection).await;
+        let scheduling_error = self.schedule_locked().await.err();
+        save.map_err(|error| format!("Не удалось изменить выбор файлов. {error:#}"))?;
+        Ok(scheduling_error)
+    }
+}
+
+fn torrent_files(handle: &ManagedTorrent) -> Result<Vec<TorrentFile>, String> {
+    let bytes = handle.with_metadata(|metadata| metadata.torrent_bytes.clone()).map_err(message)?;
+    Ok(inspect_bytes(&bytes)?.files)
+}
+
+#[tauri::command]
+pub async fn get_torrent_details(library: State<'_, Library>, id: String) -> Result<Details, String> {
+    let _guard = library.mutations.lock().await;
+    library.details(&id)
+}
+
+#[tauri::command]
+pub async fn set_file_priority(
+    app: tauri::AppHandle,
+    library: State<'_, Library>,
+    id: String,
+    selected_files: Vec<usize>,
+) -> Result<(), String> {
+    if let Some(error) = library.set_selection(&id, selected_files).await? {
+        let _ = app.emit_to("main", "frost://error", error);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn open_download_folder(
+    app: tauri::AppHandle,
+    library: State<'_, Library>,
+    id: String,
+) -> Result<(), String> {
+    let _guard = library.mutations.lock().await;
+    let handle = library.torrent_handle(&id)?;
+    let path = handle.output_folder().to_owned();
+    let directories = payload::Payload::open(&path, &handle.info_hash().as_string(), &[], false)?;
+    let (send, receive) = tokio::sync::oneshot::channel();
+    // Tauri's Windows UI thread is initialized as a COM STA by the webview.
+    app.run_on_main_thread(move || {
+        let result = open_folder_in_shell(&path);
+        drop(directories);
+        let _ = send.send(result);
+    }).map_err(message)?;
+    receive.await.map_err(message)?
+}
+
+fn open_folder_in_shell(path: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Prefix;
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+
+    // Explorer expects DOS or UNC syntax for ordinary-length paths.
+    let mut components = path.components();
+    let mut shell_path = match components.next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::VerbatimDisk(letter) => Some(PathBuf::from(format!("{}:\\", char::from(letter)))),
+            Prefix::VerbatimUNC(server, share) => {
+                let mut unc = std::ffi::OsString::from(r"\\");
+                unc.push(server);
+                unc.push(r"\");
+                unc.push(share);
+                Some(PathBuf::from(unc))
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    let parts = components.filter(|part| *part != Component::RootDir);
+    if !parts.clone().all(|part| matches!(part, Component::Normal(name)
+        if name.to_str().is_some_and(valid_component)))
+    {
+        shell_path = None;
+    }
+    if let Some(shell_path) = &mut shell_path {
+        for part in parts {
+            shell_path.push(part);
+        }
+    }
+    let path = shell_path
+        .as_deref()
+        .filter(|path| path.as_os_str().encode_wide().count() < 260)
+        .unwrap_or(path);
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let open: Vec<u16> = "open\0".encode_utf16().collect();
+    // SAFETY: the validated directory path is NUL-terminated and lives through the call.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            open.as_ptr(),
+            path.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result as isize <= 32 {
+        return Err(format!("Не удалось открыть папку загрузки. Код Windows: {}.", result as isize));
+    }
+    Ok(())
 }
 
 async fn read_source(path: PathBuf) -> Result<Vec<u8>, String> {
@@ -656,6 +837,55 @@ mod tests {
         assert_eq!(selected_indices(&files, Some(vec![2, 2])).unwrap(), [2]);
         assert!(selected_indices(&files, Some(vec![])).is_err());
         assert!(selected_indices(&files, Some(vec![1])).is_err());
+    }
+
+    #[test]
+    fn file_selection_is_reported_persisted_and_restored_after_a_save_error() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("frost-selection-{}-{nonce}", std::process::id()));
+        let state = root.join("state");
+        let output = root.join("downloads");
+        tauri::async_runtime::block_on(async {
+            let library = Library::new(output.clone(), state.clone()).await.unwrap();
+            let bytes = b"d4:infod5:filesld6:lengthi16384e4:pathl1:aeed6:lengthi16384e4:pathl1:beee4:name5:group12:piece lengthi16384e6:pieces40:xxxxxxxxxxxxxxxxxxxxyyyyyyyyyyyyyyyyyyyyee";
+            let torrent = super::add_bytes(&library, bytes.to_vec(), None, Some(vec![0]), None)
+                .await
+                .unwrap();
+            let handle = library.torrent_handle(&torrent.id).unwrap();
+            handle.wait_until_initialized().await.unwrap();
+            library.set_paused(Some(&torrent.id), true).await.unwrap();
+
+            assert!(library.set_selection(&torrent.id, vec![]).await.is_err());
+            assert!(library.set_selection(&torrent.id, vec![2]).await.is_err());
+            let blocked_save = state.join("session.json.tmp");
+            std::fs::create_dir(&blocked_save).unwrap();
+            assert!(library.set_selection(&torrent.id, vec![1]).await.is_err());
+            assert_eq!(handle.only_files(), Some(vec![0]));
+            std::fs::remove_dir(blocked_save).unwrap();
+
+            assert_eq!(library.set_selection(&torrent.id, vec![1, 1]).await.unwrap(), None);
+            let details = library.details(&torrent.id).unwrap();
+            assert_eq!(details.torrent.status, "paused");
+            assert_eq!(details.download_dir, handle.output_folder());
+            assert!(!details.files[0].selected);
+            assert!(details.files[1].selected);
+            let snapshot = serde_json::to_value(library.try_snapshot().unwrap()).unwrap();
+            assert_eq!(snapshot["torrents"][0]["id"], torrent.id);
+            assert_eq!(snapshot["stats"]["activeDownloads"], 0);
+            library.stop().await;
+            drop(handle);
+            drop(library);
+
+            let reopened = Library::new(output, state).await.unwrap();
+            let details = reopened.details(&torrent.id).unwrap();
+            assert!(!details.files[0].selected);
+            assert!(details.files[1].selected);
+            reopened.stop().await;
+        });
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

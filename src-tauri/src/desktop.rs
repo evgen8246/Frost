@@ -253,6 +253,20 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         })
         .build(app)?;
     let app = app.clone();
+    let snapshots = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut timer = tokio::time::interval(Duration::from_millis(750));
+        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            timer.tick().await;
+            if *snapshots.state::<Shutdown>().0.lock().unwrap() != ShutdownState::Running {
+                break;
+            }
+            if let Some(snapshot) = snapshots.state::<Library>().try_snapshot() {
+                let _ = snapshots.emit_to("main", "frost://snapshot", snapshot);
+            }
+        }
+    });
     tauri::async_runtime::spawn(async move {
         let mut previous = None;
         let mut last_error = None;

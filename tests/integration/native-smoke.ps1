@@ -34,6 +34,7 @@ if ($UseEdgeDirect) {
 $scenarios = [ordered]@{
   recovery = 'window'
   'torrent actions' = 'window'
+  'IPC selection dialog' = 'window'
   'queue and statistics' = 'window'
   tray = 'window'
   outage = 'window'
@@ -55,6 +56,7 @@ foreach ($scenario in $Cases) {
   $env:FROST_PROFILE_DIR = Join-Path $Directory "frost-$([guid]::NewGuid())"
   $env:FROST_RECOVERY_ONLY = [string][int]($scenario -eq 'recovery')
   $env:FROST_ACTIONS_ONLY = [string][int]($scenario -eq 'torrent actions')
+  $env:FROST_IPC_SELECTION_ONLY = [string][int]($scenario -eq 'IPC selection dialog')
   $env:FROST_I11_ONLY = [string][int]($scenario -eq 'queue and statistics')
   $env:FROST_I08_ONLY = [string][int]($scenario -eq 'tray')
   $env:FROST_OUTAGE_ONLY = [string][int]($scenario -eq 'outage')

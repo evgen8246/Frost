@@ -634,21 +634,23 @@ impl ManagedTorrent {
         .boxed()
     }
 
-    // Returns true if needed to unpause torrent.
-    // This is just implementation detail - it's easier to pause/unpause than to tinker with internals.
-    pub(crate) fn update_only_files(&self, only_files: &HashSet<usize>) -> anyhow::Result<()> {
+    pub(crate) fn update_only_files(&self, selection: Option<&HashSet<usize>>) -> anyhow::Result<()> {
         let metadata = self.metadata.load();
         let metadata = metadata.as_ref().context("torrent is not resolved")?;
         let file_count = metadata.file_infos.len();
+        let all_files;
+        let only_files = match selection {
+            Some(selection) => selection,
+            None => {
+                all_files = (0..file_count).collect();
+                &all_files
+            }
+        };
         for f in only_files.iter().copied() {
             if f >= file_count {
                 anyhow::bail!("only_files contains invalid value {f}")
             }
         }
-
-        // if live, need to update chunk tracker
-        // - if already finished: need to pause, then unpause (to reopen files etc)
-        // if paused, need to update chunk tracker
 
         let mut g = self.locked.write();
         match &mut g.state {
@@ -663,7 +665,11 @@ impl ManagedTorrent {
             }
         };
 
-        g.only_files = Some(only_files.iter().copied().collect());
+        g.only_files = selection.map(|files| {
+            let mut files: Vec<_> = files.iter().copied().collect();
+            files.sort_unstable();
+            files
+        });
         Ok(())
     }
 }

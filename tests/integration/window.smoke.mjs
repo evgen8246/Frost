@@ -470,6 +470,36 @@ async function verifySelection() {
     assert.equal((await readFile(join(output, 'first.bin'))).length, 0)
     assert.equal(swarm.counters.blocks, 2, 'resume fetched only the selected piece')
     console.log('Paused recheck retained the selection and destination; resume repaired only second.bin.')
+
+    const id = swarm.id
+    const details = () => invoke('get_torrent_details', { id })
+    assert.deepEqual((await details()).files.map(file => file.selected), [false, true])
+    await clickButton('Приостановить')
+    await waitUntil(async () => await status() === 'Пауза', 'snapshot shows the paused transfer')
+    assert.match((await invoke('set_file_priority', { id, selectedFiles: [] })).error, /хотя бы один/)
+    assert.match((await invoke('set_file_priority', { id, selectedFiles: [2] })).error, /нет в торренте/)
+    await clickButton('Подробности торрента')
+    await waitUntil(() => execute('return !!document.querySelector("dialog[open] .file-option")'),
+      'torrent details opened')
+    await execute(`const files = document.querySelectorAll('dialog[open] .file-option input')
+      files[0].click()
+      files[1].click()`)
+    await clickButton('Сохранить')
+    await waitUntil(async () =>
+      !await execute('return !!document.querySelector("dialog[open]")') &&
+      (await details()).files.map(file => file.selected).join() === 'true,false',
+    'saved file selection is reflected in details')
+    assert.equal(swarm.counters.blocks, 2, 'changing the selection preserved pause')
+    await clickButton('Возобновить')
+    await waitUntil(async () => await status() === 'Раздаётся', 'snapshot shows the updated selection completed')
+    assert.equal(sha256(await readFile(join(output, 'first.bin'))), sha256(swarm.files[0].bytes))
+    assert.equal(sha256(await readFile(join(output, 'second.bin'))), sha256(swarm.files[1].bytes))
+    assert.equal(swarm.counters.blocks, 3, 'only the newly selected piece was fetched')
+    assert.match((await invoke('open_download_folder', { id: '0'.repeat(40) })).error, /не найден/)
+    if (process.env.FROST_QA_OPEN_FOLDER === '1') {
+      assert.equal(await invoke('open_download_folder', { id }), null)
+      console.log('Windows accepted opening the test torrent download folder.')
+    }
   } finally {
     await swarm.close()
   }
@@ -548,10 +578,54 @@ async function verifySingleTracker(protocol) {
   }
 }
 
+async function verifySelectionWithFullQueue() {
+  const invoke = (name, args) => execute(
+    'return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])',
+    name, args,
+  )
+  const original = await invoke('get_settings')
+  const held = await startSwarm({ holdSecondPiece: true })
+  const selective = await startSwarm()
+  const add = async (swarm, selectedFiles) => {
+    const path = join(resolve(profile), swarm.name + '.torrent')
+    await writeFile(path, swarm.torrent)
+    return invoke('add_torrent', { path, selectedFiles })
+  }
+  const row = async id => (await invoke('list_torrents')).find(item => item.id === id)
+  try {
+    await invoke('save_settings', { settings: { ...original, maxActiveDownloads: 2 } })
+    await add(held, [0, 1])
+    await add(selective, [1])
+    await waitUntil(async () => {
+      const active = await row(held.id)
+      return active?.status === 'downloading' && active.downloadedBytes > 0 &&
+        (await row(selective.id))?.status === 'seeding'
+    }, 'the earlier transfer holds a slot and the selective torrent is seeding')
+    await invoke('save_settings', { settings: { ...original, maxActiveDownloads: 1 } })
+    await invoke('set_file_priority', { id: selective.id, selectedFiles: [0] })
+    assert.equal((await row(selective.id)).status, 'queued')
+    assert.equal((await invoke('get_session_stats')).activeDownloads, 1)
+    assert.equal(selective.counters.pieceRequests[0], 0)
+    held.releaseSecondPiece()
+    await waitUntil(async () => (await row(selective.id))?.status === 'seeding',
+      'the newly selected file completed once the slot became free')
+    assert.equal(selective.counters.pieceRequests[0], 1)
+    console.log('Changing selection on a seeding torrent respected the already occupied download slot.')
+  } finally {
+    await held.close()
+    await selective.close()
+    for (const swarm of [held, selective]) {
+      await invoke('remove_torrent', { id: swarm.id, deleteFiles: false })
+    }
+    await invoke('save_settings', { settings: original })
+  }
+}
+
 async function verifyTorrentActions() {
   await verifyRecheckAndRemoval()
   await verifySelection()
   await verifyMagnetAndDrop()
+  await verifySelectionWithFullQueue()
 }
 
 async function verifyQueue() {
@@ -932,6 +1006,8 @@ try {
       await verifySingleTracker('UDP')
     } else if (process.env.FROST_RECOVERY_ONLY === '1') {
       await verifyDownload()
+    } else if (process.env.FROST_IPC_SELECTION_ONLY === '1') {
+      await verifySelection()
     } else if (process.env.FROST_ACTIONS_ONLY === '1') {
       await verifyTorrentActions()
     } else if (process.env.FROST_I11_ONLY === '1') {

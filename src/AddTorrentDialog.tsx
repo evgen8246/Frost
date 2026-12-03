@@ -2,21 +2,24 @@ import { useLocale } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useRef, useState } from 'react'
-import { selectedFiles, type Preview, type TorrentSource } from './torrentPreview'
+import { selectedFiles, type Details, type Preview, type TorrentSource } from './torrentPreview'
 import { formatBytes } from './transfers'
 
-export function AddTorrentDialog({ source, preview, onClose }: {
-  source: TorrentSource
-  preview: Preview
+export function AddTorrentDialog(props: ({ source: TorrentSource; preview: Preview } | { details: Details }) & {
   onClose: () => void
 }) {
+  const { onClose } = props
+  const details = 'details' in props ? props.details : null
+  const files = 'preview' in props ? props.preview.files : props.details.files
+  const name = 'preview' in props ? props.preview.name : props.details.torrent.name
+  const submitLabel = details ? 'Сохранить' : 'Скачать'
   const dialog = useRef<HTMLDialogElement>(null)
   const { language, t } = useLocale()
-  const [indices, setIndices] = useState(preview.files.filter(file => file.selected).map(file => file.index))
+  const [indices, setIndices] = useState(files.filter(file => file.selected).map(file => file.index))
   const [downloadDir, setDownloadDir] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const selection = selectedFiles(preview.files, indices)
+  const selection = selectedFiles(files, indices)
   const size = selection.reduce((sum, file) => sum + file.sizeBytes, 0)
 
   useEffect(() => {
@@ -42,14 +45,19 @@ export function AddTorrentDialog({ source, preview, onClose }: {
     setBusy(true)
     setError('')
     try {
-      const fromMagnet = source.kind === 'magnet'
-      await invoke(fromMagnet ? 'add_magnet' : 'add_torrent', {
-        [fromMagnet ? 'magnet' : 'path']: source.value,
-        downloadDir, selectedFiles: selection.map(file => file.index), expectedId: preview.id,
-      })
+      const selectedFiles = selection.map(file => file.index)
+      if ('source' in props) {
+        const fromMagnet = props.source.kind === 'magnet'
+        await invoke(fromMagnet ? 'add_magnet' : 'add_torrent', {
+          [fromMagnet ? 'magnet' : 'path']: props.source.value,
+          downloadDir, selectedFiles, expectedId: props.preview.id,
+        })
+      } else {
+        await invoke('set_file_priority', { id: props.details.torrent.id, selectedFiles })
+      }
       onClose()
     } catch (cause) {
-      setError(typeof cause === 'string' ? cause : 'Не удалось добавить торрент.')
+      setError(typeof cause === 'string' ? cause : (details ? 'Не удалось изменить выбор файлов.' : 'Не удалось добавить торрент.'))
     } finally {
       setBusy(false)
     }
@@ -60,19 +68,19 @@ export function AddTorrentDialog({ source, preview, onClose }: {
       event.preventDefault()
       if (!busy) onClose()
     }}>
-      <h2 id="add-torrent-title">{t('Добавить торрент')}</h2>
-      <p className="torrent-preview-name">{preview.name}</p>
+      <h2 id="add-torrent-title">{t(details ? 'Подробности торрента' : 'Добавить торрент')}</h2>
+      <p className="torrent-preview-name">{name}</p>
       <div className="destination">
         <div>
           <strong>{t('Папка назначения')}</strong>
-          <div title={downloadDir ?? undefined}>{downloadDir ?? t('По умолчанию · Загрузки / Frost')}</div>
+          <div title={details?.downloadDir ?? downloadDir ?? undefined}>{details?.downloadDir ?? downloadDir ?? t('По умолчанию · Загрузки / Frost')}</div>
         </div>
-        <button className="secondary" type="button" disabled={busy} onClick={() => void chooseFolder()}>{t('Выбрать папку')}</button>
+        {!details && <button className="secondary" type="button" disabled={busy} onClick={() => void chooseFolder()}>{t('Выбрать папку')}</button>}
       </div>
       <fieldset disabled={busy}>
         <legend>{t('Файлы')}</legend>
         <div className="file-options">
-          {preview.files.map(file => (
+          {files.map(file => (
             <label className="file-option" key={file.index}>
               <input type="checkbox" checked={indices.includes(file.index)} onChange={event => {
                 const checked = event.currentTarget.checked
@@ -84,12 +92,12 @@ export function AddTorrentDialog({ source, preview, onClose }: {
           ))}
         </div>
       </fieldset>
-      <p className="selection-summary">{t('Выбрано')} {selection.length} {t('из')} {preview.files.length} · {formatBytes(size, language)}</p>
+      <p className="selection-summary">{t('Выбрано')} {selection.length} {t('из')} {files.length} · {formatBytes(size, language)}</p>
       {error && <p role="alert" className="error">{t(error)}</p>}
       <div className="dialog-actions">
         <button className="secondary" type="button" disabled={busy} onClick={onClose}>{t('Отмена')}</button>
-        <button className="add" type="button" aria-label={t('Скачать')} disabled={busy || selection.length === 0}
-          onClick={() => void submit()}>{t('Скачать')}</button>
+        <button className="add" type="button" aria-label={t(submitLabel)} disabled={busy || selection.length === 0}
+          onClick={() => void submit()}>{t(submitLabel)}</button>
       </div>
     </dialog>
   )
