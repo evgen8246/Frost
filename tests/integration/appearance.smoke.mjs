@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { startSwarm } from './swarm.mjs'
 import { useNativeTray } from './windows-tray.mjs'
+import { webdriverCapabilities } from './webdriver.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = process.argv[3]
@@ -49,7 +50,7 @@ let sessionPath
 let invoke
 async function openSession() {
   const session = await command('POST', '/session', {
-    capabilities: { alwaysMatch: { 'tauri:options': { application: binary } } },
+    capabilities: { alwaysMatch: webdriverCapabilities(binary) },
   })
   sessionPath = `/session/${session.sessionId}`
   const execute = (script, ...args) => command('POST', sessionPath + '/execute/sync', { script, args })

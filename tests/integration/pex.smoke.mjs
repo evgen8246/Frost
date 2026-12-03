@@ -4,6 +4,7 @@ import { mkdir, unlink, writeFile, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { startPexSwarm } from './pex-swarm.mjs'
+import { webdriverCapabilities } from './webdriver.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = process.argv[3]
@@ -41,7 +42,7 @@ try {
   assert.notEqual(swarm.bootstrapPort, swarm.seedPort, 'tracker bootstrap and PEX-discovered seed are separate peers')
   await writeFile(metadata, swarm.torrent)
   const session = await command('POST', '/session', {
-    capabilities: { alwaysMatch: { 'tauri:options': { application: binary } } },
+    capabilities: { alwaysMatch: webdriverCapabilities(binary) },
   })
   sessionPath = `/session/${session.sessionId}`
   const execute = (script, ...args) => command('POST', sessionPath + '/execute/sync', { script, args })

@@ -21,7 +21,6 @@ jobs:
       - run: npm ci
       - run: npm run tauri -- build --bundles nsis -- --locked
       - run: cargo build --locked --features custom-protocol,qa-controls --manifest-path src-tauri/Cargo.toml
-      - run: cargo install tauri-driver --version 2.2.0 --locked
       - name: Assemble the isolated test inputs
         shell: pwsh
         run: |
@@ -31,7 +30,6 @@ jobs:
           Copy-Item $installer.FullName guest-input/Frost-setup.exe
           Copy-Item src-tauri/target/debug/frost.exe guest-input/
           Copy-Item (Get-Command node).Source guest-input/node.exe
-          Copy-Item (Get-Command tauri-driver).Source guest-input/tauri-driver.exe
           Copy-Item (Split-Path (Get-Command pwsh).Source) guest-input/pwsh -Recurse
       - uses: actions/upload-artifact@v4
         with:

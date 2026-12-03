@@ -34,10 +34,9 @@ try {
 }
 
 $edge = & .\tests\integration\edge-driver.ps1 -Directory $env:RUNNER_TEMP
-$driver = Join-Path $PSScriptRoot 'tauri-driver.exe'
 $node = Join-Path $PSScriptRoot 'node.exe'
 try {
-  & .\tests\integration\native-smoke.ps1 -Binary $installed -TauriDriver $driver -Edge $edge -Node $node -UseNativeTray `
+  & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect `
     -Cases @('recovery', 'torrent actions', 'tray', 'outage', 'capacity', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
 } catch {
   $failed += 'installed WebView2 scenarios'
@@ -45,13 +44,13 @@ try {
 }
 try {
   & .\tests\integration\native-smoke.ps1 -Binary (Join-Path $PSScriptRoot 'frost.exe') `
-    -TauriDriver $driver -Edge $edge -Node $node -Cases @('queue and statistics')
+    -Edge $edge -Node $node -UseEdgeDirect -Cases @('queue and statistics')
 } catch {
   $failed += 'diagnostic WebView2 scenarios'
   Write-Host "::error title=Windows 11 diagnostic scenarios::$($_.Exception.Message)"
 }
 
-$env:FROST_TAURI_DRIVER = Join-Path $PSScriptRoot 'tauri-driver.exe'
+$env:FROST_EDGE_DIRECT = '1'
 $env:FROST_EDGE_DRIVER = $edge
 $background = Start-Process (Join-Path $PSScriptRoot 'node.exe') -ArgumentList @(
   '.\tests\integration\startup_notifications.smoke.mjs', (Join-Path $PSScriptRoot 'frost.exe')

@@ -19,7 +19,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm test
-      - run: node --test tests/integration/swarm.test.mjs
+      - run: node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs
       - run: npm run build
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: cargo build --locked --features custom-protocol --manifest-path src-tauri/Cargo.toml
@@ -47,3 +47,10 @@ jobs:
         run: |
           & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
             -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP -Cases 'HTTPS'
+      - name: Verify direct Edge WebDriver sessions
+        if: ${{ !cancelled() && steps.edge_driver.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
+            -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP -UseEdgeDirect -Cases 'DHT'

@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { encode, startLeecher, startSwarm } from './swarm.mjs'
 import { nativeProfilePid, useNativeTray } from './windows-tray.mjs'
+import { webdriverCapabilities } from './webdriver.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = process.argv[3]
@@ -66,7 +67,7 @@ async function command(method, path, body) {
 
 async function openSession() {
   const session = await command('POST', '/session', {
-    capabilities: { alwaysMatch: { 'tauri:options': { application: binary } } },
+    capabilities: { alwaysMatch: webdriverCapabilities(binary) },
   })
   const nextPath = `/session/${session.sessionId}`
   await waitUntil(async () => {

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { startSwarm } from './swarm.mjs'
+import { webdriverCapabilities } from './webdriver.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = await (async () => {
@@ -16,7 +17,10 @@ const profile = await (async () => {
   const { mkdtemp } = await import('node:fs/promises')
   return mkdtemp(join(tmpdir(), 'frost-i13-'))
 })()
-const driverBinary = process.env.FROST_TAURI_DRIVER ?? 'tauri-driver'
+const edgeDirect = process.env.FROST_EDGE_DIRECT === '1'
+const driverBinary = edgeDirect
+  ? process.env.FROST_EDGE_DRIVER
+  : process.env.FROST_TAURI_DRIVER ?? 'tauri-driver'
 const driverPort = Number(process.env.FROST_I13_DRIVER_PORT ?? 4450)
 const nativePort = Number(process.env.FROST_I13_NATIVE_PORT ?? 4451)
 const driverUrl = `http://127.0.0.1:${driverPort}`
@@ -75,10 +79,12 @@ async function waitUntil(check, description, timeout = 30_000) {
   assert.fail(description)
 }
 
-const driverArgs = ['--port', String(driverPort), '--native-port', String(nativePort)]
-if (process.env.FROST_EDGE_DRIVER) driverArgs.push('--native-driver', process.env.FROST_EDGE_DRIVER)
+const driverArgs = edgeDirect
+  ? [`--port=${driverPort}`, '--host=127.0.0.1']
+  : ['--port', String(driverPort), '--native-port', String(nativePort)]
+if (!edgeDirect && process.env.FROST_EDGE_DRIVER) driverArgs.push('--native-driver', process.env.FROST_EDGE_DRIVER)
 const driver = spawn(driverBinary, driverArgs, {
-  env: { ...process.env, FROST_PROFILE_DIR: profile },
+  env: { ...process.env, FROST_PROFILE_DIR: profile, TAURI_WEBVIEW_AUTOMATION: 'true', TAURI_AUTOMATION: 'true' },
   windowsHide: true,
   stdio: 'ignore',
 })
@@ -94,7 +100,7 @@ let originalSettings
 
 async function openSession(args = []) {
   const session = await command('POST', '/session', {
-    capabilities: { alwaysMatch: { 'tauri:options': { application: binary, args } } },
+    capabilities: { alwaysMatch: webdriverCapabilities(binary, args) },
   })
   sessionPath = `/session/${session.sessionId}`
   execute = (script, ...values) => command('POST', sessionPath + '/execute/sync', { script, args: values })
@@ -255,5 +261,9 @@ try {
   if (secondMetadata) await unlink(secondMetadata).catch(() => {})
   await deleteTestKey(qaRunKey).catch(() => {})
   await deleteTestKey(qaToastKey).catch(() => {})
-  driver.kill()
+  if (edgeDirect && driver.pid) {
+    await runFile('taskkill.exe', ['/PID', String(driver.pid), '/T', '/F'], { windowsHide: true }).catch(() => {})
+  } else {
+    driver.kill()
+  }
 }

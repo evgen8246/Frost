@@ -1,10 +1,11 @@
 param(
   [Parameter(Mandatory)][string]$Binary,
-  [Parameter(Mandatory)][string]$TauriDriver,
+  [string]$TauriDriver = 'tauri-driver',
   [Parameter(Mandatory)][string]$Edge,
   [string]$Node = 'node',
   [string]$Directory = [IO.Path]::GetTempPath(),
   [switch]$UseNativeTray,
+  [switch]$UseEdgeDirect,
   [string[]]$Cases = @(
     'recovery', 'torrent actions', 'queue and statistics', 'tray', 'outage', 'capacity', 'full disk',
     'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance'
@@ -17,6 +18,15 @@ $failed = @()
 $passed = @()
 $env:FROST_REAL_TRAY = [string][int][bool]$UseNativeTray
 $env:FROST_TRAY_PWSH = (Get-Process -Id $PID).Path
+$env:FROST_EDGE_DIRECT = [string][int][bool]$UseEdgeDirect
+$driverBinary = $TauriDriver
+$driverArguments = "--native-driver `"$edge`""
+if ($UseEdgeDirect) {
+  $driverBinary = $Edge
+  $driverArguments = '--port=4444 --host=127.0.0.1'
+  $env:TAURI_WEBVIEW_AUTOMATION = 'true'
+  $env:TAURI_AUTOMATION = 'true'
+}
 $scenarios = [ordered]@{
   recovery = 'window'
   'torrent actions' = 'window'
@@ -69,14 +79,14 @@ foreach ($scenario in $Cases) {
     }
     $driverStdout = Join-Path $env:FROST_PROFILE_DIR 'webdriver.stdout'
     $driverStderr = Join-Path $env:FROST_PROFILE_DIR 'webdriver.stderr'
-    $driver = Start-Process $TauriDriver -ArgumentList "--native-driver `"$edge`"" -PassThru -NoNewWindow `
+    $driver = Start-Process $driverBinary -ArgumentList $driverArguments -PassThru -NoNewWindow `
       -RedirectStandardOutput $driverStdout -RedirectStandardError $driverStderr
     $ready = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
       if ($driver.HasExited) {
         $driver.WaitForExit()
         $detail = Get-Content -LiteralPath $driverStderr, $driverStdout -Raw -Encoding UTF8
-        throw "tauri-driver exited with code $($driver.ExitCode). $detail"
+        throw "WebDriver exited with code $($driver.ExitCode). $detail"
       }
       try {
         Invoke-RestMethod http://127.0.0.1:4444/status -TimeoutSec 1 | Out-Null
@@ -88,7 +98,7 @@ foreach ($scenario in $Cases) {
     }
     if (!$ready) {
       $detail = Get-Content -LiteralPath $driverStderr -Raw -Encoding UTF8
-      throw "tauri-driver did not become available. $detail"
+      throw "WebDriver did not become available. $detail"
     }
     $script = Join-Path $PSScriptRoot "$($scenarios[$scenario]).smoke.mjs"
     $stdout = Join-Path $env:FROST_PROFILE_DIR 'smoke.stdout'
