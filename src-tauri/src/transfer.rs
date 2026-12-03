@@ -4,7 +4,8 @@ pub mod queue;
 use librqbit::{
     dht::Id20,
     torrent_from_bytes, AddTorrent, AddTorrentOptions, AddTorrentResponse, ByteBuf, ManagedTorrent,
-    Magnet, Session, SessionOptions, SessionPersistenceConfig, TorrentMetaV1Borrowed, TorrentStatsState,
+    DhtSessionConfig, ListenerOptions, Magnet, MseMode, Session, SessionOptions,
+    SessionPersistenceConfig, TorrentMetaV1Info, TorrentStatsState,
 };
 use serde::Serialize;
 use std::{
@@ -55,28 +56,37 @@ impl Library {
         store.prepare_restore(&state)?;
         let limits = store.settings.limits()?;
         let qa = cfg!(feature = "qa-controls") && std::env::var_os("FROST_PROFILE_DIR").is_some();
-        let mut ports = (!cfg!(test)).then_some(if qa { 41000..41100 } else { 49160..49260 });
+        let mut ports = if cfg!(test) { 0..0 } else if qa { 41000..41100 } else { 49160..49260 };
+        let mut port = ports.next();
         let mut enable_dht = !cfg!(test);
         let mut persist_dht = true;
         let mut recovered_session = false;
         let mut warnings: Vec<String> = std::mem::take(&mut store.warnings);
         let session = loop {
             let options = SessionOptions {
-                disable_dht: !enable_dht,
-                disable_dht_persistence: !persist_dht,
-                dht_config: Some(librqbit::dht::PersistentDhtConfig {
-                    config_filename: Some(state.join("dht.json")), ..Default::default()
+                dht: enable_dht.then(|| DhtSessionConfig {
+                    persistence: persist_dht.then(|| librqbit::dht::DhtPersistenceConfig {
+                        config_filename: Some(state.join("dht.json")),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
                 }),
+                listen: port.map(|port| ListenerOptions {
+                    listen_addr: ([0, 0, 0, 0], port).into(),
+                    ..Default::default()
+                }),
+                disable_local_service_discovery: true,
+                mse_mode: MseMode::Enabled,
                 ratelimits: limits,
-                listen_port_range: ports.clone(),
                 fastresume: true,
                 persistence: Some(SessionPersistenceConfig::Json { folder: Some(state.clone()) }),
                 ..Default::default()
             };
             match Session::new_with_opts(output.clone(), options).await {
                 Ok(session) => break session,
-                Err(e) if ports.is_some() && e.to_string() == "error listening on TCP" => {
-                    ports = None;
+                Err(e) if port.is_some() && e.chain().any(|cause| cause.to_string() == "error starting TCP listener") => {
+                    port = ports.next();
+                    if port.is_some() { continue; }
                     warnings.push("Не удалось открыть входящий TCP-порт. Frost продолжит исходящие подключения к пирам.".into());
                 }
                 Err(e) if enable_dht && persist_dht && e.to_string() == "error initializing persistent DHT" => {
@@ -178,11 +188,11 @@ fn snapshot(handle: &ManagedTorrent) -> Torrent {
         (
             bytes_per_second(live.download_speed.mbps),
             bytes_per_second(live.upload_speed.mbps),
-            Some(live.snapshot.peer_stats.live),
+            Some(live.snapshot.peer_stats.live as usize),
         )
     });
     let status = match stats.state {
-        TorrentStatsState::Initializing => "checking",
+        TorrentStatsState::Initializing { .. } => "checking",
         TorrentStatsState::Live if stats.finished => "seeding",
         TorrentStatsState::Live => "downloading",
         TorrentStatsState::Paused => "paused",
@@ -240,8 +250,8 @@ pub fn get_session_stats(library: State<'_, Library>) -> Stats {
     Stats {
         download_bps: bytes_per_second(snapshot.download_speed.mbps),
         upload_bps: bytes_per_second(snapshot.upload_speed.mbps),
-        downloaded_bytes: snapshot.fetched_bytes,
-        uploaded_bytes: snapshot.uploaded_bytes,
+        downloaded_bytes: snapshot.counters.fetched_bytes,
+        uploaded_bytes: snapshot.counters.uploaded_bytes,
         active_downloads: library.active_downloads(),
     }
 }
@@ -300,7 +310,7 @@ pub async fn resume_torrent(library: State<'_, Library>, id: String) -> Result<(
 
 #[tauri::command]
 pub fn qa_peer_port(library: State<'_, Library>) -> Result<u16, String> {
-    library.session.tcp_listen_port().filter(|_| cfg!(feature = "qa-controls"))
+    library.session.listen_addr().map(|addr| addr.port()).filter(|_| cfg!(feature = "qa-controls"))
         .ok_or_else(|| "Порт QA недоступен.".into())
 }
 impl Library {
@@ -440,15 +450,15 @@ async fn read_source(path: PathBuf) -> Result<Vec<u8>, String> {
 }
 
 fn inspect_bytes(bytes: &[u8]) -> Result<Preview, String> {
-    let metainfo = torrent_from_bytes::<ByteBuf<'_>>(bytes)
+    let metainfo = torrent_from_bytes(bytes)
         .map_err(|error| format!("Не удалось прочитать .torrent. {error}"))?;
     let id = metainfo.info_hash.as_string();
-    let name = metainfo.info.name.as_ref()
+    let name = metainfo.info.data.name.as_ref()
         .and_then(|name| std::str::from_utf8(name.as_ref()).ok())
         .filter(|name| !name.is_empty())
         .unwrap_or(&id)
         .to_owned();
-    let files = validated_files(&metainfo)?;
+    let files = validated_files(metainfo.info.data)?;
     Ok(Preview { id, name, files })
 }
 
@@ -573,12 +583,14 @@ fn is_regular_directory(metadata: &Metadata) -> bool {
     metadata.is_dir()
 }
 
-fn validated_files(meta: &TorrentMetaV1Borrowed<'_>) -> Result<Vec<TorrentFile>, String> {
+fn validated_files(info: TorrentMetaV1Info<ByteBuf<'_>>) -> Result<Vec<TorrentFile>, String> {
+    let info = info.validate().map_err(message)?;
     let mut files = HashSet::new();
     let mut folders = HashSet::new();
     let mut preview = Vec::new();
-    for (index, entry) in meta.info.iter_file_details().map_err(message)?.enumerate() {
-        let parts = entry.filename.to_vec().map_err(message)?;
+    for (index, entry) in info.iter_file_details().enumerate() {
+        let parts = entry.filename.iter_components_bytes()
+            .map(std::str::from_utf8).collect::<Result<Vec<_>, _>>().map_err(message)?;
         if entry.attrs().symlink || entry.symlink_path.is_some()
             || parts.is_empty() || parts.iter().any(|part| !valid_component(part))
         {
@@ -732,6 +744,18 @@ mod tests {
             "nUl.txt", "cOn .txt", "LPT¹.dat", "COM9", "a\0b"] {
             assert!(!valid_component(name), "{name:?}");
         }
+    }
+
+    #[test]
+    fn distinguishes_files_with_and_without_a_leading_bom() {
+        let bom_name = "\u{feff}file.bin";
+        let bytes = format!(
+            "d4:infod5:filesld6:lengthi1e4:pathl8:file.bineed6:lengthi1e4:pathl{}:{bom_name}eee4:name5:group12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxee",
+            bom_name.len(),
+        );
+        let preview = super::inspect_bytes(bytes.as_bytes()).unwrap();
+        assert_eq!(preview.files[0].path, "file.bin");
+        assert_eq!(preview.files[1].path, bom_name);
     }
 
     #[test]

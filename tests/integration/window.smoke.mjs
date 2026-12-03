@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { encode, startLeecher, startSwarm } from './swarm.mjs'
 import { nativeProfilePid, useNativeTray } from './windows-tray.mjs'
 import { webdriverCapabilities } from './webdriver.mjs'
+import { startMseSwarm } from './mse-swarm.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = process.argv[3]
@@ -173,6 +174,23 @@ async function waitForMaximized(expected) {
     await delay(100)
   } while (Date.now() < deadline)
   assert.equal(await isMaximized(), expected)
+}
+
+async function verifyMse() {
+  const swarm = await startMseSwarm(process.env.FROST_QA_ARIA2, resolve(profile))
+  try {
+    await waitUntil(swarm.ready, 'aria2 started seeding with MSE required')
+    await execute('return window.__TAURI_INTERNALS__.invoke("add_torrent", { path: arguments[0] })', swarm.source)
+    await waitUntil(() => execute(`
+      return window.__TAURI_INTERNALS__.invoke("list_torrents").then(rows =>
+        rows.some(row => row.id === arguments[0] && row.status === 'seeding'));
+    `, swarm.id), 'MSE-only download completed')
+    assert.ok(swarm.announces() > 0)
+    assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, swarm.name)), swarm.payload)
+    console.log('MSE-only seed supplied the complete payload and verified bytes match.')
+  } finally {
+    await swarm.close()
+  }
 }
 
 async function verifyDownload() {
@@ -514,10 +532,13 @@ async function verifySingleTracker(protocol) {
     execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args)
   try {
     await writeFile(metadata, swarm.torrent)
+    console.log('M09: submitting torrent to the ' + protocol + ' tracker scenario.')
     await invoke('add_torrent', { path: metadata })
+    console.log('M09: torrent accepted; waiting for the ' + protocol + ' peer and completed download.')
     await waitUntil(async () => (await invoke('list_torrents')).some(row =>
       row.id === swarm.id && row.status === 'seeding'), `M09: download via local ${protocol} tracker completed`)
     assert.ok(swarm.counters.announces > 0, `M09: Frost announced via ${protocol}`)
+    console.log('M09: payload received; verifying files from the ' + protocol + ' tracker.')
     for (const file of swarm.files) {
       assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, file.name)), file.bytes)
     }
@@ -905,6 +926,8 @@ try {
       console.log('M09: trackerless magnet found its peer via DHT and payloads match.')
     } else if (process.env.FROST_QA_TLS_CERT || process.env.FROST_QA_TLS_PFX) {
       await verifySingleTracker('HTTPS')
+    } else if (process.env.FROST_MSE_ONLY === '1') {
+      await verifyMse()
     } else if (process.env.FROST_UDP_ONLY === '1') {
       await verifySingleTracker('UDP')
     } else if (process.env.FROST_RECOVERY_ONLY === '1') {

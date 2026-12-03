@@ -3,6 +3,7 @@ param(
   [string]$TauriDriver = 'tauri-driver',
   [Parameter(Mandatory)][string]$Edge,
   [string]$Node = 'node',
+  [string]$Aria2,
   [string]$Directory = [IO.Path]::GetTempPath(),
   [switch]$UseNativeTray,
   [switch]$UseEdgeDirect,
@@ -14,6 +15,9 @@ param(
 
 $PSNativeCommandUseErrorActionPreference = $false
 $ErrorActionPreference = 'Stop'
+if (!(Get-Command Invoke-RestMethod).Parameters.ContainsKey('OperationTimeoutSeconds')) {
+  throw 'The smoke harness requires an Invoke-RestMethod version with OperationTimeoutSeconds.'
+}
 $failed = @()
 $passed = @()
 $env:FROST_REAL_TRAY = [string][int][bool]$UseNativeTray
@@ -38,10 +42,16 @@ $scenarios = [ordered]@{
   HTTPS = 'window'
   UDP = 'window'
   DHT = 'window'
+  MSE = 'window'
   PEX = 'pex'
   appearance = 'appearance'
 }
 foreach ($scenario in $Cases) {
+  if ($scenario -eq 'MSE') {
+    if (!$Aria2) { throw 'The MSE scenario requires -Aria2 with the path to aria2c.exe.' }
+    $env:FROST_QA_ARIA2 = (Resolve-Path -LiteralPath $Aria2).Path
+  }
+  $env:FROST_MSE_ONLY = [string][int]($scenario -eq 'MSE')
   $env:FROST_PROFILE_DIR = Join-Path $Directory "frost-$([guid]::NewGuid())"
   $env:FROST_RECOVERY_ONLY = [string][int]($scenario -eq 'recovery')
   $env:FROST_ACTIONS_ONLY = [string][int]($scenario -eq 'torrent actions')
@@ -63,27 +73,37 @@ foreach ($scenario in $Cases) {
       $env:FROST_DISK_FULL_RESERVE = & (Join-Path $PSScriptRoot "full-volume.ps1") -ImagePath $imagePath
     }
     if ($scenario -eq 'HTTPS') {
+      Write-Host "Creating the HTTPS loopback certificate."
       $certificate = New-SelfSignedCertificate -Type Custom -Subject 'CN=Frost QA loopback' `
         -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy Exportable `
         -KeyUsage DigitalSignature, KeyEncipherment -NotAfter (Get-Date).AddDays(1) `
         -TextExtension @('2.5.29.19={critical}{text}ca=TRUE', '2.5.29.17={text}IPAddress=127.0.0.1',
           '2.5.29.37={text}1.3.6.1.5.5.7.3.1')
       $public = Join-Path $env:FROST_PROFILE_DIR 'tracker.cer'
+      Write-Host "HTTPS certificate created."
       $env:FROST_QA_TLS_PFX = Join-Path $env:FROST_PROFILE_DIR 'tracker.pfx'
       $env:FROST_QA_TLS_PASSWORD = [guid]::NewGuid().ToString('N')
       $password = ConvertTo-SecureString $env:FROST_QA_TLS_PASSWORD -AsPlainText -Force
+      Write-Host "Exporting the HTTPS public certificate."
       Export-Certificate -Cert $certificate -FilePath $public | Out-Null
+      Write-Host "Importing the HTTPS certificate into the current-user root store."
       Import-Certificate -FilePath $public -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+      Write-Host "HTTPS certificate import finished."
       if (!(Test-Path "Cert:\CurrentUser\Root\$($certificate.Thumbprint)")) {
         throw 'Could not trust the loopback tracker certificate.'
       }
+      Write-Host "Exporting the HTTPS certificate as a PFX."
       Export-PfxCertificate -Cert $certificate -FilePath $env:FROST_QA_TLS_PFX -Password $password `
         -CryptoAlgorithmOption AES256_SHA256 | Out-Null
+      Write-Host "HTTPS PFX export finished."
     }
     $driverStdout = Join-Path $env:FROST_PROFILE_DIR 'webdriver.stdout'
     $driverStderr = Join-Path $env:FROST_PROFILE_DIR 'webdriver.stderr'
+    Write-Host "Starting WebDriver."
     $driver = Start-Process $driverBinary -ArgumentList $driverArguments -PassThru -NoNewWindow `
       -RedirectStandardOutput $driverStdout -RedirectStandardError $driverStderr
+    Write-Host ("WebDriver process started with PID {0}." -f $driver.Id)
+    Write-Host "Waiting for WebDriver /status readiness."
     $ready = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
       if ($driver.HasExited) {
@@ -92,7 +112,7 @@ foreach ($scenario in $Cases) {
         throw "WebDriver exited with code $($driver.ExitCode). $detail"
       }
       try {
-        Invoke-RestMethod http://127.0.0.1:4444/status -TimeoutSec 1 | Out-Null
+        Invoke-RestMethod http://127.0.0.1:4444/status -ConnectionTimeoutSeconds 1 -OperationTimeoutSeconds 1 | Out-Null
         $ready = $true
         break
       } catch {
@@ -103,16 +123,30 @@ foreach ($scenario in $Cases) {
       $detail = Get-Content -LiteralPath $driverStderr -Raw -Encoding UTF8
       throw "WebDriver did not become available. $detail"
     }
+    Write-Host "WebDriver /status is ready."
     $script = Join-Path $PSScriptRoot "$($scenarios[$scenario]).smoke.mjs"
     $stdout = Join-Path $env:FROST_PROFILE_DIR 'smoke.stdout'
     $stderr = Join-Path $env:FROST_PROFILE_DIR 'smoke.stderr'
     $nodeArgs = '"{0}" "{1}" "{2}"' -f $script, $Binary, $env:FROST_PROFILE_DIR
+    Write-Host ("Starting Node smoke process for {0}." -f $scenario)
     $testProcess = Start-Process $Node -ArgumentList $nodeArgs -PassThru -NoNewWindow `
       -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-    if (!$testProcess.WaitForExit(300000)) {
+    Write-Host ("Started Node smoke process PID {0}; waiting up to 210 seconds." -f $testProcess.Id)
+    if (!$testProcess.WaitForExit(210000)) {
+      Write-Host "Node smoke process exceeded 210 seconds; terminating its process tree."
       taskkill.exe /PID $testProcess.Id /T /F | Out-Null
-      throw "The $scenario smoke test did not finish within five minutes."
+      Write-Host "Node smoke process termination requested; collecting recent output."
+      $null = $testProcess.WaitForExit(10000)
+      $output = @(
+        foreach ($logPath in @($stdout, $stderr)) {
+          if (Test-Path -LiteralPath $logPath) {
+            Get-Content -LiteralPath $logPath -Encoding UTF8 -Tail 60
+          }
+        }
+      )
+      throw "The $scenario smoke test did not finish within three and a half minutes.$([Environment]::NewLine)Recent output:$([Environment]::NewLine)$($output -join [Environment]::NewLine)"
     }
+    Write-Host ("Node smoke process exited with code {0}." -f $testProcess.ExitCode)
     $output = @(Get-Content -LiteralPath $stdout, $stderr -Encoding UTF8)
     $output | ForEach-Object { Write-Host $_ }
     if ($testProcess.ExitCode -ne 0) {

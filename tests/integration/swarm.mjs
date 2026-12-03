@@ -117,6 +117,7 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
     return true;
   }
   const sockets = new Set();
+  const trackerSockets = new Set();
   let seedOnline = true;
   const seed = createPeer(socket => {
     if (!seedOnline) return socket.destroy();
@@ -198,6 +199,12 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
     res.end(encode({ interval: 2, complete: Number(seedOnline), incomplete: 0, peers: seedOnline ? peer : Buffer.alloc(0) }));
   };
   const tracker = udp ? createSocket('udp4') : tls ? createTlsTracker(tls, announcePeer) : createTracker(announcePeer);
+  if (!udp) {
+    tracker.on('connection', socket => {
+      trackerSockets.add(socket);
+      socket.once('close', () => trackerSockets.delete(socket));
+    });
+  }
   if (udp) {
     const connectionId = 1n;
     tracker.on('message', (request, sender) => {
@@ -234,6 +241,7 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
     name, files, torrent, id, announce, counters, seedPort: seed.address().port,
     magnet: `magnet:?xt=urn:btih:${id}&tr=${encodeURIComponent(announce)}`,
     connectedPeers: () => sockets.size,
+    trackerConnections: () => trackerSockets.size,
     setSeedOnline(online) {
       seedOnline = online;
       if (!online) for (const socket of sockets) socket.destroy();
@@ -245,8 +253,11 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
     },
     async close() {
       for (const socket of sockets) socket.destroy();
+      const trackerClosed = new Promise(resolve => tracker.close(resolve));
+      const seedClosed = new Promise(resolve => seed.close(resolve));
       tracker.closeAllConnections?.();
-      await Promise.all([tracker, seed].map(server => new Promise(resolve => server.close(resolve))));
+      for (const socket of trackerSockets) socket.destroy();
+      await Promise.all([trackerClosed, seedClosed]);
     },
   };
 }

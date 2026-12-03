@@ -1,5 +1,79 @@
 # Результаты проверки Frost
 
+## Локальная сборка и установка MSE-исправления — 3 декабря 2026 г.
+
+Исходный commit `b3a8e5500380d80311fdec18e8714dc3449232f5` ветки `codex/frost-mse`; исправление MSE из `d4736af7b2aa4f30bb019733a615c36042b77655` является его предком. После исправления продуктовые исходники не менялись. Среда: Windows 11 x64, build `10.0.26300`, Cargo/Rust `1.100.1`.
+
+| Проверка | Результат |
+| --- | --- |
+| `npm run tauri -- build --bundles nsis -- --locked --offline` | TypeScript/Vite и release-компиляция прошли; собран NSIS x64, 6 073 995 байт, SHA-256 `25DD2EB3A16250C19F0CCC94D53931D5D249DC6D03228D3494594A2A3D10F79A`. |
+| Authenticode | Установщик и EXE не подписаны. |
+| Установка через NSIS в режиме current-user и запуск приложения | Установка завершилась штатно. Установленный `%LOCALAPPDATA%\Frost\frost.exe`: 22 806 016 байт, SHA-256 `04B2A1EAE195ACD05BE5A6F0A66BC035CA37C5A08D7D18816255C71D2D6512AF`. EXE из сборки имел SHA-256 `6F07082183CB863AABCE3AB3DB100206C2BC41C16FC6DB4765DF47CC26AFA44A`; двоичное сравнение показывает только замену маркера NSIS `UNK` → `NSS` в трёх байтах. |
+| Проверка очереди после запуска | Окно Frost открылось, но библиотека пуста. Созданная при запуске база `app.frost.torrent/session/frost.sqlite3` содержит 0 строк очереди. Исходная раздача пользователя после установки не возобновилась. Каталог `Downloads/Frost` и его три подпапки остались на месте; файлы загрузок не перемещались и не удалялись. |
+
+После первоначальной диагностики владелец подтвердил, что причина была на его стороне и файлы скачиваются без проблем на установленной сборке. Это наблюдение владельца. Полная передача по исходной раздаче отдельно не записывалась. Автоматические проверки Windows [№40](https://github.com/evgen8246/Frost/actions/runs/47137251649) и [№41](https://github.com/evgen8246/Frost/actions/runs/47137272308) завершились с ошибками WebView2 и HTTPS tracker. Независимая релизная приёмка точного установщика остаётся открытой.
+
+Проверенный установщик сохранён в репозитории: [Frost_1.0.0_x64-setup.exe](../artifacts/frost-1.0.0-b3a8e55/Frost_1.0.0_x64-setup.exe).
+
+## Исходная диагностика загрузки публичных торрентов — 3 декабря 2026 г.
+
+Среда: Windows 11 x64 26H2 build 26300.9974. Локальный рабочий SHA `2610aa1ec2f78b9f327b2a4d83a2148d37d45c08`. `git ls-remote origin refs/heads/main` вернул `67c0baff5d92e01125127590931a4f5cfde04673`. Установленный Frost.exe проверен в отдельных профилях через Edge WebDriver. SHA-256 EXE: `8525A56AF2ADB64E7602D8C83AF3EE6FFEFCAAA6F981E9FDC0B706F32EBB0215`.
+
+- `node --test tests/integration/swarm.test.mjs` с доступом к сети: 5/5. В установленном Frost контрольная раздача с локальным HTTP-трекером дала один анонс, одного подключённого пира и 16 384 байта полезных данных.
+- Через штатные команды установленного приложения добавлены официальные файлы .torrent Ubuntu Server 24.04.5, Fedora Workstation 45 и Arch Linux 2026.12.01. Во всех трёх случаях после проверки файлов около минуты наблюдались 0 активных пиров и отсутствие прироста счётчика. Прогон проверял начало передачи, полная загрузка не выполнялась.
+- Независимые сетевые пробы: HTTPS-трекеры Ubuntu вернули по одному IPv4-адресу, TCP устанавливался, ответа на рукопожатие BitTorrent за 6 секунд не было. HTTP-трекер Fedora на порту 6969 не ответил за 8 секунд. У файла Arch нет трекеров. Оба штатных начальных узла DHT не ответили на UDP ping за 5 секунд каждый. После прогона в сохранённых таблицах DHT тестовых профилей было 0 узлов.
+- `tests/integration/native-smoke.ps1 -UseEdgeDirect -Cases DHT,UDP` на диагностическом `E:/Frost-Build/main-target/debug/frost.exe`: обе локальные проверки M09 прошли. DHT нашла пира для magnet без трекера, UDP-трекер вернул пира, скачанные данные в обоих сценариях совпали.
+
+### Сравнительный прогон и причина сбоя
+
+- Установленный Frost повторно проверен с официальным Ubuntu Server 24.04.5. После проверки файлов около минуты держались 0 пиров и неизменный счётчик.
+- На той же машине aria2 1.37.0 с `--async-dns=false --stop=55 --file-allocation=none --seed-time=0` получил около 2,5 МиБ той же раздачи. Журнал зафиксировал ответ HTTPS-трекера, рукопожатие MSE и выбор ARC4 сидом. Первый прогон aria2 со встроенным DNS-клиентом не был пригоден для сравнения из-за ошибки разрешения имён трекеров.
+- Локальный регрессионный сценарий `node .qa-tmp/mse-loopback.mjs`: HTTP-трекер многократно отдал Frost адрес единственного сида, настроенного на обязательное MSE/ARC4. Установленный Frost остался на 0 пиров и 0 байт. aria2 подключился к тому же сиду и скачал все 131 072 байта. Данные совпали побайтно.
+- Frost использует librqbit 8.1.1, который отправляет обычное рукопожатие BitTorrent и не согласовывает MSE. В опубликованном librqbit 9.1.0 и в проверенном upstream main `f23bacdddcc5318caa813418b8eb1b1d7307faaa` поддержки MSE тоже нет. Реализация находится в открытом [rqbit PR #633](https://github.com/ikatson/rqbit/pull/633).
+
+- Отдельный Windows-прототип rqbit из `9b7877cbd884f77c8923e81287b6ed4bf2b2c67f` собран с `cargo build --locked -p rqbit --no-default-features --features default-tls`. В `node .qa-tmp/mse-loopback.mjs --patched` он с `--mse-mode enabled` скачал у того же локального сида весь тестовый файл (131 072 байта, побайтное совпадение). Установленный Frost в параллельном прогоне получил адрес сида, но остался на 0 байт. Прототип не входит в установленный Frost.
+- На том же прототипе скрипт `node .qa-tmp/mse-rqbit-9b7877c/ubuntu-ab.mjs` запускал два прогона одного официального Ubuntu-торрента по 55 секунд с одним и тем же сидом и без поиска через DHT, трекеры и LSD. С `--mse-mode disabled` — 0 подключённых пиров и 0 проверенных байт. С `--mse-mode enabled` — 1 пир и 786 432 проверенных байта. SHA-256 прототипа: `9E5B3D2DB587C882E2ABF259B7CCB0E781D3DF71953F3ECED0CD6E36A85DBAA4`.
+
+### Прототип Frost с патчем на стабильной базе rqbit 9.1.0
+
+Тестовая сборка Frost подготовлена на том же Windows 11 x64. Исходная база Frost `2610aa1ec2f78b9f327b2a4d83a2148d37d45c08`, стабильная база rqbit `4309d38769ef93f6ee4f01a1ab147009a197fa8f`, патч MSE перенесён из `9b7877cbd884f77c8923e81287b6ed4bf2b2c67f`. SHA-256 итогового тестового Frost.exe: `C60E8CCFFF932A5FA52673C4430EC4D81A6DC3252A7DAB850895DF258FDC8014`. Сборка: `cargo build --locked --offline --manifest-path .qa-tmp/frost-mse-9.1.0/src-tauri/Cargo.toml --features custom-protocol,qa-controls`. Изменения движка и приложения находятся в изолированных копиях.
+
+- `node .qa-tmp/mse-loopback.mjs <тестовый Frost.exe>`: сид требовал MSE, Frost скачал 131 072 байта и сверил их с исходным файлом побайтно. На официальной раздаче Ubuntu тот же EXE подключился к одному пиру и получил 262 144 байта до паузы.
+- `node .qa-tmp/frost-mse-migration.mjs <установленный Frost.exe> <тестовый Frost.exe> <отдельный профиль>`: сохранились выбранные файлы, состояние паузы и 16 384 скачанных байта. После возобновления Frost получил только недостающую часть. Данные совпали побайтно.
+- В первом прогоне `native-smoke.ps1` сценарий восстановления повторно запрашивал полученную часть (3 блока вместо 2). rqbit 9.1.0 хранит карту частей в памяти и перед выходом не ставил изменения неполной загрузки в очередь записи. После добавления записи при паузе повторные сценарии восстановления и действий с торрентами прошли. Поведение при медленной записи и аварийном завершении этим прогоном не проверено.
+- Итоговая сборка: Rust-тесты Frost 33/33. На предшествующем прототипе: 15/15 тестов MSE движка, локальные DHT, UDP, PEX, очередь и статистика, потеря сида и нагрузочный сценарий на 20 загрузок и 500 записей. После изменения записи карты частей из этого набора повторно проверены Rust-тесты Frost, публичный и локальный MSE, восстановление и действия с торрентами.
+
+Исправление MSE интегрировано в ветку codex/frost-mse и прошло независимое ревью и проверку Windows. PR #1 остаётся открытым и не слит. Исходная пользовательская раздача отдельно не проверялась; её точная релизная приёмка и приёмка установщика остаются открытыми. Установленная версия Frost и пользовательский профиль в экспериментах не заменялись.
+
+### Интеграция и независимая проверка
+
+Продуктовый commit `d4736af7b2aa4f30bb019733a615c36042b77655` на базе `67c0baff5d92e01125127590931a4f5cfde04673`. Windows 11 x64 26H2, сборка 26300.9974. SHA-256 проверенного QA EXE: `02E5E135674A3FCF0DE8BDB6D4FEF0B7CFA4A23E69BD58F5B260080A4BCFC8E8`. Независимое повторное ревью исправлений завершено без блокирующих замечаний.
+
+| Проверка | Результат |
+| --- | --- |
+| `npm ci`, `npm run build`, `npm test` | Чистая сборка TypeScript и Vite, 50/50 Vitest. |
+| `cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --features custom-protocol,qa-controls` и `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features qa-controls` | Сборка из файлов ветки и опубликованных пакетов crates.io. Rust 34/34. |
+| `cargo test --manifest-path src-tauri/vendor/librqbit/Cargo.toml --no-default-features --features default-tls --lib` с фильтрами `mse::` и `bitv::tests` и путём к vendored core через `--config patch.crates-io.librqbit-core.path` | 15 из 15 тестов MSE и 1 из 1 тест синхронной записи. Устаревший фоновый снимок не перезаписывает свежий. |
+| `native-smoke.ps1 -UseEdgeDirect -Cases MSE,recovery,DHT,UDP,PEX,'torrent actions','queue and statistics',outage,capacity -Aria2 <aria2c.exe>` | Независимый QA, 9/9. MSE-only сид передал 139 264 байта, SHA-256 исходного и скачанного файлов совпал. Восстановление с 50% сохранило проверенную часть. Также прошли DHT, UDP, PEX, действия с торрентами, очередь, лимиты, Q08 и нагрузка 20 передач / 500 записей. EdgeDriver 158.0.4370.45, aria2 1.37.0, Node 24.22.0. |
+| Отрицательный контроль `-Cases MSE` на прежнем QA EXE SHA-256 `AB54A0337C10588FDDBDF9B0C0E681433CCCF88E3FD4B7D8CACC63E3BF17F6E7` | Ожидаемое завершение теста по тайм-ауту через 25 секунд. Сид дважды отклонил обычное рукопожатие. |
+| Официальный торрент Ubuntu Server 24.04.5 из отдельного профиля | QA EXE получил 262 144 байта. Release EXE в своём минутном прогоне остался с 0 пиров. Независимая проба в тот же период получила пустые списки пиров от обоих HTTPS-трекеров Ubuntu. |
+| `npm run tauri -- build --bundles nsis -- --locked --offline` и `native-smoke.ps1 -UseEdgeDirect -Cases MSE -Aria2 <aria2c.exe>` на release EXE | Собран NSIS x64. Release EXE SHA-256 `C7B3B318317A6F641E8BFED657E515396FBFD94AA6EFFA4F41F9F1F13720B2C2` полностью скачал файл от локального MSE-only сида с побайтным совпадением. |
+
+Кандидат `Frost_1.0.0_x64-setup.exe`, 6 072 774 байта, SHA-256 `EDE472C2B131C88EBDC71E494813032090F5F1F5C67795B05E6EB136EBF6E953`. Подпись отсутствует. Проверки MSE выполнены на EXE в отдельных профилях. Установка этим NSIS и релизная приёмка остаются открытыми. Исходная раздача пользователя не проверялась.
+
+### Диагностика Windows smoke-сценариев — 3 декабря 2026 г.
+
+Проверенный кодовый commit 5f7fa16834a773890645e9dbb0f212a3726ab86e, родитель 37693ac744f7fa2cc3a1653becd3f5674edd6d48. Проверка выполнена независимо на Windows 11 x64 26H2 build 26300.9974, PowerShell 7.6.9 и Node.js 24.22.0.
+
+| Проверка | Результат |
+| --- | --- |
+| node --test tests/integration/swarm.test.mjs | 6/6. Проверено закрытие принятого HTTPS tracker TCP-соединения без TLS ClientHello через swarm.close(). Отдельный запуск нового теста: 1/1, 15,31 мс. |
+| node --check tests/integration/window.smoke.mjs | Прошёл. |
+| Parser.ParseFile для tests/integration/native-smoke.ps1 и tests/integration/tray.ps1 | Ошибок синтаксиса нет. |
+| git diff --check 5f7fa16^ 5f7fa16 | Прошёл. |
+
+Тайм-аут дочернего smoke-процесса сокращён до 240 секунд при 300-секундном лимите шага CI; после принудительной остановки скрипт ждёт до 10 секунд и выводит последние 60 строк stdout и stderr до очистки WebDriver и сертификата. Номинальный запас — 60 секунд, до 50 секунд после максимально долгого ожидания завершения. Медленный старт WebDriver и подготовка сертификата могут уменьшить этот запас. Реальный пятиминутный тайм-аут GitHub Actions на этом commit ещё не повторён; новое выполнение CI нужно для проверки журналов и сетевого сценария на runner.
+
 ## Feature Freeze — 3 декабря 2026 г.
 
 Базовый commit `2610aa1ec2f78b9f327b2a4d83a2148d37d45c08` совпал с GitHub `main` перед заморозкой. Новые функции отложены до окончания релизного этапа. Допустимы минимальные исправления подтверждённых блокирующих дефектов с регрессионным тестом, независимым ревью и повтором затронутых сценариев на Windows 11.
@@ -94,9 +168,9 @@ Release EXE для Q01–Q03: E:\Frost-Build\main-target\release\frost.exe, 19 0
 
 ### Команды, прогоны и ограничения
 
-Q01–Q03: tests/integration/installed-resources.ps1 с release EXE. Остальные установленные сценарии запускались через tests/integration/native-smoke.ps1 с параметрами UseNativeTray и UseEdgeDirect, совместимым msedgedriver.exe и отдельными профилями. Q09: tests/integration/installed-standard-user.ps1 и tests/integration/associations.smoke.ps1. M17/M18: tests/integration/startup_notifications.smoke.mjs с диагностическим EXE. Пользователь вручную подтвердил работу автозагрузки M17; M18 подтверждён тестом и снимком Центра уведомлений Windows. M25: установленный C:\Users\evgen\AppData\Local\Frost\frost.exe с отдельным профилем; прозрачность 73% → 100% → 73%, повторный запуск при EnableTransparency=0 и сравнение при EnableTransparency=1 на белом холсте Paint. При выключенном эффекте основной экран и диалог читались; исходное значение системного параметра 1 восстановлено.
+Q01–Q03: tests/integration/installed-resources.ps1 с release EXE. Остальные установленные сценарии запускались через tests/integration/native-smoke.ps1 с параметрами UseNativeTray и UseEdgeDirect, совместимым msedgedriver.exe и отдельными профилями. Q09: tests/integration/installed-standard-user.ps1 и tests/integration/associations.smoke.ps1. M17/M18: tests/integration/startup_notifications.smoke.mjs с диагностическим EXE. Пользователь вручную подтвердил работу автозагрузки M17; M18 подтверждён тестом и снимком Центра уведомлений Windows. M25: установленный %LOCALAPPDATA%\Frost\frost.exe с отдельным профилем; прозрачность 73% → 100% → 73%, повторный запуск при EnableTransparency=0 и сравнение при EnableTransparency=1 на белом холсте Paint. При выключенном эффекте основной экран и диалог читались; исходное значение системного параметра 1 восстановлено.
 
-Q08 (3 декабря 2026 г., Windows 11 x64 26H2 build 26300.9974): повышенная PowerShell вызвала штатный tests/integration/full-volume.ps1 и создала отдельный expandable VHD 64 MiB; том был MBR/NTFS с меткой FrostQA, IsBoot=False и IsSystem=False. Установленный C:\Users\evgen\AppData\Local\Frost\frost.exe (1.0.0, 19 069 952 байта, SHA-256 8525A56AF2ADB64E7602D8C83AF3EE6FFEFCAAA6F981E9FDC0B706F32EBB0215) и неизменённый tests/integration/window.smoke.mjs запускались обычным пользователем; WebView2 обслуживал Edge WebDriver 158.0.4370.45. Прогон включал только full disk. Временно использовалась копия native-smoke.ps1 вне репозитория: она подставляла уже подготовленный VHD и откладывала его удаление до повышенной очистки; assertions окна и его зависимости были побайтно сверены с репозиторием. Тест вывел: «Q08: the full-volume error was reported and retry after freeing space verified every payload.» Лог: %TEMP%\frost-i15-q08-standard-mx7fqntc\standard-smoke-retry.log; smoke.stderr пуст. После теста VHD отключён и удалён, Test-Path=False; основной Frost PID 25680 остался запущен.
+Q08 (3 декабря 2026 г., Windows 11 x64 26H2 build 26300.9974): повышенная PowerShell вызвала штатный tests/integration/full-volume.ps1 и создала отдельный expandable VHD 64 MiB; том был MBR/NTFS с меткой FrostQA, IsBoot=False и IsSystem=False. Установленный %LOCALAPPDATA%\Frost\frost.exe (1.0.0, 19 069 952 байта, SHA-256 8525A56AF2ADB64E7602D8C83AF3EE6FFEFCAAA6F981E9FDC0B706F32EBB0215) и неизменённый tests/integration/window.smoke.mjs запускались обычным пользователем; WebView2 обслуживал Edge WebDriver 158.0.4370.45. Прогон включал только full disk. Временно использовалась копия native-smoke.ps1 вне репозитория: она подставляла уже подготовленный VHD и откладывала его удаление до повышенной очистки; assertions окна и его зависимости были побайтно сверены с репозиторием. Тест вывел: «Q08: the full-volume error was reported and retry after freeing space verified every payload.» Лог: %TEMP%\frost-i15-q08-standard-mx7fqntc\standard-smoke-retry.log; smoke.stderr пуст. После теста VHD отключён и удалён, Test-Path=False; основной Frost PID 25680 остался запущен.
 
 Установщик-кандидат Frost_1.0.0_x64-setup.exe: 4 714 209 байт, SHA-256 48FDDBF2A95A76CFCD81AA1FE51865BA973042DCC013A027C83382AA9C1AEFDD. Хэш установленного EXE отличается от release EXE (SHA-256 009337035939742CA49C124B63ED34B1A1891459129B9F0796840E6230732440) только тремя байтами embedded bundle marker: UNK → NSS; размер, версия 1.0.0 и COFF timestamp совпадают. Это соответствует патчингу типа bundle для NSIS; независимый QA считает связь установленного файла с кандидатом достаточной для функциональной приёмки.
 
