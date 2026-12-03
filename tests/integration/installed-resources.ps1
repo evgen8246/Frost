@@ -46,4 +46,5 @@ Write-Host ('::notice title=Windows 11 Q01 cold launch::Five empty profiles, mil
 $measurement = $resources | ConvertTo-Json -Compress
 Write-Host "::notice title=Windows 11 Q02/Q03 idle resources::$measurement"
 if (($launches | Measure-Object -Maximum).Maximum -gt 3000) { throw 'Q01 exceeded 3 seconds.' }
+if ($resources.PeakPrivateWorkingSetBytes -gt 150000000) { throw 'Q02 exceeded 150 MB of private resident memory.' }
 if ($resources.CpuPercent -gt 1) { throw 'Q03 exceeded 1 percent CPU.' }

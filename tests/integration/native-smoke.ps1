@@ -67,10 +67,17 @@ foreach ($scenario in $Cases) {
       Export-PfxCertificate -Cert $certificate -FilePath $env:FROST_QA_TLS_PFX -Password $password `
         -CryptoAlgorithmOption AES256_SHA256 | Out-Null
     }
-    $driver = Start-Process $TauriDriver -ArgumentList "--native-driver `"$edge`"" -PassThru -NoNewWindow
+    $driverStdout = Join-Path $env:FROST_PROFILE_DIR 'webdriver.stdout'
+    $driverStderr = Join-Path $env:FROST_PROFILE_DIR 'webdriver.stderr'
+    $driver = Start-Process $TauriDriver -ArgumentList "--native-driver `"$edge`"" -PassThru -NoNewWindow `
+      -RedirectStandardOutput $driverStdout -RedirectStandardError $driverStderr
     $ready = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
-      if ($driver.HasExited) { throw "tauri-driver exited with code $($driver.ExitCode)" }
+      if ($driver.HasExited) {
+        $driver.WaitForExit()
+        $detail = Get-Content -LiteralPath $driverStderr, $driverStdout -Raw -Encoding UTF8
+        throw "tauri-driver exited with code $($driver.ExitCode). $detail"
+      }
       try {
         Invoke-RestMethod http://127.0.0.1:4444/status -TimeoutSec 1 | Out-Null
         $ready = $true
@@ -79,7 +86,10 @@ foreach ($scenario in $Cases) {
         Start-Sleep -Milliseconds 500
       }
     }
-    if (!$ready) { throw 'tauri-driver did not become available' }
+    if (!$ready) {
+      $detail = Get-Content -LiteralPath $driverStderr -Raw -Encoding UTF8
+      throw "tauri-driver did not become available. $detail"
+    }
     $script = Join-Path $PSScriptRoot "$($scenarios[$scenario]).smoke.mjs"
     $stdout = Join-Path $env:FROST_PROFILE_DIR 'smoke.stdout'
     $stderr = Join-Path $env:FROST_PROFILE_DIR 'smoke.stderr'
