@@ -19,7 +19,38 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm test
-      - run: node --test tests/integration/swarm.test.mjs
+      - run: node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs
       - run: npm run build
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: cargo build --locked --features custom-protocol --manifest-path src-tauri/Cargo.toml
+      - name: Build diagnostic application
+        run: cargo build --locked --features custom-protocol,qa-controls --manifest-path src-tauri/Cargo.toml
+      - name: Install Tauri WebDriver
+        run: cargo install tauri-driver --version 2.2.0 --locked
+      - name: Match Edge WebDriver to the installed WebView2 Runtime
+        id: edge_driver
+        shell: pwsh
+        run: |
+          $driver = & tests/integration/edge-driver.ps1 -Directory $env:RUNNER_TEMP
+          "FROST_EDGE_DRIVER=$driver" >> $env:GITHUB_ENV
+      - name: Exercise Frost with native WebView2
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
+            -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP `
+            -Cases @('recovery', 'torrent actions', 'queue and statistics', 'tray', 'outage', 'capacity', 'full disk', 'UDP', 'DHT', 'PEX', 'appearance')
+      - name: Verify the HTTPS tracker
+        if: ${{ !cancelled() && steps.edge_driver.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
+            -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP -Cases 'HTTPS'
+      - name: Verify direct Edge WebDriver sessions
+        if: ${{ !cancelled() && steps.edge_driver.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
+            -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP -UseEdgeDirect -Cases 'DHT'

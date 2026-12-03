@@ -4,11 +4,14 @@ version = "1.0.0"
 edition = "2021"
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
+window-vibrancy = "0.8"
+winreg = "0.56"
+tauri-winrt-notification = "0.8"
 tauri-plugin-single-instance = "2"
 librqbit = { version = "=8.1.1", default-features = false, features = ["default-tls"] }
 serde = { version = "1", features = ["derive"] }

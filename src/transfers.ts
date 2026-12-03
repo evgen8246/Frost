@@ -1,3 +1,5 @@
+import type { Language } from './locale'
+
 export interface Torrent {
   id: string
   name: string
@@ -6,7 +8,7 @@ export interface Torrent {
   downloadedBytes: number
   downloadBps: number
   uploadBps: number
-  peers: number
+  peers: number | null
   seeds: number | null
   etaSeconds: number | null
   ratio: number | null
@@ -15,10 +17,14 @@ export interface Torrent {
   error: string | null
 }
 
-export function formatEta(seconds: number | null) {
+export function formatEta(seconds: number | null, language: Language = 'ru') {
   if (seconds === null) return '—'
   const hours = Math.floor(seconds / 3600)
   const minutes = Math.floor(seconds / 60) % 60
+  if (language === 'en') {
+    if (hours > 0) return `${hours} h ${minutes} min`
+    return minutes > 0 ? `${minutes} min ${seconds % 60} s` : `${seconds} s`
+  }
   if (hours > 0) return `${hours} ч ${minutes} мин`
   return minutes > 0 ? `${minutes} мин ${seconds % 60} с` : `${seconds} с`
 }
@@ -62,14 +68,18 @@ export function transferRequest(action: 'pause' | 'resume' | 'recheck' | 'remove
   return { command: `${action}_torrent`, args: { id } }
 }
 
-const formatter = new Intl.NumberFormat('ru', { maximumFractionDigits: 1 })
-const units = ['Б', 'КиБ', 'МиБ', 'ГиБ', 'ТиБ']
+const formatters = {
+  ru: new Intl.NumberFormat('ru', { maximumFractionDigits: 1 }),
+  en: new Intl.NumberFormat('en', { maximumFractionDigits: 1 }),
+}
+const byteUnits = { ru: ['Б', 'КиБ', 'МиБ', 'ГиБ', 'ТиБ'], en: ['B', 'KiB', 'MiB', 'GiB', 'TiB'] }
 
-export function formatBytes(bytes: number) {
+export function formatBytes(bytes: number, language: Language = 'ru') {
+  const units = byteUnits[language]
   let unit = 0
   while (bytes >= 1024 && unit < units.length - 1) {
     bytes /= 1024
     unit += 1
   }
-  return `${formatter.format(bytes)} ${units[unit]}`
+  return `${formatters[language].format(bytes)} ${units[unit]}`
 }

@@ -1,0 +1,60 @@
+param(
+  [Parameter(Mandatory)][string]$Installer,
+  [switch]$UnderTestAccount
+)
+
+$ErrorActionPreference = 'Stop'
+if ($UnderTestAccount) {
+  $env:PATH = "$(Split-Path -Parent $Installer);$env:PATH"
+  $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+  if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Q09 requires a standard Windows account.'
+  }
+  $setup = Start-Process $Installer -ArgumentList '/S' -PassThru -Wait
+  if ($setup.ExitCode -ne 0) { throw "The NSIS installer exited with $($setup.ExitCode)." }
+  $installed = (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('')
+  $binary = Join-Path $installed 'frost.exe'
+  if (!(Test-Path -LiteralPath $binary)) { throw 'The installer did not create the user-local Frost executable.' }
+  try {
+    & .\tests\integration\associations.smoke.ps1
+  } finally {
+    $uninstall = Start-Process (Join-Path $installed 'uninstall.exe') -ArgumentList '/S' -PassThru -Wait
+    if ($uninstall.ExitCode -ne 0) { throw "The NSIS uninstaller exited with $($uninstall.ExitCode)." }
+    if ((Test-Path -LiteralPath $binary) -or
+        (Test-Path 'HKCU:\Software\Classes\Frost.Torrent') -or
+        (Test-Path 'HKCU:\Software\Classes\Frost.Magnet')) {
+      throw 'The uninstaller left the executable or Frost shell associations.'
+    }
+  }
+  return
+}
+
+$name = "FrostQA$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+$password = ConvertTo-SecureString ("Aa1!$([guid]::NewGuid().ToString('N'))") -AsPlainText -Force
+$account = New-LocalUser -Name $name -Password $password
+try {
+  $users = Get-LocalGroup -SID 'S-1-5-32-545'
+  if ($account.SID -notin (Get-LocalGroupMember -Group $users).SID) {
+    Add-LocalGroupMember -Group $users -Member $account
+  }
+  $directory = (New-Item -ItemType Directory -Path (Join-Path $env:PUBLIC $name)).FullName
+  $acl = Get-Acl -LiteralPath $directory
+  $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+    $account.SID, 'Modify', 'ContainerInherit, ObjectInherit', 'None', 'Allow'
+  )
+  $acl.AddAccessRule($rule)
+  Set-Acl -LiteralPath $directory -AclObject $acl
+  Copy-Item (Join-Path $PSScriptRoot '..') (Join-Path $directory 'tests') -Recurse
+  $path = Join-Path $directory 'tests\integration\installed-standard-user.ps1'
+  $stdout = Join-Path $directory 'standard.stdout'
+  $stderr = Join-Path $directory 'standard.stderr'
+  $credential = [PSCredential]::new("$env:COMPUTERNAME\$name", $password)
+  $arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Installer "{1}" -UnderTestAccount' -f $path, $Installer
+  $child = Start-Process (Get-Process -Id $PID).Path -ArgumentList $arguments -Credential $credential `
+    -LoadUserProfile -WorkingDirectory $directory -RedirectStandardOutput $stdout -RedirectStandardError $stderr -Wait -PassThru
+  Get-Content -LiteralPath $stdout, $stderr -Encoding UTF8 | ForEach-Object { Write-Host $_ }
+  if ($child.ExitCode -ne 0) { throw "The standard-account test exited with $($child.ExitCode)." }
+  Write-Host '::notice title=Windows 11 Q09::A standard account installed Frost, used both shell handlers and uninstalled it.'
+} finally {
+  Remove-LocalUser -Name $name
+}

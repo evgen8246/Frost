@@ -1,31 +1,52 @@
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { createSocket } from 'node:dgram'
+import { once } from 'node:events'
 import { createHash } from 'node:crypto'
-import { mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { mkdir, open, readFile, statfs, unlink, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
-import { startLeecher, startSwarm } from './swarm.mjs'
+import { encode, startLeecher, startSwarm } from './swarm.mjs'
+import { nativeProfilePid, useNativeTray } from './windows-tray.mjs'
+import { webdriverCapabilities } from './webdriver.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = process.argv[3]
 const driver = process.env.FROST_WEBDRIVER_URL ?? 'http://127.0.0.1:4444'
-const trayScript = fileURLToPath(new URL('./tray.ps1', import.meta.url))
-const runFile = promisify(execFile)
-
+const realTray = process.env.FROST_REAL_TRAY === '1'
+const trayLabels = { open: 'Открыть Frost', pause: 'Приостановить все', resume: 'Возобновить все', quit: 'Выйти из приложения' }
+let nativeProcess
 async function tray(menuItem) {
   if (menuItem !== undefined) {
+    if (realTray) {
+      await useNativeTray(trayLabels[menuItem])
+      return
+    }
+    if (menuItem === 'quit') {
+      // Let WebDriver return before the tray action tears down its WebView.
+      await execute(`
+        setTimeout(() => {
+          void window.__TAURI_INTERNALS__.invoke("qa_tray_action", { action: "quit" });
+        }, 100);
+        return true;
+      `)
+      return
+    }
     await execute('return window.__TAURI_INTERNALS__.invoke("qa_tray_action", { action: arguments[0] })', menuItem)
     return
   }
-  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', trayScript, '-Binary', binary, '-Profile', resolve(profile)]
-  const { stdout } = await runFile('powershell.exe', args, { windowsHide: true, timeout: 12000, encoding: 'utf8' })
-  const state = JSON.parse(stdout)
-  if (state.running) {
-    state.visible = await execute('return window.__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "main" })')
+  const pid = await getProcessId()
+  const visible = await execute('return window.__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "main" })')
+  return { pid, running: processIsRunning(pid), visible }
+}
+
+async function getProcessId() {
+  if (realTray) {
+    if (nativeProcess?.session !== path) {
+      nativeProcess = { session: path, pid: await nativeProfilePid(binary, resolve(profile)) }
+    }
+    return nativeProcess.pid
   }
-  return state
+  return execute('return window.__TAURI_INTERNALS__.invoke("qa_process_id")')
 }
 
 async function command(method, path, body) {
@@ -34,15 +55,19 @@ async function command(method, path, body) {
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
-  })
+  }).catch(error => { throw new Error(`WebDriver ${method} ${path}: ${error.message}`, { cause: error }) })
   const data = await response.json()
-  if (!response.ok) throw new Error(`${method} ${path}: ${data.value?.message ?? response.status}`)
+  if (!response.ok) {
+    const error = new Error(`${method} ${path}: ${data.value?.message ?? response.status}`)
+    error.webdriverCode = data.value?.error
+    throw error
+  }
   return data.value
 }
 
 async function openSession() {
   const session = await command('POST', '/session', {
-    capabilities: { alwaysMatch: { 'tauri:options': { application: binary } } },
+    capabilities: { alwaysMatch: webdriverCapabilities(binary) },
   })
   const nextPath = `/session/${session.sessionId}`
   await waitUntil(async () => {
@@ -54,10 +79,69 @@ async function openSession() {
   return nextPath
 }
 
-let path = await openSession()
+let dht
+if (profile && process.env.FROST_DHT_ONLY === '1') {
+  dht = await startDhtFixture()
+}
+let path
 
 function execute(script, ...args) {
   return command('POST', path + '/execute/sync', { script, args })
+}
+
+function processIsRunning(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    if (error.code === 'ESRCH') return false
+    throw error
+  }
+}
+
+async function startDhtFixture() {
+  const swarm = await startSwarm({ publicTorrent: true })
+  const socket = createSocket('udp4')
+  socket.bind(0, '127.0.0.1')
+  await once(socket, 'listening')
+  const nodeId = Buffer.alloc(20, 0x42)
+  const hash = Buffer.from(swarm.id, 'hex')
+  const peer = Buffer.from([127, 0, 0, 1, 0, 0])
+  peer.writeUInt16BE(swarm.seedPort, 4)
+  let lookups = 0
+  socket.on('message', (request, sender) => {
+    const match = /1:t(\d+):/.exec(request.toString('latin1'))
+    if (!match) return
+    const offset = match.index + match[0].length
+    const transaction = request.subarray(offset, offset + Number(match[1]))
+    const result = { id: nodeId }
+    if (request.includes(Buffer.from('9:get_peers'))) {
+      result.token = 'qa'
+      if (request.includes(hash)) {
+        result.values = [peer]
+        lookups++
+      } else {
+        result.nodes = Buffer.alloc(0)
+      }
+    } else if (request.includes(Buffer.from('9:find_node'))) {
+      result.nodes = Buffer.alloc(0)
+    }
+    socket.send(encode({ t: transaction, y: 'r', r: result }), sender.port, sender.address)
+  })
+  const state = join(resolve(profile), 'state')
+  await mkdir(state, { recursive: true })
+  const id = '11'.repeat(20)
+  await writeFile(join(state, 'dht.json'), JSON.stringify({
+    addr: '127.0.0.1:0',
+    table: { id, size: 1, buckets: { size: 1, max_size: 512, data: [{
+      bits: 160, start: '00'.repeat(20), end_inclusive: 'ff'.repeat(20),
+      data: { Leaf: { nodes: [{ id: nodeId.toString('hex'), addr: `127.0.0.1:${socket.address().port}` }] } },
+    }] } },
+    peer_store: null,
+  }))
+  return { swarm, lookups: () => lookups, async close() {
+    await Promise.all([new Promise(resolve => socket.close(resolve)), swarm.close()])
+  } }
 }
 
 async function clickButton(label) {
@@ -92,16 +176,20 @@ async function waitForMaximized(expected) {
 }
 
 async function verifyDownload() {
-  const delaySecondPieceMs = 4000
-  const swarm = await startSwarm({ delaySecondPieceMs })
-  const active = await startSwarm({ delaySecondPieceMs: 6000 })
+  const swarm = await startSwarm({ holdSecondPiece: true, pieceCount: 3 })
+  const active = await startSwarm({ holdSecondPiece: true })
   const metadata = join(resolve(profile), swarm.name + '.torrent')
   const invalid = join(resolve(profile), 'invalid.torrent')
   const unsafe = join(resolve(profile), 'unsafe.torrent')
-  const existing = join(resolve(profile), 'downloads', swarm.id)
+  const destination = join(resolve(profile), 'selected downloads')
+  const existing = join(destination, swarm.id)
+  const selectedFiles = [0, 1]
+  const selectedBytes = selectedFiles.reduce((sum, index) => sum + swarm.files[index].bytes.length, 0)
   try {
     await writeFile(invalid, 'invalid metadata')
-    const add = 'return window.__TAURI_INTERNALS__.invoke("add_torrent", { path: arguments[0] }).catch(error => ({error}))'
+    const add = `return window.__TAURI_INTERNALS__.invoke("add_torrent", {
+      path: arguments[0], ...arguments[1],
+    }).catch(error => ({error}))`
     const rejected = await execute(add, invalid)
     assert.match(rejected.error, /Не удалось прочитать/)
     const unsafeTorrent = Buffer.from(swarm.torrent)
@@ -114,7 +202,7 @@ async function verifyDownload() {
     const sentinel = join(existing, swarm.files[0].name)
     await writeFile(sentinel, 'existing file')
     await writeFile(metadata, swarm.torrent)
-    const torrent = await execute(add, metadata)
+    const torrent = await execute(add, metadata, { downloadDir: destination, selectedFiles })
     assert.equal(torrent.id, swarm.id, JSON.stringify(torrent))
     const duplicate = await execute(add, metadata)
     assert.match(duplicate.error, /уже есть/)
@@ -125,12 +213,15 @@ async function verifyDownload() {
       const percent = await progress()
       return percent > 0 && percent < 100 && percent
     }, 'partial progress was visible in the library')
+    await waitUntil(() => swarm.counters.pieceRequests[1] > 0, 'the first torrent requested its missing piece')
     await clickButton('Приостановить')
     await waitUntil(async () => await status() === 'Пауза', 'paused status became visible')
     const pauseAgain = 'return window.__TAURI_INTERNALS__.invoke("pause_torrent", { id: arguments[0] }).then(() => true)'
     assert.equal(await execute(pauseAgain, swarm.id), true)
     const blocksAtPause = swarm.counters.blocks
-    await delay(delaySecondPieceMs + 400)
+    await waitUntil(() => swarm.connectedPeers() === 0, 'pause disconnected the seed')
+    swarm.releaseSecondPiece()
+    await delay(1000)
     assert.equal(await status(), 'Пауза')
     assert.equal(await progress(), partial)
     assert.equal(swarm.counters.blocks, blocksAtPause)
@@ -141,16 +232,32 @@ async function verifyDownload() {
     await waitUntil(async () => (await list()).some(row =>
       row.id === active.id && row.status === 'downloading' && row.downloadedBytes > 0 && row.downloadedBytes < row.totalBytes),
     'second torrent was actively downloading when Frost quit')
+    await waitUntil(() => active.counters.pieceRequests[1] > 0, 'the active torrent requested its missing piece')
+    const pid = await getProcessId()
+    assert.ok(processIsRunning(pid), 'the original Frost process is running')
     await tray('quit')
-    await waitUntil(async () => !(await tray()).running, 'tray exit closed Frost before restarting')
-    await command('DELETE', path)
+    try {
+      await waitUntil(() => !processIsRunning(pid), `tray exit stopped Frost PID ${pid} before restarting`)
+    } catch (error) {
+      const trace = await readFile(join(resolve(profile), 'shutdown.trace'), 'utf8')
+        .catch(() => 'No shutdown events recorded')
+      throw new Error(`${error.message}\nFrost shutdown trace:\n${trace}`, { cause: error })
+    }
+    console.log(`Tray exit stopped Frost PID ${pid}; reopening the same profile.`)
+    await command('DELETE', path).catch(error => {
+      if (error.webdriverCode !== 'invalid session id') throw error
+    })
     path = null
     await unlink(metadata)
     await unlink(activeMetadata)
     path = await openSession()
+    assert.notEqual(await getProcessId(), pid, 'restart opened the profile in a new process')
+    await waitUntil(() => active.counters.pieceRequests[1] >= 2,
+      'restored active torrent reconnected and requested its missing piece')
+    active.releaseSecondPiece()
     await waitUntil(async () => {
       const rows = await list()
-      return rows.some(row => row.id === swarm.id && row.status === 'paused') &&
+      return rows.some(row => row.id === swarm.id && row.status === 'paused' && row.totalBytes === selectedBytes) &&
         rows.some(row => row.id === active.id && row.status === 'seeding')
     }, 'restart kept the paused entry and automatically completed the previously active download')
     assert.equal(active.counters.blocks, 2, 'active transfer kept its valid piece across tray exit')
@@ -166,7 +273,7 @@ async function verifyDownload() {
     await clickButton('Возобновить')
     await waitUntil(async () => await progress() === 100, 'resumed transfer reached 100%')
     assert.ok(swarm.counters.announces > 0)
-    assert.ok(swarm.counters.blocks >= swarm.files.length)
+    assert.equal(swarm.counters.blocks, selectedFiles.length)
     assert.equal(swarm.counters.blocks - blocksAtPause, 1, 'only the missing piece was downloaded after restart')
 
     assert.equal(await status(), 'Раздаётся')
@@ -179,10 +286,12 @@ async function verifyDownload() {
     'removed transfer disappeared from the library')
 
     const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
-    for (const file of swarm.files) {
-      const downloaded = await readFile(join(resolve(profile), 'downloads', swarm.id + '-1', file.name))
+    for (const index of selectedFiles) {
+      const file = swarm.files[index]
+      const downloaded = await readFile(join(destination, swarm.id + '-1', file.name))
       assert.equal(sha256(downloaded), sha256(file.bytes), file.name)
     }
+    assert.equal(swarm.counters.pieceRequests[2], 0, 'restart did not change the saved file selection')
     assert.equal(await readFile(sentinel, 'utf8'), 'existing file')
     console.log(`Local torrent resumed at ${partial}% after restart. The missing piece was downloaded and both files match SHA-256.`)
   } finally {
@@ -392,6 +501,38 @@ async function verifyMagnetAndDrop() {
   }
 }
 
+async function verifySingleTracker(protocol) {
+  let tls
+  if (protocol === 'HTTPS') {
+    tls = process.env.FROST_QA_TLS_PFX
+      ? { pfx: await readFile(process.env.FROST_QA_TLS_PFX), passphrase: process.env.FROST_QA_TLS_PASSWORD }
+      : { cert: await readFile(process.env.FROST_QA_TLS_CERT), key: await readFile(process.env.FROST_QA_TLS_KEY) }
+  }
+  const swarm = await startSwarm({ udp: protocol === 'UDP', tls })
+  const metadata = join(resolve(profile), swarm.name + '.torrent')
+  const invoke = (name, args = {}) =>
+    execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args)
+  try {
+    await writeFile(metadata, swarm.torrent)
+    await invoke('add_torrent', { path: metadata })
+    await waitUntil(async () => (await invoke('list_torrents')).some(row =>
+      row.id === swarm.id && row.status === 'seeding'), `M09: download via local ${protocol} tracker completed`)
+    assert.ok(swarm.counters.announces > 0, `M09: Frost announced via ${protocol}`)
+    for (const file of swarm.files) {
+      assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, file.name)), file.bytes)
+    }
+    console.log(`M09: ${protocol} tracker supplied the peer and downloaded contents match.`)
+  } finally {
+    await swarm.close()
+  }
+}
+
+async function verifyTorrentActions() {
+  await verifyRecheckAndRemoval()
+  await verifySelection()
+  await verifyMagnetAndDrop()
+}
+
 async function verifyQueue() {
   const invoke = (name, args = {}) =>
     execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args)
@@ -404,7 +545,7 @@ async function verifyQueue() {
   try {
     await cap(1)
     for (let index = 0; index < 3; index++) {
-      const swarm = await startSwarm({ holdSecondPiece: true })
+      const swarm = await startSwarm({ holdSecondPiece: true, pieceCount: [2, 4, 3][index] })
       swarms.push(swarm)
       const metadata = join(resolve(profile), swarm.name + '.torrent')
       await writeFile(metadata, swarm.torrent)
@@ -417,6 +558,10 @@ async function verifyQueue() {
         waiting.map(row => row.id).join() === added.slice(1).join() &&
         waiting.every(row => row.status === 'queued' && row.downloadedBytes === 0)
     }, 'M12: one active download and two waiting in FIFO order')
+    const [activeRow, ...queuedRows] = await rows()
+    assert.ok(activeRow.peers > 0, 'M13: Frost reports a live peer during the download')
+    assert.ok(queuedRows.every(row => row.peers === null),
+      'M13: Frost reports unknown peer counts for queued torrents')
     assert.ok(swarms.slice(1).every(swarm => swarm.counters.pieceRequests.every(count => count === 0)))
     swarms[0].releaseSecondPiece()
     await waitUntil(async () => {
@@ -445,7 +590,18 @@ async function verifyQueue() {
     await waitUntil(async () => (await visible()).length === 0, 'M22: search and status filter combine')
     await search('')
     await waitUntil(async () => (await visible()).join() === added[1], 'M22: clearing search keeps the status filter')
+    await select('library-filter', 'completed')
+    await waitUntil(async () => (await visible()).join() === added[0], 'M22: completed filter shows the finished torrent')
+    await select('library-filter', 'queued')
+    await waitUntil(async () => (await visible()).join() === added[2], 'M22: queued filter shows the waiting torrent')
+    await waitUntil(() => execute(`
+      const row = [...document.querySelectorAll('.transfer')].find(el => el.dataset.torrentId === arguments[0]);
+      return row && !row.querySelector('[data-queue-action="up"]').disabled &&
+        row.querySelector('[data-queue-action="down"]').disabled;
+    `, added[2]), 'M22: filtering preserves the full queue bounds')
     await select('library-filter', 'all')
+    await select('library-sort', 'totalBytes')
+    await waitUntil(async () => (await visible()).join() === [added[1], added[2], added[0]].join(), 'M23: size is sorted numerically')
     await select('library-sort', 'progress')
     await waitUntil(async () => (await visible()).join() === added.join(), 'M23: completed, partial, then queued by progress')
     await execute('document.getElementById("library-sort-direction").click()')
@@ -481,10 +637,45 @@ async function verifySpeedLimits() {
   const limit = 256 * 1024
   const setLimits = (downloadLimitBps, uploadLimitBps) =>
     invoke('set_speed_limits', { downloadLimitBps, uploadLimitBps })
+  const idle = (await invoke('list_torrents')).find(row => row.status === 'seeding')?.id
+  assert.ok(idle, 'M23: an idle completed torrent is available for comparison')
   const swarm = await startSwarm({ pieceCount: 512 })
   let leecher
+  const stats = () => invoke('get_session_stats')
+  async function verifySpeedOrder(direction) {
+    const field = direction === 'download' ? 'downloadBps' : 'uploadBps'
+    await waitUntil(async () => {
+      const rows = await invoke('list_torrents')
+      const active = rows.find(row => row.id === swarm.id)
+      if (!active || active[field] <= 0 || !rows.some(row => row.id === idle && row[field] === 0) ||
+        (await stats())[field] <= 0) return false
+      assert.ok(active.peers > 0, `M13: active ${direction} counts the connected test peer`)
+      assert.equal(active.etaSeconds, direction === 'download'
+        ? Math.ceil((active.totalBytes - active.downloadedBytes) / active.downloadBps) : null, 'M14: ETA matches transfer state and speed')
+      if (active.downloadedBytes > 0) {
+        assert.equal(active.ratio, active.uploadedBytes / active.downloadedBytes, 'M14: ratio matches byte counters')
+      }
+      return true
+    }, `M24: Frost reports active ${direction} speed and an idle torrent reports zero`)
+    await execute(`
+      const select = document.getElementById('library-sort');
+      select.value = arguments[0];
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    `, field)
+    const order = () => execute(`
+      return [...document.querySelectorAll('.transfer')].map(row => row.dataset.torrentId)
+        .filter(id => arguments[0].includes(id)).join();
+    `, [idle, swarm.id])
+    await waitUntil(async () => await order() === [idle, swarm.id].join(),
+      `M23: ascending ${direction} speed puts the idle torrent first`)
+    await execute('document.getElementById("library-sort-direction").click()')
+    await waitUntil(async () => await order() === [swarm.id, idle].join(),
+      `M23: descending ${direction} speed puts the active torrent first`)
+    await execute('document.getElementById("library-sort-direction").click()')
+  }
   async function measureLimited(counter, direction) {
     await waitUntil(() => counter() > 0, `M11: ${direction} began`)
+    await verifySpeedOrder(direction)
     await delay(1500)
     const before = counter()
     const start = performance.now()
@@ -502,6 +693,7 @@ async function verifySpeedLimits() {
     return Math.round(rate)
   }
   try {
+    const initialStats = await stats()
     await setLimits(limit, 0)
     const metadata = join(resolve(profile), swarm.name + '.torrent')
     await writeFile(metadata, swarm.torrent)
@@ -512,20 +704,176 @@ async function verifySpeedLimits() {
     const clearDown = await measureRemoval(download, 'download')
     await waitUntil(async () => (await invoke('list_torrents')).some(row => row.id === swarm.id && row.status === 'seeding'),
       'M11: Frost completed the download and started seeding')
+    assert.equal((await stats()).downloadedBytes - initialStats.downloadedBytes, download(),
+      'M24: Frost download counter matches the payload sent by the seed')
+    const beforeUpload = (await stats()).uploadedBytes
     leecher = await startLeecher(await invoke('qa_peer_port'), swarm)
     const cappedUp = await measureLimited(leecher.bytes, 'upload')
     await setLimits(0, 0)
     const clearUp = await measureRemoval(leecher.bytes, 'upload')
     await leecher.done
+    await waitUntil(async () => (await stats()).uploadedBytes - beforeUpload === leecher.bytes(),
+      'M24: Frost upload counter matches the payload received by the peer')
     console.log(`M11: download ${cappedDown} → ${clearDown} B/s, upload ${cappedUp} → ${clearUp} B/s.`)
   } finally {
     leecher?.close()
     await swarm.close()
     await setLimits(original.downloadLimitBps, original.uploadLimitBps)
+    await execute(`
+      const select = document.getElementById('library-sort');
+      select.value = 'queue';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    `)
   }
 }
 
+async function verifyCapacity() {
+  const invoke = (name, args = {}) =>
+    execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args)
+  const total = 500
+  const activeCount = 20
+  const swarms = []
+  const settings = await invoke('get_settings')
+  const writeTorrent = async (name, bytes) => {
+    const file = join(resolve(profile), name + '.torrent')
+    await writeFile(file, bytes)
+    return invoke('add_torrent', { path: file })
+  }
+  try {
+    await invoke('save_settings', {
+      settings: { ...settings, maxActiveDownloads: activeCount, notifications: false },
+    })
+    for (let index = 0; index < activeCount; index++) {
+      const swarm = await startSwarm({ holdSecondPiece: true })
+      swarms.push(swarm)
+      await writeTorrent(swarm.name, swarm.torrent)
+    }
+
+    const payload = Buffer.from('Frost capacity fixture')
+    const digest = createHash('sha1').update(payload).digest()
+    let last
+    for (let index = activeCount; index < total; index++) {
+      const name = `Frost-Capacity-${index}`
+      last = await writeTorrent(name, encode({
+        info: { name, length: payload.length, 'piece length': 16384, pieces: digest, private: 1 },
+      }))
+    }
+    const rows = () => invoke('list_torrents')
+    await waitUntil(async () => {
+      const current = await rows()
+      return current.length === total &&
+        current.filter(row => row.status === 'queued').length === total - activeCount &&
+        current.filter(row => row.status === 'downloading' &&
+          row.downloadedBytes > 0 && row.downloadedBytes < row.totalBytes).length === activeCount
+    }, 'Q05/Q06: all 500 records are present and 20 independent transfers made progress')
+    assert.equal((await invoke('get_session_stats')).activeDownloads, activeCount)
+    assert.ok(swarms.every(swarm => swarm.counters.blocks === 1))
+    await waitUntil(() => execute('return document.querySelectorAll(".transfer").length === arguments[0]', total),
+      'Q06: the library rendered all 500 records')
+    await execute(`
+      const input = document.getElementById('library-search');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, arguments[0]);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    `, last.name)
+    await waitUntil(() => execute(`
+      const matches = document.querySelectorAll('.transfer');
+      return matches.length === 1 && matches[0].dataset.torrentId === arguments[0];
+    `, last.id), 'Q06: search isolated the requested queued transfer')
+    await clickButton('Убрать из списка, сохранив файлы')
+    await waitUntil(async () => (await rows()).length === total - 1,
+      'Q06: a library action removed the selected record')
+    assert.ok(!(await rows()).some(row => row.id === last.id))
+    console.log('Q05/Q06: 20 simultaneous transfers made progress, 500 records rendered, and search and removal worked.')
+  } finally {
+    await Promise.all(swarms.map(swarm => swarm.close()))
+  }
+}
+
+async function verifyPeerOutage() {
+  const swarm = await startSwarm({ holdSecondPiece: true })
+  const metadata = join(resolve(profile), swarm.name + '.torrent')
+  const snapshot = () => execute(`
+    return window.__TAURI_INTERNALS__.invoke('list_torrents').then(rows =>
+      rows.find(row => row.id === arguments[0]));
+  `, swarm.id)
+  try {
+    await writeFile(metadata, swarm.torrent)
+    await execute('return window.__TAURI_INTERNALS__.invoke("add_torrent", { path: arguments[0] })', metadata)
+    const partial = await waitUntil(async () => {
+      const row = await snapshot()
+      return row?.downloadedBytes > 0 && row.downloadedBytes < row.totalBytes &&
+        swarm.counters.pieceRequests[1] > 0 && row
+    }, 'Q08: Frost saved one piece before losing the seed')
+    swarm.setSeedOnline(false)
+    await waitUntil(() => swarm.connectedPeers() === 0, 'Q08: seed connections closed')
+    swarm.releaseSecondPiece()
+    await delay(1000)
+    assert.equal((await snapshot()).downloadedBytes, partial.downloadedBytes)
+    assert.equal(swarm.counters.blocks, 1)
+
+    swarm.setSeedOnline(true)
+    await waitUntil(async () => (await snapshot())?.status === 'seeding',
+      'Q08: download resumed after the seed came back', 90_000)
+    assert.equal(swarm.counters.blocks, 2, 'Frost reused the first verified piece')
+    for (const file of swarm.files) {
+      assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, file.name)), file.bytes)
+    }
+    console.log('Q08: Frost recovered on its own after a seed outage and both payloads match.')
+  } finally {
+    await swarm.close()
+  }
+}
+
+async function verifyFullDisk(reserve) {
+  assert.ok(isAbsolute(reserve) && basename(reserve) === 'frost-disk-full.reserve',
+    'Q08: provide the absolute path to the reserve file on the isolated volume')
+  const downloadDir = dirname(reserve)
+  const swarm = await startSwarm({ pieceCount: 128 })
+  const metadata = join(resolve(profile), swarm.name + '.torrent')
+  const invoke = (name, args = {}) =>
+    execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args)
+  const snapshot = async () => (await invoke('list_torrents')).find(row => row.id === swarm.id)
+  try {
+    const space = await statfs(downloadDir)
+    const totalBytes = swarm.files.reduce((sum, file) => sum + file.bytes.length, 0)
+    assert.ok(space.bavail * space.bsize < totalBytes, 'Q08: the test volume has less free space than the payload')
+    await writeFile(metadata, swarm.torrent)
+    let problem
+    try {
+      await invoke('add_torrent', { path: metadata, downloadDir })
+    } catch (error) {
+      problem = error.message
+    }
+    if (!problem) {
+      problem = await waitUntil(async () => {
+        const row = await snapshot()
+        return row?.status === 'error' && row.error
+      }, 'Q08: the torrent entered an error state when the volume filled')
+    }
+    assert.match(problem, /os error (39|112)\b/i, 'Q08: Windows reported insufficient disk space')
+    assert.ok((await invoke('get_session_stats')).activeDownloads === 0,
+      'Q08: the failed download freed its active slot')
+
+    await unlink(reserve)
+    if (await snapshot()) {
+      await invoke('recheck_torrent', { id: swarm.id })
+    } else {
+      await invoke('add_torrent', { path: metadata, downloadDir })
+    }
+    await waitUntil(async () => (await snapshot())?.status === 'seeding',
+      'Q08: the download completed after freeing space and retrying')
+    for (const file of swarm.files) {
+      assert.deepEqual(await readFile(join(downloadDir, swarm.id, file.name)), file.bytes)
+    }
+    console.log('Q08: the full-volume error was reported and retry after freeing space verified every payload.')
+  } finally {
+    await swarm.close()
+  }
+}
+
+let scenarioFailed = false
 try {
+  path = await openSession()
   const deadline = Date.now() + 15000
   let windowText
   do {
@@ -542,19 +890,58 @@ try {
   await waitForMaximized(initial)
   console.log('Frost displayed the empty library, maximized, and restored successfully.')
   if (profile) {
-    if (process.env.FROST_I08_ONLY !== '1') {
+    if (dht) {
+      const magnet = `magnet:?xt=urn:btih:${dht.swarm.id}`
+      await execute('return window.__TAURI_INTERNALS__.invoke("add_magnet", { magnet: arguments[0] })', magnet)
+      await waitUntil(() => execute(`
+        return window.__TAURI_INTERNALS__.invoke("list_torrents").then(rows =>
+          rows.some(row => row.id === arguments[0] && row.status === 'seeding'));
+      `, dht.swarm.id), 'M09: trackerless DHT download completed')
+      assert.ok(dht.lookups() > 0)
+      assert.equal(dht.swarm.counters.announces, 0)
+      for (const file of dht.swarm.files) {
+        assert.deepEqual(await readFile(join(resolve(profile), 'downloads', dht.swarm.id, file.name)), file.bytes)
+      }
+      console.log('M09: trackerless magnet found its peer via DHT and payloads match.')
+    } else if (process.env.FROST_QA_TLS_CERT || process.env.FROST_QA_TLS_PFX) {
+      await verifySingleTracker('HTTPS')
+    } else if (process.env.FROST_UDP_ONLY === '1') {
+      await verifySingleTracker('UDP')
+    } else if (process.env.FROST_RECOVERY_ONLY === '1') {
       await verifyDownload()
-      await verifyRecheckAndRemoval()
-      await verifySelection()
-      await verifyMagnetAndDrop()
-    }
-    if (process.env.FROST_I08_ONLY !== '1') {
+    } else if (process.env.FROST_ACTIONS_ONLY === '1') {
+      await verifyTorrentActions()
+    } else if (process.env.FROST_I11_ONLY === '1') {
       await verifyQueue()
       await verifySpeedLimits()
+      console.log('M22/M23/M24: library search, filters, sorting and transfer statistics verified.')
+    } else if (process.env.FROST_CAPACITY_ONLY === '1') {
+      await verifyCapacity()
+    } else if (process.env.FROST_OUTAGE_ONLY === '1') {
+      await verifyPeerOutage()
+    } else if (process.env.FROST_DISK_FULL_RESERVE) {
+      await verifyFullDisk(process.env.FROST_DISK_FULL_RESERVE)
+    } else {
+      if (process.env.FROST_I08_ONLY !== '1') {
+        await verifyDownload()
+        await verifyTorrentActions()
+        await verifyQueue()
+        await verifySpeedLimits()
+      }
+      await verifyBackground()
     }
-    await verifyBackground()
   }
+} catch (error) {
+  scenarioFailed = true
+  throw error
 } finally {
-  if (path) await command('DELETE', path)
+  try {
+    if (path) await command('DELETE', path)
+  } catch (error) {
+    if (!scenarioFailed) throw error
+    console.error('WebDriver cleanup failed:', error.message)
+  } finally {
+    await dht?.close()
+  }
 }
 
