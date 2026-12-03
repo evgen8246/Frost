@@ -53,6 +53,7 @@ try {
 
 $env:FROST_EDGE_DIRECT = '1'
 $env:FROST_EDGE_DRIVER = $edge
+$env:FROST_CHECK_NATIVE_TOAST = '1'
 $background = Start-Process (Join-Path $PSScriptRoot 'node.exe') -ArgumentList @(
   '.\tests\integration\startup_notifications.smoke.mjs', (Join-Path $PSScriptRoot 'frost.exe')
 ) -PassThru -Wait -NoNewWindow

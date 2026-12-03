@@ -21,3 +21,8 @@ export async function nativeProfilePid(binary, profile) {
   if (!pid) throw new Error('No running Frost process owns the isolated profile')
   return pid
 }
+
+export async function verifyNativeNotification(name) {
+  const { stdout } = await runScript('./notification-center.ps1', ['-TorrentName', name])
+  console.log(stdout.trim())
+}

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { startSwarm } from './swarm.mjs'
 import { webdriverCapabilities } from './webdriver.mjs'
+import { verifyNativeNotification } from './windows-tray.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = await (async () => {
@@ -210,6 +211,7 @@ try {
   await finishHeldSwarm(firstSwarm)
   await waitUntil(() => execute('return window.__frostCompletionIds.includes(arguments[0])', firstSwarm.id),
     'M18: enabled background completion emitted one successful toast event')
+  if (process.env.FROST_CHECK_NATIVE_TOAST === '1') await verifyNativeNotification(firstSwarm.name)
   await delay(1_400)
   assert.equal(await execute('return window.__frostCompletionIds.filter(id => id === arguments[0]).length', firstSwarm.id), 1,
     'M18: a completion sends only one notification')
@@ -248,7 +250,9 @@ try {
   addedIds = []
   console.log('M17: isolated Run registration, --background startup, tray open, and disable path verified without signing out.')
   console.log('M18: enabled, disabled, and post-restart completion notification events verified.')
-  console.log(`Native toast appearance still needs a manual Windows check. QA profile: ${profile}`)
+  if (process.env.FROST_CHECK_NATIVE_TOAST !== '1') {
+    console.log(`The native toast appearance remains open. QA profile: ${profile}`)
+  }
 } finally {
   if (invoke && originalSettings) {
     for (const id of addedIds) await invoke('remove_torrent', { id, deleteFiles: true }).catch(() => {})
