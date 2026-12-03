@@ -1,5 +1,20 @@
 # Результаты проверки Frost
 
+## IPC v1 — целевые проверки, 3 декабря 2026 г.
+
+Проверенная реализация: `9cd5c74942034bc17e28807f17ad4ba1ed4cb4e3`. Среда: Windows 11 x64 26H2, сборка 26300.9974, Node 24.22.0, EdgeDriver 158.0.4370.45. Прогоны проводились на диагностической сборке с `qa-controls` в отдельных временных профилях.
+
+| Команда | Результат |
+| --- | --- |
+| `npm run build` | TypeScript и Vite прошли после последней правки интерфейса. |
+| `npm test -- --no-cache tests/unit/torrentPreview.test.ts tests/unit/transfers.test.ts tests/unit/locale.test.ts tests/unit/library.test.ts` | 20/20. После изменения локализации повторён только `locale.test.ts` (3/3). |
+| `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features qa-controls -- file_selection_is_reported_persisted_and_restored_after_a_save_error` | 1/1 после исправления гонок. Проверены валидация, откат при ошибке записи, сохранение паузы, сериализация снимка и восстановление выбора при перезапуске. |
+| `cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --features custom-protocol,qa-controls` | Диагностические сборки Windows прошли. |
+| `native-smoke.ps1 -UseEdgeDirect -Cases 'torrent actions','queue and statistics'` | 2/2 на EXE SHA-256 `EDB0937D85FCB9425C5A091D8804B2FF241C259E4F2E8267744E4E3CB6966D50`, до последнего уточнения защиты диалогов. Проверены выбор файлов на паузе и у раздающего торрента при занятом слоте, очередь, фильтры и статистика. С `FROST_QA_OPEN_FOLDER=1` Windows приняла открытие тестовой папки, неверный ID отклонён. Содержимое окна Проводника отдельно не сверялось. |
+| `native-smoke.ps1 -UseEdgeDirect -Cases 'IPC selection dialog'` | 1/1 после последней правки диалогов, EXE SHA-256 `46CA19E4CAD1FBBC80E84642F313C5A3E8F181CF29C410BDD0E16A569B29499B`. Проверены детали торрента, смена выбора через интерфейс и передача только вновь выбранной части. |
+
+Независимое ревью выявило гонки при пересчёте очереди, формировании снимка и открытии диалогов. Исправления перепроверены Reviewer. Полный регрессионный прогон, сборка NSIS и релизная приёмка этим этапом не выполнялись.
+
 ## Локальная сборка и установка MSE-исправления — 3 декабря 2026 г.
 
 Исходный commit `b3a8e5500380d80311fdec18e8714dc3449232f5` ветки `codex/frost-mse`; исправление MSE из `d4736af7b2aa4f30bb019733a615c36042b77655` является его предком. После исправления продуктовые исходники не менялись. Среда: Windows 11 x64, build `10.0.26300`, Cargo/Rust `1.100.1`.
