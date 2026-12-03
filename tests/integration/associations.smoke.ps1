@@ -38,8 +38,9 @@ function Find-Preview($name) {
     do {
         Start-Sleep -Milliseconds 300
         $app.Refresh()
-        if (!$app.MainWindowHandle) { continue }
-        $root = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+        $handle = $app.MainWindowHandle
+        if ($handle -eq [IntPtr]::Zero) { continue }
+        $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
         $items = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
         $names = $items | ForEach-Object { $_.Current.Name }
         if ($names -contains $name -and $names -contains 'Отмена') {
@@ -51,8 +52,10 @@ function Find-Preview($name) {
 $exe = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
 $env:FROST_PROFILE_DIR = (New-Item -ItemType Directory ".qa-tmp/I14 пробел $(New-Guid)").FullName
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
-$start = [Diagnostics.ProcessStartInfo]::new('node')
+$start = [Diagnostics.ProcessStartInfo]::new((Get-Command node).Source)
+$start.WorkingDirectory = (Get-Location).Path
 $start.RedirectStandardOutput = $true
+$start.RedirectStandardError = $true
 $start.CreateNoWindow = $true
 $start.ArgumentList.Add('--input-type=module')
 $start.ArgumentList.Add('-e')
@@ -68,7 +71,13 @@ console.log(JSON.stringify({Torrent:[path,file.name], Magnet:[link.magnet,link.n
 $start.StandardOutputEncoding = [Text.Encoding]::UTF8
 $seed = [Diagnostics.Process]::Start($start)
 try {
-    $fixtures = $seed.StandardOutput.ReadLine() | ConvertFrom-Json
+    $line = $seed.StandardOutput.ReadLineAsync()
+    if (!$line.Wait(15000)) { throw 'The association test fixture did not start within 15 seconds.' }
+    if (!$line.Result) {
+        $detail = $seed.StandardError.ReadToEnd()
+        throw "The association test fixture exited without metadata. $detail"
+    }
+    $fixtures = $line.Result | ConvertFrom-Json
     foreach ($first in 'Torrent','Magnet') {
         $second = if ($first -eq 'Torrent') { 'Magnet' } else { 'Torrent' }
         $app = Get-Process -Id ([Shell]::Open($fixtures.$first[0], "Frost.$first"))

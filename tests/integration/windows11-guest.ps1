@@ -34,6 +34,7 @@ try {
 }
 
 $edge = & .\tests\integration\edge-driver.ps1 -Directory $env:RUNNER_TEMP
+Set-Content -LiteralPath (Join-Path $PSScriptRoot 'edge-driver.path') -Value $edge -Encoding UTF8
 $node = Join-Path $PSScriptRoot 'node.exe'
 try {
   & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect `

@@ -19,8 +19,9 @@ for ($sample = 1; $sample -le 5; $sample++) {
     $ready = $false
     while ($clock.Elapsed.TotalSeconds -lt 20 -and !$process.HasExited) {
       $process.Refresh()
-      if ($process.MainWindowHandle) {
-        $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+      $handle = $process.MainWindowHandle
+      if ($handle -ne [IntPtr]::Zero) {
+        $window = [Windows.Automation.AutomationElement]::FromHandle($handle)
         if ($window.FindFirst([Windows.Automation.TreeScope]::Descendants, $label)) {
           $ready = $true
           break

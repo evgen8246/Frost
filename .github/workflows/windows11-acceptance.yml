@@ -58,9 +58,14 @@ jobs:
           chmod a+w "$guest/shared"
           cp -r tests/integration guest-input/tests/
           cp tests/integration/windows11-guest.ps1 guest-input/
-          printf '%s\r\n' '@echo off' 'C:\OEM\pwsh\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File C:\OEM\windows11-guest.ps1 > Z:\windows11.log 2>&1' '>Z:\windows11.result echo %ERRORLEVEL%' > guest-input/install.bat
+          printf '%s\r\n' '@echo off' \
+            'C:\OEM\pwsh\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File C:\OEM\windows11-guest.ps1 > Z:\windows11.log 2>&1' \
+            '>Z:\windows11.result echo %ERRORLEVEL%' \
+            'C:\OEM\pwsh\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File C:\OEM\tests\integration\windows11-logon.ps1 > Z:\windows11-logon.log 2>&1' \
+            > guest-input/install.bat
           password=$(openssl rand -hex 16)
           echo "::add-mask::$password"
+          printf '%s' "$password" > guest-input/qa-login-password
           cleanup() {
             local status=$?
             local log
@@ -81,22 +86,25 @@ jobs:
             -v "$guest/storage:/storage" -v "$guest/shared:/shared" -v "$PWD/guest-input:/oem:ro" \
             docker.io/dockurr/windows:6.06@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea
           for ((attempt = 0; attempt < 200; attempt++)); do
-            if [[ -s "$guest/shared/windows11.result" ]]; then break; fi
+            if [[ -s "$guest/shared/windows11.result" && -s "$guest/shared/windows11-logon.result" ]]; then break; fi
             if [[ "$(docker inspect -f '{{.State.Running}}' frost-win11)" != true ]]; then
               echo '::error title=Windows 11 guest::The VM stopped before reporting a result.'
               exit 1
             fi
             sleep 10
           done
-          if [[ -f "$guest/shared/windows11.log" ]]; then
-            cat "$guest/shared/windows11.log"
-          fi
-          if [[ ! -s "$guest/shared/windows11.result" ]]; then
-            echo '::error title=Windows 11 guest::The VM did not report a result before the deadline.'
-            exit 1
-          fi
-          result=$(tr -d '\r\n ' < "$guest/shared/windows11.result")
-          if [[ "$result" != 0 ]]; then
-            echo "::error title=Windows 11 guest::The guest test script exited with $result."
-            exit 1
-          fi
+          failed=0
+          for scenario in windows11 windows11-logon; do
+            if [[ -f "$guest/shared/$scenario.log" ]]; then cat "$guest/shared/$scenario.log"; fi
+            if [[ ! -s "$guest/shared/$scenario.result" ]]; then
+              echo "::error title=$scenario::The VM did not report a result before the deadline."
+              failed=1
+              continue
+            fi
+            result=$(tr -d '\r\n ' < "$guest/shared/$scenario.result")
+            if [[ "$result" != 0 ]]; then
+              echo "::error title=$scenario::The guest test script exited with $result."
+              failed=1
+            fi
+          done
+          exit "$failed"
