@@ -116,9 +116,17 @@ foreach ($scenario in $Cases) {
     $nodeArgs = '"{0}" "{1}" "{2}"' -f $script, $Binary, $env:FROST_PROFILE_DIR
     $testProcess = Start-Process $Node -ArgumentList $nodeArgs -PassThru -NoNewWindow `
       -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-    if (!$testProcess.WaitForExit(300000)) {
+    if (!$testProcess.WaitForExit(240000)) {
       taskkill.exe /PID $testProcess.Id /T /F | Out-Null
-      throw "The $scenario smoke test did not finish within five minutes."
+      $null = $testProcess.WaitForExit(10000)
+      $output = @(
+        foreach ($logPath in @($stdout, $stderr)) {
+          if (Test-Path -LiteralPath $logPath) {
+            Get-Content -LiteralPath $logPath -Encoding UTF8 -Tail 60
+          }
+        }
+      )
+      throw "The $scenario smoke test did not finish within four minutes.$([Environment]::NewLine)Recent output:$([Environment]::NewLine)$($output -join [Environment]::NewLine)"
     }
     $output = @(Get-Content -LiteralPath $stdout, $stderr -Encoding UTF8)
     $output | ForEach-Object { Write-Host $_ }

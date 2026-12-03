@@ -532,10 +532,13 @@ async function verifySingleTracker(protocol) {
     execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args)
   try {
     await writeFile(metadata, swarm.torrent)
+    console.log('M09: submitting torrent to the ' + protocol + ' tracker scenario.')
     await invoke('add_torrent', { path: metadata })
+    console.log('M09: torrent accepted; waiting for the ' + protocol + ' peer and completed download.')
     await waitUntil(async () => (await invoke('list_torrents')).some(row =>
       row.id === swarm.id && row.status === 'seeding'), `M09: download via local ${protocol} tracker completed`)
     assert.ok(swarm.counters.announces > 0, `M09: Frost announced via ${protocol}`)
+    console.log('M09: payload received; verifying files from the ' + protocol + ' tracker.')
     for (const file of swarm.files) {
       assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, file.name)), file.bytes)
     }

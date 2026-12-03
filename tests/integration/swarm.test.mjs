@@ -63,6 +63,32 @@ test('local tracker announces a seed that serves both verified pieces', { timeou
   }
 });
 
+test('closing the swarm closes idle tracker connections', { timeout: 10000 }, async t => {
+  const swarm = await startSwarm({ tls: {} });
+  const socket = createConnection({ host: '127.0.0.1', port: new URL(swarm.announce).port });
+  let closing;
+  t.after(async () => {
+    socket.destroy();
+    await (closing ?? swarm.close());
+  });
+  await once(socket, 'connect');
+  const deadline = Date.now() + 3000;
+  while (swarm.trackerConnections() === 0 && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(swarm.trackerConnections(), 1, 'HTTPS tracker must accept the TCP connection');
+  const disconnected = once(socket, 'close');
+  closing = swarm.close();
+  let timer;
+  const closedPromptly = await Promise.race([
+    disconnected.then(() => true),
+    new Promise(resolve => { timer = setTimeout(() => resolve(false), 3000); }),
+  ]);
+  clearTimeout(timer);
+  assert.equal(closedPromptly, true, 'swarm.close() must release idle tracker sockets');
+  await closing;
+});
+
 test('a held piece is sent only after the test releases its gate', { timeout: 10000 }, async () => {
   const swarm = await startSwarm({ holdSecondPiece: true });
   const socket = createConnection({ host: '127.0.0.1', port: swarm.seedPort });

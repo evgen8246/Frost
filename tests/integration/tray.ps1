@@ -8,11 +8,13 @@ $app = Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Binary)) -Erro
     Where-Object { $_.Path -eq $Binary } |
     Sort-Object StartTime -Descending |
     Where-Object {
+        if (!(Test-Path -LiteralPath $lockPath -PathType Leaf)) { return $false }
         $stream = $null
         try {
-            $stream = [IO.File]::Open($lockPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)
-            $stream.Lock(0, 1)
-            $stream.Unlock(0, 1)
+            # FileShare.None fails immediately while Frost holds the profile file open.
+            $stream = [IO.File]::Open($lockPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            $false
+        } catch [IO.FileNotFoundException] {
             $false
         } catch [IO.IOException] {
             $true
@@ -26,4 +28,3 @@ if (!$app) { '{"running":false}'; return }
     running = $true
     pid = $app.Id
 } | ConvertTo-Json -Compress
-
