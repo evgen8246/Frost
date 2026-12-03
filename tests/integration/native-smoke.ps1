@@ -3,6 +3,7 @@ param(
   [string]$TauriDriver = 'tauri-driver',
   [Parameter(Mandatory)][string]$Edge,
   [string]$Node = 'node',
+  [string]$Aria2,
   [string]$Directory = [IO.Path]::GetTempPath(),
   [switch]$UseNativeTray,
   [switch]$UseEdgeDirect,
@@ -38,10 +39,16 @@ $scenarios = [ordered]@{
   HTTPS = 'window'
   UDP = 'window'
   DHT = 'window'
+  MSE = 'window'
   PEX = 'pex'
   appearance = 'appearance'
 }
 foreach ($scenario in $Cases) {
+  if ($scenario -eq 'MSE') {
+    if (!$Aria2) { throw 'The MSE scenario requires -Aria2 with the path to aria2c.exe.' }
+    $env:FROST_QA_ARIA2 = (Resolve-Path -LiteralPath $Aria2).Path
+  }
+  $env:FROST_MSE_ONLY = [string][int]($scenario -eq 'MSE')
   $env:FROST_PROFILE_DIR = Join-Path $Directory "frost-$([guid]::NewGuid())"
   $env:FROST_RECOVERY_ONLY = [string][int]($scenario -eq 'recovery')
   $env:FROST_ACTIONS_ONLY = [string][int]($scenario -eq 'torrent actions')

@@ -13,7 +13,7 @@ window-vibrancy = "0.8"
 winreg = "0.56"
 tauri-winrt-notification = "0.8"
 tauri-plugin-single-instance = "2"
-librqbit = { version = "=8.1.1", default-features = false, features = ["default-tls"] }
+librqbit = { version = "=9.1.0", path = "vendor/librqbit", default-features = false, features = ["default-tls"] }
 serde = { version = "1", features = ["derive"] }
 rusqlite = { version = "=0.32.1", features = ["bundled"] }
 serde_json = "1"
@@ -29,3 +29,6 @@ debug = "line-tables-only"
 
 [profile.release]
 strip = true
+
+[patch.crates-io]
+librqbit-core = { version = "=9.1.0", path = "vendor/librqbit-core" }

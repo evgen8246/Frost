@@ -24,7 +24,7 @@ fn output(library: &Library, handle: &ManagedTorrent) -> Result<PathBuf, String>
 }
 
 fn require_ready(handle: &ManagedTorrent) -> Result<(), String> {
-    if matches!(handle.stats().state, TorrentStatsState::Initializing) {
+    if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
         return Err("Дождитесь завершения проверки файлов.".into());
     }
     Ok(())
@@ -169,7 +169,7 @@ impl Library {
         // After a crash the restored handle may still be scanning. Let it finish before the
         // handle is replaced, without blocking the rest of the app meanwhile.
         if let Some(handle) = self.session.get(hash.into()) {
-            if matches!(handle.stats().state, TorrentStatsState::Initializing) {
+            if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
                 let _ = handle.wait_until_initialized().await;
             }
         }
@@ -391,7 +391,7 @@ mod tests {
             let mut scanning = false;
             for _ in 0..30_000 {
                 let state = library.session.get(hash.into()).map(|h| h.stats().state);
-                if matches!(state, Some(TorrentStatsState::Initializing)) {
+                if matches!(state, Some(TorrentStatsState::Initializing { .. })) {
                     scanning = true;
                     break;
                 }
