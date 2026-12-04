@@ -1,0 +1,50 @@
+name: Frost 1.0.1 installer acceptance
+on:
+  push:
+    branches: [codex/verify-nsis-1.0.1]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: frost-win11-input
+          path: installer-input
+          run-id: 47360964590
+          github-token: ${{ github.token }}
+      - name: Verify clean install and upgrade
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $new = (Resolve-Path installer-input/Frost-setup.exe).Path
+          $old = (Resolve-Path artifacts/frost-1.0.0-4c7aa80/Frost_1.0.0_x64-setup.exe).Path
+          if ((Get-FileHash $new).Hash -ne '26EB72F550F6AA19FF82C150B356DDE5E563FB5EDA9FFA05B3A0B1BD5802E033') { throw 'Wrong candidate hash.' }
+          if ((Get-FileHash $old).Hash -ne '2290E4667B66942ECAE06F2E5BC5803977FEF1F63E670C277978436AD1678F90') { throw 'Wrong baseline hash.' }
+          $key = 'HKCU:\Software\Frost\Frost'
+          if (Test-Path $key) { throw 'The disposable runner is not clean.' }
+          function Install-Frost($installer, $version) {
+            $setup = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru -Wait
+            if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)." }
+            $exe = Join-Path (Get-Item $key).GetValue('') 'frost.exe'
+            if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne $version) { throw "Expected Frost $version." }
+            return $exe
+          }
+          $installed = Install-Frost $new '1.0.1'
+          & ./tests/integration/associations.smoke.ps1
+          $remove = Start-Process -FilePath (Join-Path (Split-Path $installed) uninstall.exe) -ArgumentList '/S' -PassThru -Wait
+          if ($remove.ExitCode -ne 0 -or (Test-Path $installed)) { throw 'Clean-install uninstall failed.' }
+          Write-Host 'PASS: clean install, launch through file and magnet handlers, and uninstall.'
+          $installed = Install-Frost $old '1.0.0'
+          $edge = & ./tests/integration/edge-driver.ps1 -Directory $env:RUNNER_TEMP
+          $env:FROST_QA_UPGRADE_INSTALLER = $new
+          $env:FROST_QA_UPGRADE_PWSH = (Get-Process -Id $PID).Path
+          & ./tests/integration/native-smoke.ps1 -Binary $installed -Edge $edge -Directory $env:RUNNER_TEMP -UseNativeTray -UseEdgeDirect -Cases recovery
+          Write-Host 'PASS: upgrade from 1.0.0 and recovery of the original profile.'
