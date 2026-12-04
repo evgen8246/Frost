@@ -29,8 +29,17 @@ jobs:
           $binary = Join-Path $env:LOCALAPPDATA 'Frost\frost.exe'
           Get-FileHash -LiteralPath $binary
           $driver = & tests/integration/edge-driver.ps1 -Directory $env:RUNNER_TEMP
-          & tests/integration/native-smoke.ps1 -Binary $binary -Edge $driver -Directory $env:RUNNER_TEMP -UseEdgeDirect -Cases DHT
+          $env:FROST_TEST_DHT_PORT = '6881'
+          $hosts = Join-Path $env:SystemRoot 'System32/drivers/etc/hosts'
+          $originalHosts = [IO.File]::ReadAllBytes($hosts)
+          try {
+            Add-Content -LiteralPath $hosts -Encoding ascii -Value "`n127.0.0.1 dht.transmissionbt.com"
+            & tests/integration/native-smoke.ps1 -Binary $binary -Edge $driver -Directory $env:RUNNER_TEMP -UseEdgeDirect -Cases DHT
+          } finally {
+            [IO.File]::WriteAllBytes($hosts, $originalHosts)
+          }
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: frost-win-x64-dht-candidate
           path: src-tauri/target/release/bundle/nsis/*-setup.exe

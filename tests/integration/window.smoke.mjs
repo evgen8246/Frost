@@ -103,7 +103,7 @@ function processIsRunning(pid) {
 async function startDhtFixture() {
   const swarm = await startSwarm({ publicTorrent: true })
   const socket = createSocket('udp4')
-  socket.bind(0, '127.0.0.1')
+  socket.bind(Number(process.env.FROST_TEST_DHT_PORT ?? 0), '127.0.0.1')
   await once(socket, 'listening')
   const nodeId = Buffer.alloc(20, 0x42)
   const hash = Buffer.from(swarm.id, 'hex')
