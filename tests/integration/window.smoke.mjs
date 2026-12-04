@@ -109,22 +109,25 @@ async function startDhtFixture() {
   const hash = Buffer.from(swarm.id, 'hex')
   const peer = Buffer.from([127, 0, 0, 1, 0, 0])
   peer.writeUInt16BE(swarm.seedPort, 4)
-  let lookups = 0
+  const queries = { received: 0, findNode: 0, getPeers: 0, matched: 0 }
   socket.on('message', (request, sender) => {
+    queries.received++
     const match = /1:t(\d+):/.exec(request.toString('latin1'))
     if (!match) return
     const offset = match.index + match[0].length
     const transaction = request.subarray(offset, offset + Number(match[1]))
     const result = { id: nodeId }
     if (request.includes(Buffer.from('9:get_peers'))) {
+      queries.getPeers++
       result.token = 'qa'
       if (request.includes(hash)) {
         result.values = [peer]
-        lookups++
+        queries.matched++
       } else {
         result.nodes = Buffer.alloc(0)
       }
     } else if (request.includes(Buffer.from('9:find_node'))) {
+      queries.findNode++
       result.nodes = Buffer.alloc(0)
     }
     socket.send(encode({ t: transaction, y: 'r', r: result }), sender.port, sender.address)
@@ -140,7 +143,7 @@ async function startDhtFixture() {
     }] } },
     peer_store: null,
   }))
-  return { swarm, lookups: () => lookups, async close() {
+  return { swarm, queries, async close() {
     await Promise.all([new Promise(resolve => socket.close(resolve)), swarm.close()])
   } }
 }
@@ -996,14 +999,14 @@ try {
       `, magnet)
       await waitUntil(async () => {
         const result = await execute('return window.frostQaDhtAdd')
-        assert.equal(result.error, undefined, 'M09: Frost accepted the trackerless magnet')
+        assert.equal(result.error, undefined, `M09: Frost accepted the trackerless magnet. Fixture queries: ${JSON.stringify(dht.queries)}`)
         return result.finished
       }, 'M09: trackerless magnet metadata resolved', 90000)
       await waitUntil(() => execute(`
         return window.__TAURI_INTERNALS__.invoke("list_torrents").then(rows =>
           rows.some(row => row.id === arguments[0] && row.status === 'seeding'));
       `, dht.swarm.id), 'M09: trackerless DHT download completed')
-      assert.ok(dht.lookups() > 0)
+      assert.ok(dht.queries.matched > 0)
       assert.equal(dht.swarm.counters.announces, 0)
       for (const file of dht.swarm.files) {
         assert.deepEqual(await readFile(join(resolve(profile), 'downloads', dht.swarm.id, file.name)), file.bytes)
