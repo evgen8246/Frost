@@ -93,7 +93,7 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
     pieces: Buffer.concat(files.map(f => hash('sha1', f.bytes))),
   });
   const infoHash = hash('sha1', info);
-  const counters = { announces: 0, blocks: 0, metadata: 0, pieceRequests: Array(pieceCount).fill(0), delayedRepliesScheduled: 0, delayedRepliesCancelled: 0, delayedRepliesSent: 0 };
+  const counters = { announces: 0, connections: 0, handshakes: 0, blocks: 0, metadata: 0, pieceRequests: Array(pieceCount).fill(0), delayedRepliesScheduled: 0, delayedRepliesCancelled: 0, delayedRepliesSent: 0 };
   let secondPieceReleased = !holdSecondPiece;
   const pendingSecondPieceReplies = [];
   const pieceRequestWaiters = new Set();
@@ -121,6 +121,7 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
   let seedOnline = true;
   const seed = createPeer(socket => {
     if (!seedOnline) return socket.destroy();
+    counters.connections++;
     sockets.add(socket);
     socket.on('error', () => socket.destroy());
     socket.on('close', () => sockets.delete(socket));
@@ -136,6 +137,7 @@ export async function startSwarm({ delaySecondPieceMs = 0, holdSecondPiece = fal
         const extensions = (buffer[25] & 0x10) !== 0;
         buffer = buffer.subarray(68);
         handshake = true;
+        counters.handshakes++;
         const reserved = Buffer.alloc(8);
         reserved[5] = 0x10;
         socket.write(Buffer.concat([Buffer.from([19]), protocol, reserved, infoHash, peerId]));

@@ -109,7 +109,7 @@ async function startDhtFixture() {
   const hash = Buffer.from(swarm.id, 'hex')
   const peer = Buffer.from([127, 0, 0, 1, 0, 0])
   peer.writeUInt16BE(swarm.seedPort, 4)
-  const queries = { received: 0, findNode: 0, getPeers: 0, matched: 0 }
+  const queries = { received: 0, findNode: 0, getPeers: 0, matched: 0, peerReplies: 0, replyErrors: 0 }
   socket.on('message', (request, sender) => {
     queries.received++
     const match = /1:t(\d+):/.exec(request.toString('latin1'))
@@ -130,7 +130,10 @@ async function startDhtFixture() {
       queries.findNode++
       result.nodes = Buffer.alloc(0)
     }
-    socket.send(encode({ t: transaction, y: 'r', r: result }), sender.port, sender.address)
+    socket.send(encode({ t: transaction, y: 'r', r: result }), sender.port, sender.address, error => {
+      if (error) queries.replyErrors++
+      else if (result.values) queries.peerReplies++
+    })
   })
   const state = join(resolve(profile), 'state')
   await mkdir(state, { recursive: true })
@@ -990,29 +993,35 @@ try {
   console.log('Frost displayed the empty library, maximized, and restored successfully.')
   if (profile) {
     if (dht) {
-      const magnet = `magnet:?xt=urn:btih:${dht.swarm.id}`
-      await execute(`
-        window.frostQaDhtAdd = { finished: false };
-        window.__TAURI_INTERNALS__.invoke('add_magnet', { magnet: arguments[0] }).then(
-          () => { window.frostQaDhtAdd = { finished: true }; },
-          error => { window.frostQaDhtAdd = { finished: true, error: String(error) }; },
-        );
-      `, magnet)
-      await waitUntil(async () => {
-        const result = await execute('return window.frostQaDhtAdd')
-        assert.equal(result.error, undefined, `M09: Frost accepted the trackerless magnet. Fixture queries: ${JSON.stringify(dht.queries)}`)
-        return result.finished
-      }, 'M09: trackerless magnet metadata resolved', 90000)
-      await waitUntil(() => execute(`
-        return window.__TAURI_INTERNALS__.invoke("list_torrents").then(rows =>
-          rows.some(row => row.id === arguments[0] && row.status === 'seeding'));
-      `, dht.swarm.id), 'M09: trackerless DHT download completed')
-      assert.ok(dht.queries.matched > 0)
-      assert.equal(dht.swarm.counters.announces, 0)
-      for (const file of dht.swarm.files) {
-        assert.deepEqual(await readFile(join(resolve(profile), 'downloads', dht.swarm.id, file.name)), file.bytes)
+      try {
+        const magnet = `magnet:?xt=urn:btih:${dht.swarm.id}`
+        await execute(`
+          window.frostQaDhtAdd = { finished: false };
+          window.__TAURI_INTERNALS__.invoke('add_magnet', { magnet: arguments[0] }).then(
+            () => { window.frostQaDhtAdd = { finished: true }; },
+            error => { window.frostQaDhtAdd = { finished: true, error: String(error) }; },
+          );
+        `, magnet)
+        await waitUntil(async () => {
+          const result = await execute('return window.frostQaDhtAdd')
+          assert.equal(result.error, undefined, `M09: Frost accepted the trackerless magnet. Fixture queries: ${JSON.stringify(dht.queries)}`)
+          return result.finished
+        }, 'M09: trackerless magnet metadata resolved', 90000)
+        console.log('M09: trackerless metadata resolved.')
+        await waitUntil(() => execute(`
+          return window.__TAURI_INTERNALS__.invoke("list_torrents").then(rows =>
+            rows.some(row => row.id === arguments[0] && row.status === 'seeding'));
+        `, dht.swarm.id), 'M09: trackerless DHT download completed')
+        assert.ok(dht.queries.matched > 0)
+        assert.equal(dht.swarm.counters.announces, 0)
+        for (const file of dht.swarm.files) {
+          assert.deepEqual(await readFile(join(resolve(profile), 'downloads', dht.swarm.id, file.name)), file.bytes)
+        }
+        console.log('M09: trackerless magnet found its peer via DHT and payloads match.')
+      } finally {
+        console.log('M09: DHT fixture queries and replies:', JSON.stringify(dht.queries))
+        console.log('M09: local seed connections, metadata and pieces:', JSON.stringify(dht.swarm.counters))
       }
-      console.log('M09: trackerless magnet found its peer via DHT and payloads match.')
     } else if (process.env.FROST_QA_TLS_CERT || process.env.FROST_QA_TLS_PFX) {
       await verifySingleTracker('HTTPS')
     } else if (process.env.FROST_MSE_ONLY === '1') {

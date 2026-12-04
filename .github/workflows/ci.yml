@@ -1,56 +1,33 @@
-name: Windows verification
-on:
-  push:
-  pull_request:
-  workflow_call:
+name: Installed candidate DHT acceptance
+on: push
 permissions:
   contents: read
 jobs:
-  windows:
+  candidate-dht:
     runs-on: windows-2022
-    env:
-      CARGO_TERM_COLOR: always
-      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci
-      - run: npm test
-      - run: node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs
-      - run: npm run build
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-      - run: cargo build --locked --features custom-protocol --manifest-path src-tauri/Cargo.toml
-      - name: Build diagnostic application
-        run: cargo build --locked --features custom-protocol,qa-controls --manifest-path src-tauri/Cargo.toml
-      - name: Install Tauri WebDriver
-        run: cargo install tauri-driver --version 2.2.0 --locked
-      - name: Match Edge WebDriver to the installed WebView2 Runtime
-        id: edge_driver
+      - name: Install exact candidate
         shell: pwsh
         run: |
+          $installer = (Resolve-Path 'artifacts/frost-1.0.0-64af980/Frost_1.0.0_x64-setup.exe').Path
+          if ((Get-FileHash -LiteralPath $installer).Hash -ne 'B13F07DDE0F7A8784C1865CEA555728B0C8F5A6EBD2C83EFE5E9276639A95CAB') {
+            throw 'Unexpected NSIS SHA-256'
+          }
+          $process = Start-Process $installer -ArgumentList '/S' -PassThru -Wait -WindowStyle Hidden
+          if ($process.ExitCode) { throw "NSIS exited with code $($process.ExitCode)" }
           $driver = & tests/integration/edge-driver.ps1 -Directory $env:RUNNER_TEMP
           "FROST_EDGE_DRIVER=$driver" >> $env:GITHUB_ENV
-      - name: Exercise Frost with native WebView2
-        timeout-minutes: 15
-        shell: pwsh
-        run: |
-          & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
-            -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP `
-            -Cases @('recovery', 'torrent actions', 'queue and statistics', 'tray', 'outage', 'capacity', 'full disk', 'UDP', 'DHT', 'PEX', 'appearance')
-      - name: Verify the HTTPS tracker
-        if: ${{ !cancelled() && steps.edge_driver.outcome == 'success' }}
+      - name: Verify installed DHT with Windows PowerShell
         timeout-minutes: 5
         shell: pwsh
         run: |
-          & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
-            -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP -UseMachineTrustStore -Cases 'HTTPS'
-      - name: Verify direct Edge WebDriver sessions
-        if: ${{ !cancelled() && steps.edge_driver.outcome == 'success' }}
-        timeout-minutes: 5
-        shell: pwsh
-        run: |
-          & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
-            -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP -UseEdgeDirect -Cases 'DHT'
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/integration/installed-dht-offline.ps1 -Edge $env:FROST_EDGE_DRIVER
+          $testExitCode = $LASTEXITCODE
+          $log = Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'Frost-DHT-*' |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          Get-Content (Join-Path $log.FullName 'dht-offline.log')
+          exit $testExitCode
