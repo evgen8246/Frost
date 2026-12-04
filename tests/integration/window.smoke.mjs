@@ -987,7 +987,18 @@ try {
   if (profile) {
     if (dht) {
       const magnet = `magnet:?xt=urn:btih:${dht.swarm.id}`
-      await execute('return window.__TAURI_INTERNALS__.invoke("add_magnet", { magnet: arguments[0] })', magnet)
+      await execute(`
+        window.frostQaDhtAdd = { finished: false };
+        window.__TAURI_INTERNALS__.invoke('add_magnet', { magnet: arguments[0] }).then(
+          () => { window.frostQaDhtAdd = { finished: true }; },
+          error => { window.frostQaDhtAdd = { finished: true, error: String(error) }; },
+        );
+      `, magnet)
+      await waitUntil(async () => {
+        const result = await execute('return window.frostQaDhtAdd')
+        assert.equal(result.error, undefined, 'M09: Frost accepted the trackerless magnet')
+        return result.finished
+      }, 'M09: trackerless magnet metadata resolved', 90000)
       await waitUntil(() => execute(`
         return window.__TAURI_INTERNALS__.invoke("list_torrents").then(rows =>
           rows.some(row => row.id === arguments[0] && row.status === 'seeding'));
