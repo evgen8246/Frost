@@ -10,7 +10,7 @@ Frost разрабатывается как торрент-клиент для W
 
 ## Скачать Frost 1.0.0
 
-Выпуск для Windows 10/11 x64. На Windows 11 x64 проверены DHT, восстановление раздач после выхода через трей, чистая установка и удаление. [Установщик NSIS](https://github.com/evgen8246/Frost/releases/download/v1.0.0/Frost_1.0.0_x64-setup.exe) · [SHA-256](https://github.com/evgen8246/Frost/releases/download/v1.0.0/Frost_1.0.0_x64-setup.exe.sha256) · [GitHub Release](https://github.com/evgen8246/Frost/releases/tag/v1.0.0)
+Frost 1.0.1 для Windows 10/11 x64. Чистая установка и обновление с 1.0.0 проверены на Windows Server 2022. [Установщик NSIS](https://github.com/evgen8246/Frost/releases/download/v1.0.1/Frost_1.0.1_x64-setup.exe) · [SHA-256](https://github.com/evgen8246/Frost/releases/download/v1.0.1/Frost_1.0.1_x64-setup.exe.sha256) · [GitHub Release](https://github.com/evgen8246/Frost/releases/tag/v1.0.1)
 
 ## Сборка
 

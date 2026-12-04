@@ -6,10 +6,10 @@
     "semantic_hash": "cc8f8443f95f04ee5538193c01119e7a"
   },
   "package.json": {
-    "mtime": 1796286437.6327827,
-    "seen": 1796326052.9968996,
-    "ast_hash": "2a4b24d5bd7611b1c83f407c6235878e",
-    "semantic_hash": "2a4b24d5bd7611b1c83f407c6235878e"
+    "mtime": 1796396580.8947875,
+    "seen": 1796397265.1320171,
+    "ast_hash": "6884237482c63feaa767daebda59d9df",
+    "semantic_hash": "6884237482c63feaa767daebda59d9df"
   },
   "postcss.config.cjs": {
     "mtime": 1796286383.7394474,
@@ -18,10 +18,10 @@
     "semantic_hash": "a67cd4f21e93cbfbe8eb517de929c334"
   },
   "src-tauri/Cargo.toml": {
-    "mtime": 1796325911.0253632,
-    "seen": 1796326052.997348,
-    "ast_hash": "9ca903109c679521a86eef36a5be2b2a",
-    "semantic_hash": "9ca903109c679521a86eef36a5be2b2a"
+    "mtime": 1796396580.9093256,
+    "seen": 1796397265.1322439,
+    "ast_hash": "84668c7dfb56eade0c5312dbb9880a3d",
+    "semantic_hash": "84668c7dfb56eade0c5312dbb9880a3d"
   },
   "src-tauri/build.rs": {
     "mtime": 1796286383.7414474,
@@ -67,10 +67,10 @@
     "semantic_hash": "178a61416605ba13408f82d148f8f62f"
   },
   "src-tauri/tauri.conf.json": {
-    "mtime": 1796286437.6377954,
-    "seen": 1796326052.9996681,
-    "ast_hash": "a319aaf29afef238a2c4bf695174c4c3",
-    "semantic_hash": "a319aaf29afef238a2c4bf695174c4c3"
+    "mtime": 1796396580.9228294,
+    "seen": 1796397265.1342654,
+    "ast_hash": "9653625086b2dc503c8a78780aa8660f",
+    "semantic_hash": "9653625086b2dc503c8a78780aa8660f"
   },
   "src/AddTorrentDialog.tsx": {
     "mtime": 1796325866.9357767,
@@ -163,10 +163,10 @@
     "semantic_hash": "410da14924aa82c380c5a78c7f3cb132"
   },
   "tests/integration/window.smoke.mjs": {
-    "mtime": 1796390785.6200092,
-    "seen": 1796390867.6325758,
-    "ast_hash": "d4e861f78928190767d3b9609baa3312",
-    "semantic_hash": "d4e861f78928190767d3b9609baa3312"
+    "mtime": 1796396653.488515,
+    "seen": 1796397265.184198,
+    "ast_hash": "f4e2f68d5d337e9182b50cbd3fecfe43",
+    "semantic_hash": "f4e2f68d5d337e9182b50cbd3fecfe43"
   },
   "tests/unit/torrentPreview.test.ts": {
     "mtime": 1796286383.7574532,
@@ -307,10 +307,10 @@
     "semantic_hash": "dd04610c8f455dc706811ed44494bcd9"
   },
   ".github/workflows/windows11-acceptance.yml": {
-    "mtime": 1796286437.6152616,
-    "seen": 1796326052.9967277,
-    "ast_hash": "54932ab9a51179918832d5dfe6aeb582",
-    "semantic_hash": "54932ab9a51179918832d5dfe6aeb582"
+    "mtime": 1796396653.4854987,
+    "seen": 1796397265.132013,
+    "ast_hash": "59fb01534189c3bdff02a4fbb82de0be",
+    "semantic_hash": "59fb01534189c3bdff02a4fbb82de0be"
   },
   "tests/integration/edge-driver.ps1": {
     "mtime": 1796286437.6418228,
@@ -379,10 +379,10 @@
     "semantic_hash": "e35dc718ddc4d297469aeb2c6e1b893b"
   },
   "tests/integration/windows11-guest.ps1": {
-    "mtime": 1796286437.6468267,
-    "seen": 1796326053.0349402,
-    "ast_hash": "f5d29dbe1b482982688ea59d02a5b892",
-    "semantic_hash": "f5d29dbe1b482982688ea59d02a5b892"
+    "mtime": 1796396653.4870145,
+    "seen": 1796397265.1844196,
+    "ast_hash": "071827cb3205acc7dc2a8c8454fb7e20",
+    "semantic_hash": "071827cb3205acc7dc2a8c8454fb7e20"
   },
   "tests/integration/windows11-logon.ps1": {
     "mtime": 1796286437.6468267,
