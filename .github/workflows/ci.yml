@@ -46,7 +46,7 @@ jobs:
         shell: pwsh
         run: |
           & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
-            -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP -Cases 'HTTPS'
+            -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP -UseMachineTrustStore -Cases 'HTTPS'
       - name: Verify direct Edge WebDriver sessions
         if: ${{ !cancelled() && steps.edge_driver.outcome == 'success' }}
         timeout-minutes: 5

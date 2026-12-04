@@ -7,6 +7,7 @@ param(
   [string]$Directory = [IO.Path]::GetTempPath(),
   [switch]$UseNativeTray,
   [switch]$UseEdgeDirect,
+  [switch]$UseMachineTrustStore,
   [string[]]$Cases = @(
     'recovery', 'torrent actions', 'queue and statistics', 'tray', 'outage', 'capacity', 'full disk',
     'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance'
@@ -18,6 +19,8 @@ $ErrorActionPreference = 'Stop'
 if (!(Get-Command Invoke-RestMethod).Parameters.ContainsKey('OperationTimeoutSeconds')) {
   throw 'The smoke harness requires an Invoke-RestMethod version with OperationTimeoutSeconds.'
 }
+$trustScope = if ($UseMachineTrustStore) { 'LocalMachine' } else { 'CurrentUser' }
+$trustStore = "Cert:\${trustScope}\Root"
 $failed = @()
 $passed = @()
 $env:FROST_REAL_TRAY = [string][int][bool]$UseNativeTray
@@ -88,10 +91,10 @@ foreach ($scenario in $Cases) {
       $password = ConvertTo-SecureString $env:FROST_QA_TLS_PASSWORD -AsPlainText -Force
       Write-Host "Exporting the HTTPS public certificate."
       Export-Certificate -Cert $certificate -FilePath $public | Out-Null
-      Write-Host "Importing the HTTPS certificate into the current-user root store."
-      Import-Certificate -FilePath $public -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+      Write-Host "Importing the HTTPS certificate into the $trustScope root store."
+      Import-Certificate -FilePath $public -CertStoreLocation $trustStore | Out-Null
       Write-Host "HTTPS certificate import finished."
-      if (!(Test-Path "Cert:\CurrentUser\Root\$($certificate.Thumbprint)")) {
+      if (!(Test-Path "$trustStore\$($certificate.Thumbprint)")) {
         throw 'Could not trust the loopback tracker certificate.'
       }
       Write-Host "Exporting the HTTPS certificate as a PFX."
@@ -174,9 +177,10 @@ foreach ($scenario in $Cases) {
       if (Test-Path -LiteralPath $userCertificate) {
         Remove-Item -LiteralPath $userCertificate -Confirm:$false
       }
-      if (Get-ChildItem Cert:\CurrentUser\Root | Where-Object Thumbprint -eq $certificate.Thumbprint) {
-        certutil.exe -user -delstore Root $certificate.Thumbprint | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Could not remove the loopback tracker from the user root store.' }
+      if (Get-ChildItem $trustStore | Where-Object Thumbprint -eq $certificate.Thumbprint) {
+        $storeArgs = if (!$UseMachineTrustStore) { @('-user') } else { @() }
+        certutil.exe @storeArgs -delstore Root $certificate.Thumbprint | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Could not remove the loopback tracker from the $trustScope root store." }
       }
       Remove-Item -LiteralPath $env:FROST_QA_TLS_PFX -ErrorAction SilentlyContinue
       Remove-Item Env:FROST_QA_TLS_PFX, Env:FROST_QA_TLS_PASSWORD -ErrorAction SilentlyContinue
