@@ -480,16 +480,33 @@ fn in_queue(t: &Torrent) -> bool {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QueueDirection {
+    Up,
+    Down,
+}
+
+enum QueueMove {
+    Position(usize),
+    Adjacent(QueueDirection),
+}
+
 fn reorder(
     entries: &[Entry],
     members: &[String],
     id: &str,
-    position: usize,
+    movement: QueueMove,
 ) -> Result<Vec<Entry>, String> {
     let from = members
         .iter()
         .position(|member| member == id)
         .ok_or("Торрент не находится в очереди.")?;
+    let position = match movement {
+        QueueMove::Position(position) => position,
+        QueueMove::Adjacent(QueueDirection::Up) => from.saturating_sub(1),
+        QueueMove::Adjacent(QueueDirection::Down) => (from + 1).min(members.len() - 1),
+    };
     let target = members
         .get(position)
         .ok_or("Позиция находится вне очереди.")?;
@@ -513,8 +530,14 @@ fn reorder(
 pub async fn move_torrent(
     library: State<'_, Library>,
     id: String,
-    position: usize,
+    position: Option<usize>,
+    direction: Option<QueueDirection>,
 ) -> Result<(), String> {
+    let movement = match (position, direction) {
+        (Some(position), None) => QueueMove::Position(position),
+        (None, Some(direction)) => QueueMove::Adjacent(direction),
+        _ => return Err("Укажите позицию или направление перемещения.".into()),
+    };
     let id = parse_id(&id)?.as_string();
     let _guard = library.mutations.lock().await;
     let members = library
@@ -525,7 +548,7 @@ pub async fn move_torrent(
         .collect::<Vec<_>>();
     {
         let mut store = library.store.lock().unwrap();
-        let next = reorder(&store.entries, &members, &id, position)?;
+        let next = reorder(&store.entries, &members, &id, movement)?;
         store.replace(next)?;
     }
     library.schedule_locked().await
@@ -534,6 +557,24 @@ pub async fn move_torrent(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moving_down_uses_the_current_neighbor_after_a_torrent_finishes() {
+        let entries: Vec<_> = ["finished", "b", "c", "d", "e"]
+            .into_iter()
+            .map(|id| Entry { id: id.into(), paused: false })
+            .collect();
+        let members = ["b", "c", "d", "e"].map(String::from);
+        let moved = reorder(&entries, &members, "c", QueueMove::Adjacent(QueueDirection::Down))
+            .unwrap();
+        assert_eq!(
+            moved.iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(),
+            ["finished", "b", "d", "c", "e"],
+        );
+        let edge = reorder(&entries, &members, "b", QueueMove::Adjacent(QueueDirection::Up))
+            .unwrap();
+        assert_eq!(edge, entries);
+    }
     #[test]
     fn reorder_uses_only_unfinished_positions() {
         let entries: Vec<_> = ["a", "done", "b", "c"]
@@ -544,14 +585,14 @@ mod tests {
             })
             .collect();
         let members = vec!["a".into(), "b".into(), "c".into()];
-        let next = reorder(&entries, &members, "c", 0).unwrap();
+        let next = reorder(&entries, &members, "c", QueueMove::Position(0)).unwrap();
         assert_eq!(
             next.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
             ["c", "a", "done", "b"]
         );
         assert!(next[3].paused);
-        assert!(reorder(&entries, &members, "done", 0).is_err());
-        assert!(reorder(&entries, &members, "a", 3).is_err());
+        assert!(reorder(&entries, &members, "done", QueueMove::Position(0)).is_err());
+        assert!(reorder(&entries, &members, "a", QueueMove::Position(3)).is_err());
     }
 
     fn temp_profile(name: &str) -> std::path::PathBuf {
@@ -686,9 +727,9 @@ mod tests {
             );
             // The positions are exactly the ones `reorder` takes.
             let members: Vec<_> = rows.iter().filter(|t| in_queue(t)).map(|t| t.id.clone()).collect();
-            assert!(reorder(&library.store.lock().unwrap().entries, &members, "c", 0).is_ok());
-            assert!(reorder(&library.store.lock().unwrap().entries, &members, "done", 0).is_err());
-            assert!(reorder(&library.store.lock().unwrap().entries, &members, "c", 3).is_err());
+            assert!(reorder(&library.store.lock().unwrap().entries, &members, "c", QueueMove::Position(0)).is_ok());
+            assert!(reorder(&library.store.lock().unwrap().entries, &members, "done", QueueMove::Position(0)).is_err());
+            assert!(reorder(&library.store.lock().unwrap().entries, &members, "c", QueueMove::Position(3)).is_err());
         });
         let _ = std::fs::remove_dir_all(root);
     }

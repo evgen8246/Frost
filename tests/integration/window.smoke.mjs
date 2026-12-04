@@ -716,6 +716,15 @@ async function verifyQueue() {
       'M10: two independent downloads made partial progress while both remained active')
     assert.equal((await invoke('get_session_stats')).activeDownloads, 2,
       'session stats count both held downloads without counting completed seeds')
+    await execute(`
+      const row = [...document.querySelectorAll('.transfer')].find(el => el.dataset.torrentId === arguments[0]);
+      row.querySelector('[data-queue-action="up"]').click();
+    `, added[2])
+    const queueIds = async () => (await rows()).filter(row => row.queuePosition !== null).map(row => row.id)
+    await waitUntil(async () => (await queueIds()).join() === [added[2], added[1]].join(),
+      'queue arrow moves the torrent up by one position through the direction IPC')
+    await invoke('move_torrent', { id: added[1], position: 0 })
+    assert.deepEqual(await queueIds(), [added[1], added[2]], 'numeric queue position remains supported')
     for (const swarm of swarms) swarm.releaseSecondPiece()
     await waitUntil(async () => {
       const current = await rows()

@@ -1,5 +1,23 @@
 # Результаты проверки Frost
 
+## После выпуска — удаление и порядок очереди, 4 декабря 2026 г.
+
+Проверенный код — `ce3842e5f6f70fd76e4d9f948793644df6d60af9` на основе `ac47d79`. Среда — Windows 11 x64 26H2 (26300.9974), Node 24.22.0, Rust с MSVC. Повторное независимое ревью прошло без блокирующих замечаний.
+
+| Команда | Результат |
+| --- | --- |
+| `npm.cmd test` | PASS, Vitest 50/50. |
+| `npm.cmd run build` | PASS, TypeScript и Vite. |
+| `node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs` | PASS, локальные фикстуры 7/7. |
+| `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features qa-controls` | PASS, 37/37, включая сбой сохранения сессии, повтор удаления, перезапуск и сдвиг по актуальной очереди. Журнал `.qa-tmp/review-fixes-rust.log`. |
+| `cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --features custom-protocol,qa-controls` | PASS, диагностический EXE SHA-256 `BC3BE779FE7C3F69CB20349F783CDDDFFC1ADE3E21B27868096EBAE4E4E00136`. |
+
+Независимая проверка диагностического EXE через Edge WebDriver и WebView2 158.0.4370.45. Команда — `tests/integration/native-smoke.ps1 -Binary $binary -Edge 'E:/Frost-Build/edgedriver/msedgedriver.exe' -Directory $directory -UseEdgeDirect -Cases @('torrent actions','queue and statistics')`. Профили изолированы, установленный Frost не использовался.
+
+- `torrent actions` — PASS. Перепроверка восстановила повреждённую часть файла. Отмена сохранила оба файла, подтверждение удалило их и сохранило посторонний файл. Журнал — `.qa-tmp/review-fixes-native/independent-qa-loopback/frost-14d355f3-0852-4d22-b8e7-d37fb50498dc`.
+- `queue and statistics` — PASS при отдельном повторе с новым профилем и `-Cases 'queue and statistics'`. Проверены перемещение стрелкой через IPC, числовой `position`, поиск, сортировка, очередь, параллелизм и статистика. В первом прогоне проверки продукта прошли, но WebDriver не завершил `DELETE /session` в срок. При повторе ошибок закрытия нет. Журнал повтора — `.qa-tmp/review-fixes-native/independent-qa-queue-retry/frost-91ae844c-6546-4150-a9cb-e38296073205`.
+- Установщик с этими исправлениями не собирался и не проверялся.
+
 ## Публикация Frost 1.0.0 — 4 декабря 2026 г.
 
 Тег `v1.0.0` указывает на `8625e31f356c49e663d1d4ebe6699d1df383d210`. Готовый NSIS собран из `4c7aa80`. Опубликованный установщик и файл контрольной суммы скачаны из GitHub Release, SHA-256 обоих файлов сверены. SHA-256 NSIS `2290E4667B66942ECAE06F2E5BC5803977FEF1F63E670C277978436AD1678F90`. [GitHub Release](https://github.com/evgen8246/Frost/releases/tag/v1.0.0)

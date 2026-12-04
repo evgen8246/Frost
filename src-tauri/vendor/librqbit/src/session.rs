@@ -1502,16 +1502,20 @@ impl Session {
                 })
                 .context("no such torrent in db")?,
         };
+        let handle = self.get(id.into()).context("torrent not found")?;
+        if let Err(e) = handle.pause() {
+            debug!("error pausing torrent before deletion: {e:#}")
+        }
+        if let Some(persistence) = self.persistence.as_ref() {
+            persistence.delete(id).await.context("could not save torrent removal")?;
+        }
+
         let removed = self
             .db
             .write()
             .torrents
             .remove(&id)
             .with_context(|| format!("torrent with id {id} did not exist"))?;
-
-        if let Err(e) = removed.pause() {
-            debug!("error pausing torrent before deletion: {e:#}")
-        }
 
         let metadata = removed.metadata.load_full().expect("TODO");
 
@@ -1537,17 +1541,6 @@ impl Session {
                     .storage_factory
                     .create(removed.shared(), &metadata)
             });
-
-        if let Some(p) = self.persistence.as_ref() {
-            if let Err(e) = p.delete(id).await {
-                error!(
-                    ?id,
-                    "error deleting torrent from persistence database: {e:#}"
-                );
-            } else {
-                debug!(?id, "deleted torrent from persistence database")
-            }
-        }
 
         match (storage, delete_files) {
             (Err(e), true) => return Err(e).context("torrent deleted, but could not delete files"),
