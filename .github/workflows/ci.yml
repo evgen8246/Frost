@@ -1,33 +1,37 @@
-name: Installed candidate DHT acceptance
+name: DHT repair candidate verification
 on: push
 permissions:
   contents: read
 jobs:
   candidate-dht:
     runs-on: windows-2022
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install exact candidate
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm test
+      - run: node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm run tauri -- build --bundles nsis --locked
+      - name: Install and verify repaired candidate
         shell: pwsh
+        timeout-minutes: 8
         run: |
-          $installer = (Resolve-Path 'artifacts/frost-1.0.0-64af980/Frost_1.0.0_x64-setup.exe').Path
-          if ((Get-FileHash -LiteralPath $installer).Hash -ne 'B13F07DDE0F7A8784C1865CEA555728B0C8F5A6EBD2C83EFE5E9276639A95CAB') {
-            throw 'Unexpected NSIS SHA-256'
-          }
-          $process = Start-Process $installer -ArgumentList '/S' -PassThru -Wait -WindowStyle Hidden
+          $installer = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter '*-setup.exe' | Select-Object -First 1
+          Get-FileHash -LiteralPath $installer.FullName
+          $process = Start-Process $installer.FullName -ArgumentList '/S' -PassThru -Wait -WindowStyle Hidden
           if ($process.ExitCode) { throw "NSIS exited with code $($process.ExitCode)" }
+          $binary = Join-Path $env:LOCALAPPDATA 'Frost\frost.exe'
+          Get-FileHash -LiteralPath $binary
           $driver = & tests/integration/edge-driver.ps1 -Directory $env:RUNNER_TEMP
-          "FROST_EDGE_DRIVER=$driver" >> $env:GITHUB_ENV
-      - name: Verify installed DHT with Windows PowerShell
-        timeout-minutes: 5
-        shell: pwsh
-        run: |
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/integration/installed-dht-offline.ps1 -Edge $env:FROST_EDGE_DRIVER
-          $testExitCode = $LASTEXITCODE
-          $log = Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'Frost-DHT-*' |
-            Sort-Object LastWriteTime -Descending | Select-Object -First 1
-          Get-Content (Join-Path $log.FullName 'dht-offline.log')
-          exit $testExitCode
+          & tests/integration/native-smoke.ps1 -Binary $binary -Edge $driver -Directory $env:RUNNER_TEMP -UseEdgeDirect -Cases DHT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frost-win-x64-dht-candidate
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error

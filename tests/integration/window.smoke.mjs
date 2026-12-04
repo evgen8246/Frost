@@ -120,7 +120,7 @@ async function startDhtFixture() {
     if (request.includes(Buffer.from('9:get_peers'))) {
       queries.getPeers++
       result.token = 'qa'
-      if (request.includes(hash)) {
+      if (request.includes(hash) && queries.matched === 0) {
         result.values = [peer]
         queries.matched++
       } else {
