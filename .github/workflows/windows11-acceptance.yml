@@ -3,6 +3,11 @@ on:
   push:
     branches: [codex/i15-acceptance]
   workflow_dispatch:
+    inputs:
+      upgrade_from_1_0_0:
+        description: Verify upgrade from the published Frost 1.0.0 installer
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -23,11 +28,20 @@ jobs:
       - run: cargo build --locked --features custom-protocol,qa-controls --manifest-path src-tauri/Cargo.toml
       - name: Assemble the isolated test inputs
         shell: pwsh
+        env:
+          FROST_VERIFY_UPGRADE: ${{ inputs.upgrade_from_1_0_0 }}
         run: |
           New-Item -ItemType Directory -Path guest-input | Out-Null
           $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
           if (@($installer).Count -ne 1) { throw 'Expected one NSIS x64 installer.' }
           Copy-Item $installer.FullName guest-input/Frost-setup.exe
+          if ($env:FROST_VERIFY_UPGRADE -eq 'true') {
+            $previous = 'artifacts/frost-1.0.0-4c7aa80/Frost_1.0.0_x64-setup.exe'
+            if ((Get-FileHash -LiteralPath $previous).Hash -ne '2290E4667B66942ECAE06F2E5BC5803977FEF1F63E670C277978436AD1678F90') {
+              throw 'The Frost 1.0.0 installer hash does not match the published release.'
+            }
+            Copy-Item -LiteralPath $previous -Destination guest-input/Frost-previous-setup.exe
+          }
           Copy-Item src-tauri/target/debug/frost.exe guest-input/
           Copy-Item (Get-Command node).Source guest-input/node.exe
           Copy-Item (Split-Path (Get-Command pwsh).Source) guest-input/pwsh -Recurse
