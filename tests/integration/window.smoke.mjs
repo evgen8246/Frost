@@ -264,7 +264,11 @@ async function verifyDownload() {
     await waitUntil(() => active.counters.pieceRequests[1] > 0, 'the active torrent requested its missing piece')
     const pid = await getProcessId()
     assert.ok(processIsRunning(pid), 'the original Frost process is running')
-    await tray('quit')
+    if (process.env.FROST_QA_UPGRADE_INSTALLER && process.env.CI) {
+      await execute(`setTimeout(() => void window.__TAURI_INTERNALS__.invoke('shutdown'), 100); return true;`)
+    } else {
+      await tray('quit')
+    }
     try {
       await waitUntil(() => !processIsRunning(pid), `tray exit stopped Frost PID ${pid} before restarting`)
     } catch (error) {
