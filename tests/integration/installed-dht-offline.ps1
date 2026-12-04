@@ -17,7 +17,7 @@ try {
         throw 'The installed binary does not match the Frost 1.0.0 acceptance candidate.'
     }
     $edgePath = (Resolve-Path -LiteralPath $Edge).Path
-    $nodePath = (Get-Command node -CommandType Application).Source
+    $nodePath = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
     $result = 'FAIL'
     & (Join-Path $PSScriptRoot 'native-smoke.ps1') -Binary $Binary -Edge $edgePath -Node $nodePath -Directory $run.FullName -UseEdgeDirect -Cases DHT *>&1 | ForEach-Object { "$_" | Add-Content -LiteralPath $log -Encoding utf8 }
     if (!(Select-String -LiteralPath $log -SimpleMatch 'M09: trackerless magnet found its peer via DHT and payloads match.' -Quiet)) {
