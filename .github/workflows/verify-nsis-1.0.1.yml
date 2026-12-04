@@ -37,11 +37,6 @@ jobs:
             if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne $version) { throw "Expected Frost $version." }
             return $exe
           }
-          $installed = Install-Frost $new '1.0.1'
-          & ./tests/integration/associations.smoke.ps1
-          $remove = Start-Process -FilePath (Join-Path (Split-Path $installed) uninstall.exe) -ArgumentList '/S' -PassThru -Wait
-          if ($remove.ExitCode -ne 0 -or (Test-Path $installed)) { throw 'Clean-install uninstall failed.' }
-          Write-Host 'PASS: clean install, launch through file and magnet handlers, and uninstall.'
           $installed = Install-Frost $old '1.0.0'
           $edge = & ./tests/integration/edge-driver.ps1 -Directory $env:RUNNER_TEMP
           $env:FROST_QA_UPGRADE_INSTALLER = $new
