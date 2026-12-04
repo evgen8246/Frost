@@ -26,7 +26,7 @@ const MAGNET_TIMEOUT: Duration = Duration::from_secs(25);
 #[derive(Clone)]
 struct MagnetMetadata {
     bytes: Vec<u8>,
-    peers: Vec<SocketAddr>,
+    peers: Option<Vec<SocketAddr>>,
 }
 
 pub struct Library {
@@ -436,7 +436,7 @@ async fn resolve_magnet(library: &Library, source: &str) -> Result<MagnetMetadat
     let metadata = match response {
         AddTorrentResponse::ListOnly(data) => MagnetMetadata {
             bytes: data.torrent_bytes.to_vec(),
-            peers: data.seen_peers,
+            peers: (!data.info.info().private).then_some(data.seen_peers),
         },
         AddTorrentResponse::AlreadyManaged(..) => return Err("Этот торрент уже есть в библиотеке.".into()),
         AddTorrentResponse::Added(..) => return Err("Не удалось получить предпросмотр.".into()),
@@ -694,7 +694,7 @@ pub async fn add_magnet(
     expected_id: Option<String>,
 ) -> Result<Torrent, String> {
     let metadata = resolve_magnet(&library, &magnet).await?;
-    add_bytes(&library, metadata.bytes, download_dir, selected_files, expected_id, Some(metadata.peers)).await
+    add_bytes(&library, metadata.bytes, download_dir, selected_files, expected_id, metadata.peers).await
 }
 
 async fn add_bytes(

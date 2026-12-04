@@ -1,36 +1,48 @@
-name: Installed candidate recovery regression
+name: Verify repaired public magnet downloads on installed Frost
 on: push
 permissions:
   contents: read
-  actions: read
 jobs:
-  installed-dht:
+  candidate-dht:
     runs-on: windows-2022
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
-        with:
-          name: frost-win-x64-dht-candidate
-          github-token: ${{ github.token }}
-          run-id: 47328105500
-          path: ${{ runner.temp }}/frost-candidate
-      - name: Verify recovery after exit from the native tray
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm test
+      - run: node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm run tauri -- build --bundles nsis -- --locked
+      - name: Install and test the candidate
         shell: pwsh
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: |
-          $installer = Get-ChildItem "$env:RUNNER_TEMP/frost-candidate" -Filter '*-setup.exe' | Select-Object -First 1
-          if ((Get-FileHash -LiteralPath $installer.FullName).Hash -ne 'D63F2604CB7A351C390EA71B331DEDBB96F1FCABC3F2A1E2E4D5430427CCE38C') {
-            throw 'Unexpected installer SHA-256'
-          }
+          $installer = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter '*-setup.exe' | Select-Object -First 1
+          "Installer SHA-256: $((Get-FileHash -LiteralPath $installer.FullName).Hash)"
+          "Installer bytes: $($installer.Length)"
           $process = Start-Process $installer.FullName -ArgumentList '/S' -PassThru -Wait -WindowStyle Hidden
           if ($process.ExitCode) { throw "NSIS exited with code $($process.ExitCode)" }
           $binary = Join-Path $env:LOCALAPPDATA 'Frost/frost.exe'
-          if ((Get-FileHash -LiteralPath $binary).Hash -ne 'BA781D0032C334A425576C33D4F1691D934B419001F37032894160EA16C5727B') {
-            throw 'Unexpected installed EXE SHA-256'
-          }
+          "Installed EXE SHA-256: $((Get-FileHash -LiteralPath $binary).Hash)"
           $driver = & tests/integration/edge-driver.ps1 -Directory $env:RUNNER_TEMP
-          & tests/integration/native-smoke.ps1 -Binary $binary -Edge $driver -Directory $env:RUNNER_TEMP -UseEdgeDirect -UseNativeTray `
-            -Cases 'recovery'
+          $env:FROST_TEST_DHT_PORT = '6881'
+          $hosts = Join-Path $env:SystemRoot 'System32/drivers/etc/hosts'
+          $originalHosts = [IO.File]::ReadAllBytes($hosts)
+          try {
+            Add-Content -LiteralPath $hosts -Encoding ascii -Value "`n127.0.0.1 dht.transmissionbt.com dht.libtorrent.org"
+            & tests/integration/native-smoke.ps1 -Binary $binary -Edge $driver -Directory $env:RUNNER_TEMP -UseEdgeDirect -UseMachineTrustStore -UseNativeTray `
+              -Cases @('DHT', 'torrent actions', 'recovery', 'UDP', 'PEX', 'HTTPS')
+          } finally {
+            [IO.File]::WriteAllBytes($hosts, $originalHosts)
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frost-win-x64-candidate
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
