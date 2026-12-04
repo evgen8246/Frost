@@ -1,4 +1,4 @@
-name: Installed DHT candidate targeted regression
+name: Installed candidate recovery regression
 on: push
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
           github-token: ${{ github.token }}
           run-id: 47328105500
           path: ${{ runner.temp }}/frost-candidate
-      - name: Verify magnet preview, selection, recovery and trackers
+      - name: Verify recovery after exit from the native tray
         shell: pwsh
         timeout-minutes: 6
         run: |
@@ -32,5 +32,5 @@ jobs:
             throw 'Unexpected installed EXE SHA-256'
           }
           $driver = & tests/integration/edge-driver.ps1 -Directory $env:RUNNER_TEMP
-          & tests/integration/native-smoke.ps1 -Binary $binary -Edge $driver -Directory $env:RUNNER_TEMP -UseEdgeDirect -UseMachineTrustStore `
-            -Cases @('torrent actions', 'recovery', 'UDP', 'PEX', 'HTTPS')
+          & tests/integration/native-smoke.ps1 -Binary $binary -Edge $driver -Directory $env:RUNNER_TEMP -UseEdgeDirect -UseNativeTray `
+            -Cases 'recovery'
