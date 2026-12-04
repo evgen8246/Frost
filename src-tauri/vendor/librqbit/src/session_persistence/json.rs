@@ -84,9 +84,7 @@ impl JsonSessionPersistenceStore {
         }
     }
 
-    async fn flush(&self) -> anyhow::Result<()> {
-        // we don't need the write lock technically, but we need to stop concurrent modifications
-        let db_content = self.db_content.write().await;
+    async fn flush(&self, db_content: &SerializedSessionDatabase) -> anyhow::Result<()> {
         let tmp_filename = format!("{}.tmp", self.db_filename.to_str().unwrap());
         let mut tmp = tokio::fs::OpenOptions::new()
             .create(true)
@@ -98,13 +96,15 @@ impl JsonSessionPersistenceStore {
         trace!(?tmp_filename, "opened temp file");
 
         let mut buf = Vec::new();
-        serde_json::to_writer(&mut buf, &*db_content).context("error serializing")?;
+        serde_json::to_writer(&mut buf, db_content).context("error serializing")?;
 
         trace!(?tmp_filename, "serialized DB as JSON");
         tmp.write_all(&buf)
             .await
             .with_context(|| format!("error writing {tmp_filename:?}"))?;
         trace!(?tmp_filename, "wrote to temp file");
+        tmp.sync_all().await.context("error syncing persistence file")?;
+        drop(tmp);
 
         tokio::fs::rename(&tmp_filename, &self.db_filename)
             .await
@@ -177,8 +177,9 @@ impl JsonSessionPersistenceStore {
             }
         }
 
-        self.db_content.write().await.torrents.insert(id, st);
-        self.flush().await?;
+        let mut db = self.db_content.write().await;
+        db.torrents.insert(id, st);
+        self.flush(&db).await?;
 
         Ok(())
     }
@@ -256,24 +257,19 @@ impl SessionPersistenceStore for JsonSessionPersistenceStore {
 
     async fn delete(&self, id: TorrentId) -> anyhow::Result<()> {
         debug!(?id, "attempting to delete");
-        // BIG NOTE: DO NOT inline this variable. Otherwise Rust doesn't drop the lock and it deadlocks
-        // when calling flush - because let bindings prolong the duration.
-        let removed = self.db_content.write().await.torrents.remove(&id);
-        if let Some(t) = removed {
-            debug!(?id, "deleted from in-memory db, flushing");
-            self.flush().await?;
-            for tf in [
-                self.torrent_bytes_filename(&t.info_hash),
-                self.bitv_filename(&t.info_hash),
-            ] {
-                if let Err(e) = tokio::fs::remove_file(&tf).await {
-                    warn!(error=?e, filename=?tf, "error removing");
-                } else {
-                    debug!(filename=?tf, "removed");
-                }
+        let mut db = self.db_content.write().await;
+        let removed = db.torrents.remove(&id).context("torrent missing from persistence")?;
+        if let Err(error) = self.flush(&db).await {
+            db.torrents.insert(id, removed);
+            return Err(error);
+        }
+        for path in [
+            self.torrent_bytes_filename(&removed.info_hash),
+            self.bitv_filename(&removed.info_hash),
+        ] {
+            if let Err(error) = tokio::fs::remove_file(&path).await {
+                warn!(?error, ?path, "error removing torrent cache file");
             }
-        } else {
-            bail!("error deleting: didn't find torrent id={id}")
         }
 
         Ok(())

@@ -67,7 +67,7 @@ export function TransferRow({ torrent, queueLength, onError, onDetails, openingD
             const Icon = direction === 'up' ? ArrowUp : ArrowDown
             return <button key={direction} data-queue-action={direction} type="button" title={t(label)} aria-label={t(label)}
               disabled={pending || position === null}
-              onClick={() => position !== null && void run({ command: 'move_torrent', args: { id: torrent.id, position } })}>
+              onClick={() => position !== null && void run({ command: 'move_torrent', args: { id: torrent.id, direction } })}>
               <Icon size={15} aria-hidden="true" />
             </button>
           })}

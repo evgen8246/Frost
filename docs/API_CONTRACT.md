@@ -54,7 +54,7 @@ type Stats = {
 | pause_torrent, resume_torrent, recheck_torrent | id | void |
 | remove_torrent | id, deleteFiles | void |
 | set_file_priority | id, selectedFiles | void |
-| move_torrent | id, position | void |
+| move_torrent | id, direction (`up` или `down`) либо id, position | void |
 | set_speed_limits | downloadLimitBps, uploadLimitBps | void |
 | get_settings | — | Settings |
 | save_settings | settings | void |
@@ -63,7 +63,7 @@ type Stats = {
 | take_pending_sources | — | string[] |
 | shutdown | — | void |
 
-Параметр source принимает локальный путь к .torrent или Magnet URI. Параметр selectedFiles при добавлении принимает null для всех файлов либо массив индексов из Preview. Команда set_file_priority заменяет набор выбранных индексов. Во время проверки файлов изменение выбора отклоняется. get_torrent_details возвращает фактический каталог торрента в downloadDir. open_download_folder открывает этот каталог в Проводнике Windows. Значение position — индекс с нуля. Значение opacity лежит в пределах 0–1, нулевой предел скорости снимает ограничение. Перед вызовом remove_torrent с deleteFiles=true интерфейс запрашивает явное подтверждение удаления содержимого.
+Параметр source принимает локальный путь к .torrent или Magnet URI. Параметр selectedFiles при добавлении принимает null для всех файлов либо массив индексов из Preview. Команда set_file_priority заменяет набор выбранных индексов. Во время проверки файлов изменение выбора отклоняется. get_torrent_details возвращает фактический каталог торрента в downloadDir. open_download_folder открывает этот каталог в Проводнике Windows. Параметр position задаёт индекс с нуля. При передаче direction сервер вычисляет соседнюю позицию по актуальной очереди. Если торрент уже на границе, команда оставляет порядок прежним. Значение opacity лежит в пределах 0–1, нулевой предел скорости снимает ограничение. Перед вызовом remove_torrent с deleteFiles=true интерфейс запрашивает явное подтверждение удаления содержимого. Frost сначала сохраняет удаление записи из сессии, затем удаляет файлы. При сбое сохранения записи торрент и файлы доступны для повторной попытки.
 
 Пустой массив selectedFiles и индексы за пределами Preview отклоняются. Служебные файлы заполнения пропускаются в Preview, поэтому индексы могут идти с пропусками. Если expectedId передан, команда add_torrent сверяет его с infohash повторно открытого источника. Параметр downloadDir указывает существующую папку, внутри которой Frost создаёт подкаталог торрента.
 

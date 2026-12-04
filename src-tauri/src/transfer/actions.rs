@@ -40,40 +40,42 @@ impl Library {
             return Err("Дождитесь завершения проверки файлов.".into());
         }
         let journal = self.state.join(format!("{}.recheck", hash.as_string()));
-        if journal.try_exists().map_err(message)? {
+        let has_journal = journal.try_exists().map_err(message)?;
+        if has_journal {
             if delete_files {
                 return Err("Сначала повторите незавершённую проверку.".into());
             }
+            // Cancel the journal before committing removal so startup cannot replay it.
             std::fs::remove_file(&journal).map_err(message)?;
-            self.recheck_errors
-                .lock()
-                .unwrap()
-                .remove(&hash.as_string());
         }
-        let Some(handle) = self.session.get(hash.into()) else {
-            self.store.lock().unwrap().remove(&hash.as_string())?;
-            self.recheck_errors.lock().unwrap().remove(&hash.as_string());
-            return Ok(());
-        };
-        if delete_files {
-            require_ready(&handle)?;
+        let handle = self.session.get(hash.into());
+        let payload = if let Some(handle) = handle.as_ref().filter(|_| delete_files) {
+            require_ready(handle)?;
             let bytes = handle
                 .with_metadata(|m| m.torrent_bytes.clone())
                 .map_err(message)?;
             let preview = inspect_bytes(&bytes)?;
-            let payload =
-                Payload::open(&output(self, &handle)?, &preview.id, &preview.files, true)?;
-            if matches!(handle.stats().state, TorrentStatsState::Live) {
-                self.session.pause(&handle).await.map_err(message)?;
-            }
-            payload.delete_files()?;
+            Some(Payload::open(&output(self, handle)?, &preview.id, &preview.files, true)?)
+        } else {
+            None
+        };
+        if handle.is_some() {
+            self.session.delete(hash.into(), false).await.map_err(|error| {
+                format!("Не удалось сохранить удаление торрента. {error:#}")
+            })?;
         }
-        self.session
-            .delete(hash.into(), false)
-            .await
-            .map_err(message)?;
-        self.store.lock().unwrap().remove(&hash.as_string())?;
+        // The session on disk must already exclude this torrent before any files are unlinked.
+        let deleted_files = payload.map_or(Ok(()), |payload| {
+            payload.delete_files().map_err(|error| {
+                format!("Торрент удалён из библиотеки, но часть файлов могла остаться. {error}")
+            })
+        });
+        let removed_from_queue = self.store.lock().unwrap().remove(&hash.as_string());
         self.recheck_errors.lock().unwrap().remove(&hash.as_string());
+        deleted_files?;
+        removed_from_queue.map_err(|error| {
+            format!("Торрент удалён из библиотеки, но не удалось обновить очередь. {error}")
+        })?;
         self.schedule_locked().await
     }
 
@@ -421,6 +423,45 @@ mod tests {
                 .expect("stop() must not wait for a running recheck");
         });
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn remove_can_be_retried_after_a_session_write_failure_and_survives_restart() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("frost-remove-retry-{nonce}"));
+        let output = root.join("downloads");
+        let state = root.join("state");
+        tauri::async_runtime::block_on(async {
+            let library = Library::new(output.clone(), state.clone()).await.unwrap();
+            let bytes = b"d4:infod6:lengthi3e4:name3:abc12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxee";
+            let added = add_bytes(&library, bytes.to_vec(), None, None, None, None).await.unwrap();
+            let hash = parse_id(&added.id).unwrap();
+            library.session.get(hash.into()).unwrap().wait_until_initialized().await.unwrap();
+            library.set_paused(Some(&added.id), true).await.unwrap();
+            let file = library.details(&added.id).unwrap().download_dir.join("abc");
+            std::fs::write(&file, b"abc").unwrap();
+
+            // A directory at the temporary filename forces the JSON save to fail.
+            let blocked = state.join("session.json.tmp");
+            std::fs::create_dir(&blocked).unwrap();
+            let error = library.remove(&added.id, true).await.unwrap_err();
+            assert!(error.contains("Не удалось сохранить удаление торрента."));
+            assert!(library.session.get(hash.into()).is_some());
+            assert_eq!(std::fs::read(&file).unwrap(), b"abc");
+            assert!(std::fs::read_to_string(state.join("session.json")).unwrap().contains(&added.id));
+            std::fs::remove_dir(&blocked).unwrap();
+
+            library.remove(&added.id, true).await.unwrap();
+            assert!(!file.exists());
+            assert!(library.rows().is_empty());
+            library.stop().await;
+            drop(library);
+
+            let restored = Library::new(output, state).await.unwrap();
+            assert!(restored.rows().is_empty());
+            restored.stop().await;
+        });
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
