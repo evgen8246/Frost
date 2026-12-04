@@ -106,6 +106,8 @@ async function startDhtFixture() {
   socket.bind(Number(process.env.FROST_TEST_DHT_PORT ?? 0), '127.0.0.1')
   await once(socket, 'listening')
   const nodeId = Buffer.alloc(20, 0x42)
+  const compactNode = Buffer.concat([nodeId, Buffer.from([127, 0, 0, 1, 0, 0])])
+  compactNode.writeUInt16BE(socket.address().port, 24)
   const hash = Buffer.from(swarm.id, 'hex')
   const peer = Buffer.from([127, 0, 0, 1, 0, 0])
   peer.writeUInt16BE(swarm.seedPort, 4)
@@ -128,7 +130,7 @@ async function startDhtFixture() {
       }
     } else if (request.includes(Buffer.from('9:find_node'))) {
       queries.findNode++
-      result.nodes = Buffer.alloc(0)
+      result.nodes = compactNode
     }
     socket.send(encode({ t: transaction, y: 'r', r: result }), sender.port, sender.address, error => {
       if (error) queries.replyErrors++
