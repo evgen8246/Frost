@@ -17,7 +17,7 @@ jobs:
       - run: npm test
       - run: node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-      - run: npm run tauri -- build --bundles nsis --locked
+      - run: npm run tauri -- build --bundles nsis -- --locked
       - name: Install and verify repaired candidate
         shell: pwsh
         timeout-minutes: 8
