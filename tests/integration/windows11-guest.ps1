@@ -15,9 +15,27 @@ $sha = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
 $size = (Get-Item -LiteralPath $installer).Length
 Write-Host "::notice title=Windows 11 NSIS candidate::SHA-256 $sha, $size bytes"
 if ($size -gt 30000000) { throw 'Q04 exceeded 30 MB.' }
-$setup = Start-Process $installer -ArgumentList '/S' -PassThru -Wait
+$previous = Join-Path $PSScriptRoot 'Frost-previous-setup.exe'
+$verifyUpgrade = Test-Path -LiteralPath $previous
+$firstInstaller = if ($verifyUpgrade) { $previous } else { $installer }
+$setup = Start-Process $firstInstaller -ArgumentList '/S' -PassThru -Wait
 if ($setup.ExitCode -ne 0) { throw "Frost NSIS installation exited with $($setup.ExitCode)." }
 $installed = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
+$edge = & .\tests\integration\edge-driver.ps1 -Directory $env:RUNNER_TEMP
+$node = Join-Path $PSScriptRoot 'node.exe'
+if ($verifyUpgrade) {
+  if ((Get-Item -LiteralPath $installed).VersionInfo.ProductVersion -ne '1.0.0') {
+    throw 'The upgrade test must start with Frost 1.0.0.'
+  }
+  $env:FROST_QA_UPGRADE_INSTALLER = $installer
+  $env:FROST_QA_UPGRADE_PWSH = (Get-Process -Id $PID).Path
+  try {
+    & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect -Cases 'recovery'
+  } finally {
+    Remove-Item Env:FROST_QA_UPGRADE_INSTALLER, Env:FROST_QA_UPGRADE_PWSH
+  }
+}
+
 $failed = @()
 try {
   & .\tests\integration\installed-resources.ps1 -Binary $installed
@@ -33,9 +51,7 @@ try {
   Write-Host "::error title=Windows 11 installed associations::$($_.Exception.Message)"
 }
 
-$edge = & .\tests\integration\edge-driver.ps1 -Directory $env:RUNNER_TEMP
 Set-Content -LiteralPath (Join-Path $PSScriptRoot 'edge-driver.path') -Value $edge -Encoding UTF8
-$node = Join-Path $PSScriptRoot 'node.exe'
 try {
   & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect `
     -Cases @('recovery', 'torrent actions', 'tray', 'outage', 'capacity', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')

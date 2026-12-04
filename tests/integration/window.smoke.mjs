@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { createSocket } from 'node:dgram'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { mkdir, open, readFile, statfs, unlink, writeFile } from 'node:fs/promises'
@@ -277,6 +279,25 @@ async function verifyDownload() {
     path = null
     await unlink(metadata)
     await unlink(activeMetadata)
+    if (process.env.FROST_QA_UPGRADE_INSTALLER) {
+      const { stdout } = await promisify(execFile)(process.env.FROST_QA_UPGRADE_PWSH, [
+        '-NoProfile', '-NonInteractive', '-Command', `
+          $ErrorActionPreference = 'Stop'
+          $installer = $env:FROST_QA_UPGRADE_INSTALLER
+          $result = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru -Wait
+          if ($result.ExitCode -ne 0) { throw "Upgrade installer exited with $($result.ExitCode)." }
+          $installed = Join-Path (Get-Item 'HKCU:\\Software\\Frost\\Frost').GetValue('') 'frost.exe'
+          if ($installed -ne $env:FROST_QA_UPGRADE_BINARY) { throw 'The installed path changed.' }
+          $actual = (Get-Item -LiteralPath $installed).VersionInfo.ProductVersion
+          $expected = (Get-Item -LiteralPath $installer).VersionInfo.ProductVersion
+          if ($actual -ne $expected -or [version]$actual -le [version]'1.0.0') {
+            throw "Unexpected installed version $actual. Expected $expected."
+          }
+          Write-Output "Installed Frost $actual over 1.0.0 at the existing path."
+        `,
+      ], { env: { ...process.env, FROST_QA_UPGRADE_BINARY: binary }, timeout: 120000, windowsHide: true })
+      console.log(stdout.trim())
+    }
     path = await openSession()
     assert.notEqual(await getProcessId(), pid, 'restart opened the profile in a new process')
     await waitUntil(() => active.counters.pieceRequests[1] >= 2,
