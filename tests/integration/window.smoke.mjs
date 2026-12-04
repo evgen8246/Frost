@@ -134,6 +134,7 @@ async function startDhtFixture() {
   })
   const state = join(resolve(profile), 'state')
   await mkdir(state, { recursive: true })
+  await writeFile(join(state, 'qa-dht-port'), String(socket.address().port))
   const id = '11'.repeat(20)
   await writeFile(join(state, 'dht.json'), JSON.stringify({
     addr: '127.0.0.1:0',

@@ -56,6 +56,11 @@ impl Library {
         store.prepare_restore(&state)?;
         let limits = store.settings.limits()?;
         let qa = cfg!(feature = "qa-controls") && std::env::var_os("FROST_PROFILE_DIR").is_some();
+        let qa_dht_bootstrap = qa
+            .then(|| std::fs::read_to_string(state.join("qa-dht-port")).ok())
+            .flatten()
+            .and_then(|port| port.trim().parse::<u16>().ok())
+            .map(|port| vec![format!("127.0.0.1:{port}")]);
         let mut ports = if cfg!(test) { 0..0 } else if qa { 41000..41100 } else { 49160..49260 };
         let mut port = ports.next();
         let mut enable_dht = !cfg!(test);
@@ -64,7 +69,9 @@ impl Library {
         let mut warnings: Vec<String> = std::mem::take(&mut store.warnings);
         let session = loop {
             let options = SessionOptions {
+                ipv4_only: qa_dht_bootstrap.is_some(),
                 dht: enable_dht.then(|| DhtSessionConfig {
+                    bootstrap_addrs: qa_dht_bootstrap.clone(),
                     persistence: persist_dht.then(|| librqbit::dht::DhtPersistenceConfig {
                         config_filename: Some(state.join("dht.json")),
                         ..Default::default()
