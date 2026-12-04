@@ -1479,9 +1479,9 @@
     "semantic_hash": "cbdf8c260aefae2268559a2808c5cb92"
   },
   "tests/integration/installed-dht-offline.ps1": {
-    "mtime": 1796385763.7837877,
-    "seen": 1796385901.806181,
-    "ast_hash": "120a982132321da5a57eef64b3c55d44",
-    "semantic_hash": "120a982132321da5a57eef64b3c55d44"
+    "mtime": 1796386494.3854313,
+    "seen": 1796389314.9216843,
+    "ast_hash": "e9fbf21eb934b568fa9a769b36121556",
+    "semantic_hash": "e9fbf21eb934b568fa9a769b36121556"
   }
 }

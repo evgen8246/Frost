@@ -9,7 +9,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `fda524e4`
+- Built from commit: `91037e27`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -631,4 +631,4 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `torrent_metainfo.rs` be split into smaller, more focused modules?**
   _Cohesion score 0.0579476861167002 - nodes in this community are weakly interconnected._
 - **Why does `ValidPieceIndex` connect `ValidPieceIndex` to `piece_tracker.rs`, `ChunkTracker`, `super`, `PeerStates`, `TorrentStorage`, `PeerHandler`, `StorageFactory`, `torrent_state/streaming.rs`, `TorrentStateLive`, `live/mod.rs`, `Id20`, `.manage_peer`, `peer_connection.rs`, `file_ops.rs`, `lengths.rs`, `SlowStorage<U>`, `context`, `pathbuf`, `TimingStorage<U>`?**
-  _High betweenness centrality (0.029) - this node is a cross-community bridge._
+  _High betweenness centrality (0.030) - this node is a cross-community bridge._
