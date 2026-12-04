@@ -16,8 +16,10 @@ param(
 
 $PSNativeCommandUseErrorActionPreference = $false
 $ErrorActionPreference = 'Stop'
-if (!(Get-Command Invoke-RestMethod).Parameters.ContainsKey('OperationTimeoutSeconds')) {
-  throw 'The smoke harness requires an Invoke-RestMethod version with OperationTimeoutSeconds.'
+$readinessTimeout = if ((Get-Command Invoke-RestMethod).Parameters.ContainsKey('OperationTimeoutSeconds')) {
+  @{ ConnectionTimeoutSeconds = 1; OperationTimeoutSeconds = 1 }
+} else {
+  @{ TimeoutSec = 1; UseBasicParsing = $true }
 }
 $trustScope = if ($UseMachineTrustStore) { 'LocalMachine' } else { 'CurrentUser' }
 $trustStore = "Cert:\${trustScope}\Root"
@@ -117,7 +119,7 @@ foreach ($scenario in $Cases) {
         throw "WebDriver exited with code $($driver.ExitCode). $detail"
       }
       try {
-        Invoke-RestMethod http://127.0.0.1:4444/status -ConnectionTimeoutSeconds 1 -OperationTimeoutSeconds 1 | Out-Null
+        Invoke-RestMethod http://127.0.0.1:4444/status @readinessTimeout | Out-Null
         $ready = $true
         break
       } catch {

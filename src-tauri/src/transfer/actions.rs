@@ -291,7 +291,7 @@ mod tests {
                 0xc2, 0x6c, 0x9c, 0xd0, 0xd8, 0x9d,
             ]);
             bytes.extend(b"ee");
-            let added = add_bytes(&library, bytes, None, Some(vec![0]), None)
+            let added = add_bytes(&library, bytes, None, Some(vec![0]), None, None)
                 .await
                 .unwrap();
             let hash = parse_id(&added.id).unwrap();
@@ -376,7 +376,7 @@ mod tests {
             .into_bytes();
             bytes.extend(vec![7u8; pieces * 20]);
             bytes.extend(b"ee");
-            let added = add_bytes(&library, bytes, None, None, None).await.unwrap();
+            let added = add_bytes(&library, bytes, None, None, None, None).await.unwrap();
             let hash = parse_id(&added.id).unwrap();
             let handle = library.session.get(hash.into()).unwrap();
             handle.wait_until_initialized().await.unwrap();
@@ -437,7 +437,7 @@ mod tests {
                 .await
                 .unwrap();
             let bytes = b"d4:infod6:lengthi3e4:name3:abc12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxee".to_vec();
-            let added = add_bytes(&library, bytes, None, None, None).await.unwrap();
+            let added = add_bytes(&library, bytes, None, None, None, None).await.unwrap();
             let hash = parse_id(&added.id).unwrap();
             library
                 .session

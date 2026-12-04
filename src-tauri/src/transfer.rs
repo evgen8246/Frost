@@ -12,6 +12,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs::{File, Metadata},
     io,
+    net::SocketAddr,
     path::{Component, Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -21,6 +22,12 @@ use tokio::{fs, io::AsyncReadExt, sync::Mutex};
 
 const MAX_METADATA: u64 = 16 * 1024 * 1024;
 const MAGNET_TIMEOUT: Duration = Duration::from_secs(25);
+
+#[derive(Clone)]
+struct MagnetMetadata {
+    bytes: Vec<u8>,
+    peers: Option<Vec<SocketAddr>>,
+}
 
 pub struct Library {
     session: Arc<Session>,
@@ -34,7 +41,7 @@ pub struct Library {
     rechecking: std::sync::Mutex<HashSet<String>>,
     /// Journalled rechecks from a previous run, waiting for `recover_rechecks`.
     pending_recovery: std::sync::Mutex<Vec<String>>,
-    magnet_preview: Mutex<Option<(Url, Vec<u8>)>>,
+    magnet_preview: Mutex<Option<(Url, MagnetMetadata)>>,
     _profile_lock: File,
 }
 
@@ -377,7 +384,7 @@ pub async fn recheck_torrent(library: State<'_, Library>, id: String) -> Result<
 #[tauri::command]
 pub async fn inspect_torrent(library: State<'_, Library>, source: String) -> Result<Preview, String> {
     let bytes = if source.get(..7).is_some_and(|scheme| scheme.eq_ignore_ascii_case("magnet:")) {
-        resolve_magnet(&library, &source).await?
+        resolve_magnet(&library, &source).await?.bytes
     } else {
         read_source(source.into()).await?
     };
@@ -405,7 +412,7 @@ fn magnet_url(source: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-async fn resolve_magnet(library: &Library, source: &str) -> Result<Vec<u8>, String> {
+async fn resolve_magnet(library: &Library, source: &str) -> Result<MagnetMetadata, String> {
     let url = magnet_url(source)?;
     if library.session.get_dht().is_none() && !url.query_pairs().any(|(key, value)|
         key == "tr" && Url::parse(&value).is_ok_and(|tracker|
@@ -414,9 +421,9 @@ async fn resolve_magnet(library: &Library, source: &str) -> Result<Vec<u8>, Stri
         return Err("DHT недоступна. Используйте magnet-ссылку с трекером HTTP, HTTPS или UDP.".into());
     }
     let mut cache = library.magnet_preview.lock().await;
-    if let Some((cached_url, bytes)) = cache.as_ref() {
+    if let Some((cached_url, metadata)) = cache.as_ref() {
         if *cached_url == url {
-            return Ok(bytes.clone());
+            return Ok(metadata.clone());
         }
     }
     let task = library.session.add_torrent(
@@ -427,17 +434,19 @@ async fn resolve_magnet(library: &Library, source: &str) -> Result<Vec<u8>, Stri
         .map_err(|_| "Не удалось получить метаданные за 25 секунд. Попробуйте ещё раз.")?
         .map_err(|error| format!("Не удалось получить метаданные. {error:#}"))?;
     let metadata = match response {
-        AddTorrentResponse::ListOnly(data) => data.torrent_bytes,
+        AddTorrentResponse::ListOnly(data) => MagnetMetadata {
+            bytes: data.torrent_bytes.to_vec(),
+            peers: (!data.info.info().private).then_some(data.seen_peers),
+        },
         AddTorrentResponse::AlreadyManaged(..) => return Err("Этот торрент уже есть в библиотеке.".into()),
         AddTorrentResponse::Added(..) => return Err("Не удалось получить предпросмотр.".into()),
     };
-    if metadata.len() as u64 > MAX_METADATA {
+    if metadata.bytes.len() as u64 > MAX_METADATA {
         return Err("Метаданные торрента превышают 16 МиБ.".into());
     }
-    inspect_bytes(&metadata)?;
-    let bytes = metadata.to_vec();
-    *cache = Some((url, bytes.clone()));
-    Ok(bytes)
+    inspect_bytes(&metadata.bytes)?;
+    *cache = Some((url, metadata.clone()));
+    Ok(metadata)
 }
 
 #[derive(Serialize)]
@@ -673,7 +682,7 @@ pub async fn add_torrent(
     expected_id: Option<String>,
 ) -> Result<Torrent, String> {
     let bytes = read_source(path).await?;
-    add_bytes(&library, bytes, download_dir, selected_files, expected_id).await
+    add_bytes(&library, bytes, download_dir, selected_files, expected_id, None).await
 }
 
 #[tauri::command]
@@ -684,8 +693,8 @@ pub async fn add_magnet(
     selected_files: Option<Vec<usize>>,
     expected_id: Option<String>,
 ) -> Result<Torrent, String> {
-    let bytes = resolve_magnet(&library, &magnet).await?;
-    add_bytes(&library, bytes, download_dir, selected_files, expected_id).await
+    let metadata = resolve_magnet(&library, &magnet).await?;
+    add_bytes(&library, metadata.bytes, download_dir, selected_files, expected_id, metadata.peers).await
 }
 
 async fn add_bytes(
@@ -694,6 +703,7 @@ async fn add_bytes(
     download_dir: Option<PathBuf>,
     selected_files: Option<Vec<usize>>,
     expected_id: Option<String>,
+    initial_peers: Option<Vec<SocketAddr>>,
 ) -> Result<Torrent, String> {
     let preview = inspect_bytes(&bytes)?;
     if expected_id.as_ref().is_some_and(|id| *id != preview.id) {
@@ -720,6 +730,7 @@ async fn add_bytes(
         paused: true,
         output_folder: Some(output_folder.to_owned()),
         only_files: Some(only_files),
+        initial_peers,
         ..Default::default()
     })).await;
     match result {
@@ -858,7 +869,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let library = Library::new(output.clone(), state.clone()).await.unwrap();
             let bytes = b"d4:infod5:filesld6:lengthi16384e4:pathl1:aeed6:lengthi16384e4:pathl1:beee4:name5:group12:piece lengthi16384e6:pieces40:xxxxxxxxxxxxxxxxxxxxyyyyyyyyyyyyyyyyyyyyee";
-            let torrent = super::add_bytes(&library, bytes.to_vec(), None, Some(vec![0]), None)
+            let torrent = super::add_bytes(&library, bytes.to_vec(), None, Some(vec![0]), None, None)
                 .await
                 .unwrap();
             let handle = library.torrent_handle(&torrent.id).unwrap();
@@ -947,7 +958,7 @@ mod tests {
             let mut ids = Vec::new();
             for name in ["one", "two"] {
                 let metadata = format!("d4:infod6:lengthi3e4:name3:{name}12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxee");
-                let transfer = super::add_bytes(&library, metadata.into_bytes(), None, None, None).await.unwrap();
+                let transfer = super::add_bytes(&library, metadata.into_bytes(), None, None, None, None).await.unwrap();
                 ids.push(super::parse_id(&transfer.id).unwrap());
             }
             for id in &ids { library.session.get((*id).into()).unwrap().wait_until_initialized().await.unwrap(); }
