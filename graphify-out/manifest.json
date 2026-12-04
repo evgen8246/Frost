@@ -1,9 +1,9 @@
 {
   ".github/workflows/ci.yml": {
-    "mtime": 1796286437.6152616,
-    "seen": 1796326052.9964306,
-    "ast_hash": "d59219e66d51360acf6137a1cbc6764b",
-    "semantic_hash": "d59219e66d51360acf6137a1cbc6764b"
+    "mtime": 1796377231.0890276,
+    "seen": 1796385901.7769182,
+    "ast_hash": "cc8f8443f95f04ee5538193c01119e7a",
+    "semantic_hash": "cc8f8443f95f04ee5538193c01119e7a"
   },
   "package.json": {
     "mtime": 1796286437.6327827,
@@ -49,16 +49,16 @@
     "semantic_hash": "26d491507fad88518bae7e5137ab7746"
   },
   "src-tauri/src/transfer.rs": {
-    "mtime": 1796326417.8026526,
-    "seen": 1796326628.604323,
-    "ast_hash": "15fba178346af76672592b7ad3205271",
-    "semantic_hash": "15fba178346af76672592b7ad3205271"
+    "mtime": 1796385829.3233368,
+    "seen": 1796385901.7788606,
+    "ast_hash": "5ce8bbb9d8bc51cc7d06f93e40b33530",
+    "semantic_hash": "5ce8bbb9d8bc51cc7d06f93e40b33530"
   },
   "src-tauri/src/transfer/actions.rs": {
-    "mtime": 1796325216.4669929,
-    "seen": 1796326052.9989805,
-    "ast_hash": "89f9a09a827d45341907e80e79dc4a98",
-    "semantic_hash": "89f9a09a827d45341907e80e79dc4a98"
+    "mtime": 1796384097.7347164,
+    "seen": 1796385901.778863,
+    "ast_hash": "169d73eab16fbbe65ca0dc30d4a99ad7",
+    "semantic_hash": "169d73eab16fbbe65ca0dc30d4a99ad7"
   },
   "src-tauri/src/transfer/payload.rs": {
     "mtime": 1796286383.7464476,
@@ -145,10 +145,10 @@
     "semantic_hash": "c07f9f45c19b508e66aec85642977cdd"
   },
   "tests/integration/swarm.mjs": {
-    "mtime": 1796325216.5740852,
-    "seen": 1796326053.0332236,
-    "ast_hash": "37a27cda5bb11b6e126b62ec5bf81dd5",
-    "semantic_hash": "37a27cda5bb11b6e126b62ec5bf81dd5"
+    "mtime": 1796383495.2118182,
+    "seen": 1796385901.8073037,
+    "ast_hash": "71668f271b6cdf071752c7352d5b42f3",
+    "semantic_hash": "71668f271b6cdf071752c7352d5b42f3"
   },
   "tests/integration/swarm.test.mjs": {
     "mtime": 1796325216.5745833,
@@ -163,10 +163,10 @@
     "semantic_hash": "410da14924aa82c380c5a78c7f3cb132"
   },
   "tests/integration/window.smoke.mjs": {
-    "mtime": 1796326581.2914245,
-    "seen": 1796326628.6410067,
-    "ast_hash": "27ea6775bb509489e77ae5c080326537",
-    "semantic_hash": "27ea6775bb509489e77ae5c080326537"
+    "mtime": 1796385539.5344448,
+    "seen": 1796385901.808008,
+    "ast_hash": "8ec6467f070cb851b349732e8155bca6",
+    "semantic_hash": "8ec6467f070cb851b349732e8155bca6"
   },
   "tests/unit/torrentPreview.test.ts": {
     "mtime": 1796286383.7574532,
@@ -343,10 +343,10 @@
     "semantic_hash": "bd815214ec2c26b8890ee7bdd0e7ac45"
   },
   "tests/integration/native-smoke.ps1": {
-    "mtime": 1796326581.2864249,
-    "seen": 1796326628.6387117,
-    "ast_hash": "b3568400ee9a66bf81c499e13cf78780",
-    "semantic_hash": "b3568400ee9a66bf81c499e13cf78780"
+    "mtime": 1796383105.2288833,
+    "seen": 1796385901.806753,
+    "ast_hash": "188e116eb97da30c302653be19d1ec54",
+    "semantic_hash": "188e116eb97da30c302653be19d1ec54"
   },
   "tests/integration/notification-center.ps1": {
     "mtime": 1796286437.643329,
@@ -1477,5 +1477,11 @@
     "seen": 1796326053.032174,
     "ast_hash": "cbdf8c260aefae2268559a2808c5cb92",
     "semantic_hash": "cbdf8c260aefae2268559a2808c5cb92"
+  },
+  "tests/integration/installed-dht-offline.ps1": {
+    "mtime": 1796385763.7837877,
+    "seen": 1796385901.806181,
+    "ast_hash": "120a982132321da5a57eef64b3c55d44",
+    "semantic_hash": "120a982132321da5a57eef64b3c55d44"
   }
 }
