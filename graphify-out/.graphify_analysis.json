@@ -3780,13 +3780,13 @@
       "degree": 55
     },
     {
-      "id": "src_tauri_vendor_librqbit_core_src_hash_id_id20",
-      "label": "Id20",
+      "id": "src_tauri_vendor_librqbit_src_torrent_state_mod_torrentmetadata",
+      "label": "TorrentMetadata",
       "degree": 54
     },
     {
-      "id": "src_tauri_vendor_librqbit_src_torrent_state_mod_torrentmetadata",
-      "label": "TorrentMetadata",
+      "id": "src_tauri_vendor_librqbit_core_src_hash_id_id20",
+      "label": "Id20",
       "degree": 54
     },
     {
@@ -3816,17 +3816,6 @@
       "confidence": "EXTRACTED",
       "relation": "declares",
       "why": "connects across different repos/directories; bridges separate communities; peripheral node `react@^19` unexpectedly reaches hub `react`"
-    },
-    {
-      "source": "h_torrent_action_update_only_files()",
-      "target": "Json",
-      "source_files": [
-        "src-tauri/vendor/librqbit/src/http_api/handlers/torrents.rs",
-        "src-tauri/vendor/librqbit/src/session.rs"
-      ],
-      "confidence": "INFERRED",
-      "relation": "references",
-      "why": "inferred connection - not explicitly stated in source; bridges separate communities; peripheral node `Json` unexpectedly reaches hub `h_torrent_action_update_only_files()`"
     },
     {
       "source": "zustand@^5",
@@ -3860,10 +3849,54 @@
       "confidence": "EXTRACTED",
       "relation": "declares",
       "why": "connects across different repos/directories; peripheral node `@vitejs/plugin-react@^5` unexpectedly reaches hub `@vitejs/plugin-react`"
+    },
+    {
+      "source": "h_torrent_action_update_only_files()",
+      "target": "Json",
+      "source_files": [
+        "src-tauri/vendor/librqbit/src/http_api/handlers/torrents.rs",
+        "src-tauri/vendor/librqbit/src/session.rs"
+      ],
+      "confidence": "INFERRED",
+      "relation": "references",
+      "why": "inferred connection - not explicitly stated in source; bridges separate communities; peripheral node `Json` unexpectedly reaches hub `h_torrent_action_update_only_files()`"
     }
   ],
-  "tokens": {
-    "input": 0,
-    "output": 0
-  }
+  "questions": [
+    {
+      "type": "bridge_node",
+      "question": "Why does `Id20` connect `Id20` to `torrent_metainfo.rs`, `peer_connection.rs`, `peer_info_reader/mod.rs`, `postgres.rs`, `torrent_state/mod.rs`, `Magnet`, `hash_id.rs`, `upnp_server_adapter.rs`, `dh768.rs`, `create_torrent_file.rs`, `ManagedTorrentShared`, `live/mod.rs`, `dht_utils.rs`, `e2e.rs`, `JsonSessionPersistenceStore`, `json.rs`, `PeerStates`, `LivePeerState`?",
+      "why": "High betweenness centrality (0.035) - this node is a cross-community bridge."
+    },
+    {
+      "type": "verify_inferred",
+      "question": "Are the 4 inferred relationships involving `TorrentStateLive` (e.g. with `.live()` and `.live_wait_initializing()`) actually correct?",
+      "why": "`TorrentStateLive` has 4 INFERRED edges - model-reasoned connections that need verification."
+    },
+    {
+      "type": "isolated_nodes",
+      "question": "What connects `CompactListInBufferOwned`, `SmallSlice`, `Encrypted` to the rest of the system?",
+      "why": "135 weakly-connected nodes found - possible missing edges."
+    },
+    {
+      "type": "low_cohesion",
+      "question": "Should `mse/mod.rs` be split into smaller, more focused modules?",
+      "why": "Cohesion score 0.05420054200542006 - nodes in this community are weakly interconnected."
+    },
+    {
+      "type": "bridge_node",
+      "question": "Why does `ManagedTorrentShared` connect `ManagedTorrentShared` to `torrent_state/mod.rs`, `session.rs`, `Session`, `stream_connect.rs`, `super`, `TorrentStorage`, `PeerHandler`, `StorageFactory`, `upnp_server_adapter.rs`, `create_torrent_file.rs`, `TorrentStateLive`, `live/mod.rs`, `librqbit/src/lib.rs`, `Id20`, `path`, `AddTorrent`, `SlowStorage<U>`, `context`, `TimingStorage<U>`?",
+      "why": "High betweenness centrality (0.033) - this node is a cross-community bridge."
+    },
+    {
+      "type": "low_cohesion",
+      "question": "Should `torrent_metainfo.rs` be split into smaller, more focused modules?",
+      "why": "Cohesion score 0.0579476861167002 - nodes in this community are weakly interconnected."
+    },
+    {
+      "type": "bridge_node",
+      "question": "Why does `ValidPieceIndex` connect `ValidPieceIndex` to `piece_tracker.rs`, `ChunkTracker`, `super`, `PeerStates`, `TorrentStorage`, `PeerHandler`, `StorageFactory`, `torrent_state/streaming.rs`, `TorrentStateLive`, `live/mod.rs`, `Id20`, `.manage_peer`, `peer_connection.rs`, `file_ops.rs`, `lengths.rs`, `SlowStorage<U>`, `context`, `pathbuf`, `TimingStorage<U>`?",
+      "why": "High betweenness centrality (0.029) - this node is a cross-community bridge."
+    }
+  ]
 }

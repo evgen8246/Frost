@@ -8,6 +8,10 @@ Frost разрабатывается как торрент-клиент для W
 
 Крестик скрывает окно, а передачи продолжаются. Через значок Frost в области уведомлений можно снова открыть окно, добавить торрент, приостановить или возобновить все передачи. Для завершения работы выберите **Выйти из приложения**.
 
+## Кандидат версии 1.0.0
+
+Текущий NSIS-кандидат для Windows x64 собран из `4c7aa80`. DHT, выбор файлов, UDP, PEX и HTTPS прошли на установленном кандидате в Windows Server 2022. Полный Windows CI прошёл на `f992b70`. Релизная приёмка точного NSIS на Windows 11 x64 продолжается. [Установщик Frost 1.0.0 x64](artifacts/frost-1.0.0-4c7aa80/Frost_1.0.0_x64-setup.exe) · [Результаты и SHA-256](docs/QA_REPORT.md)
+
 ## Сборка
 
 Понадобятся Node.js 22 или новее с npm, Rust stable для `x86_64-pc-windows-msvc`, Visual Studio Build Tools с компонентом «Разработка классических приложений на C++», Windows SDK и Microsoft Edge WebView2 Runtime. Для первой сборки нужен доступ к реестрам npm и Cargo и к инструментам упаковки Tauri.
@@ -24,7 +28,15 @@ npm run build
 cargo build --locked --features custom-protocol --manifest-path src-tauri/Cargo.toml
 ```
 
-По умолчанию исполняемый файл появится в `src-tauri/target/debug/frost.exe`. Если задан `CARGO_TARGET_DIR`, используйте каталог `debug` внутри него. Подготовка установщика NSIS входит в I14.
+По умолчанию исполняемый файл появится в `src-tauri/target/debug/frost.exe`. Если задан `CARGO_TARGET_DIR`, используйте каталог `debug` внутри него.
+
+Для сборки NSIS-установщика выполните следующую команду.
+
+```powershell
+npm run tauri -- build --bundles nsis -- --locked
+```
+
+По умолчанию установщик сохраняется в `src-tauri/target/release/bundle/nsis/`.
 
 ## Проверки
 
