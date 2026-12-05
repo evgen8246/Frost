@@ -690,3 +690,25 @@ I10/M09, UDP: целевой прогон `FROST_UDP_ONLY=1` прошёл на �
 | Независимая QA в Edge, светлая тема, 800 × 500 | Восемь действий видны сразу и доступны при прокрутке подробностей. Длинное имя сокращается в строке и помещается в три строки инспектора. Диалоги помещаются в окне. Расчётная контрастность основного текста в диалоге удаления — 15,21:1, кнопки удаления — 7,44:1. Фикстура в `.qa-tmp/liquid-glass-ui/narrow-independent-final.html`. |
 
 Независимое ревью выявило автоматическую смену цели действий и длинную цепочку Tab. Выбор закреплён за ID до явного выбора другой записи, список использует одну остановку Tab и стрелки. После независимой проверки длинного названия кнопки закреплены внизу панели сведений, её содержимое прокручивается отдельно. На диагностическом EXE сценарий torrent actions прошёл, а appearance завершился ошибкой восстановления светлой темы. Итоговый код сценария очереди не зафиксирован. Установщик нового интерфейса не проверялся. Подробности в [передаче задачи](handoffs/2026-12-05-issue-6-01.md). Опубликованный EXE 1.0.1 содержит предыдущий интерфейс.
+
+## 5 декабря 2026 г. — Liquid Glass, восстановление темы и нативные проверки
+
+Проверенный код — `3490c5d0ed8db56d39bb367479311c78a2b014e0` в ветке `codex/frost-liquid-glass` (диагностический EXE SHA-256 `69C5A23636ED7B68B8DFF861224D1000D3E1ADE33024C38C3306646D113F8A4A`). Среда: Windows 11 x64 сборка 26300, Node v24.22.0, Rust/Cargo 1.100.1, `msedgedriver` 158.0.4370.45, WebView2 158.0.4370.61.
+
+Причины прошлых сбоев:
+
+- `msedgedriver` (как напрямую, так и через `tauri-driver`) при каждом `POST /session` запускает WebView2 с одноразовым `--user-data-dir` (`Temp\scoped_dir...\EBWebView`), игнорируя `WEBVIEW2_USER_DATA_FOLDER` и `--user-data-dir` в аргументах. Из-за этого `localStorage` очищался между перезапусками сессии. Тема (`"dark"` / `"light"`) перенесена в SQLite (`Settings.theme` + команда `set_theme`) с сохранением кэша в `localStorage` и обратной совместимостью профилей без поля `theme`.
+- Под Windows PowerShell 5.1 (`powershell.exe`) `Start-Process ... -PassThru` с перенаправлением вывода оставлял `$testProcess.ExitCode` пустым (`$null`), из-за чего в журнале появлялось `Node smoke process exited with code .` и проходящий сценарий отмечался как упавший. В `tests/integration/native-smoke.ps1` добавлены `$null = $testProcess.Handle` и `WaitForExit()`.
+
+| Проверка | Результат |
+| --- | --- |
+| `npm.cmd test` | PASS, Vitest 51/51 (9 файлов). |
+| `node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs` | PASS, 7/7. |
+| `npm.cmd run build` | PASS, `tsc --noEmit` и `vite build`. |
+| `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features qa-controls` | PASS, Rust 38/38 (включая `theme_persists_across_store_reopen` и обратную совместимость `Settings::from_saved`). |
+| `cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --features custom-protocol,qa-controls` и `--features custom-protocol` | PASS. |
+| `rustfmt --check --edition 2021 --config skip_children=true src-tauri/src/main.rs` и `git diff --check` | PASS. Полный `rustfmt --check` без `skip_children` по-прежнему указывает на ранее неформатированные участки `actions.rs`/`queue.rs`. |
+| `native-smoke.ps1 -UseEdgeDirect -Cases @('appearance', 'queue and statistics', 'torrent actions')` | PASS, все 3 сценария с кодом `0` (включая `appearance` M25–M27, `queue and statistics` M10–M12/M22–M24 и `torrent actions`). |
+| `native-smoke.ps1 -TauriDriver ... -Cases @('appearance')` | PASS, код `0`. |
+
+Ограничения: `graphify` не обновлялся (в текущей среде недоступен запуск `python`/`python3`), прочие нативные сценарии (`recovery`, `tray`, `outage`, `capacity`, `full disk`, `HTTPS`, `UDP`, `DHT`, `PEX`) и сборка/проверка NSIS-установщика на новом интерфейсе не запускались. Подробности в [передаче задачи](handoffs/2026-12-05-issue-6-02.md).
