@@ -164,6 +164,13 @@ async function clickButton(label) {
   await command('POST', path + '/element/' + button['element-6066-11e4-a52e-4f735466cecf'] + '/click', {})
 }
 
+async function selectTorrent(id) {
+  await execute(`document.querySelector('[data-torrent-id="' + arguments[0] + '"] .transfer-select').click();`, id)
+  await waitUntil(() => execute(`
+    return !!document.querySelector('[data-action-torrent-id="' + arguments[0] + '"]');
+  `, id), 'inspector shows actions for the selected torrent')
+}
+
 async function waitUntil(check, description, timeout = 25000) {
   const deadline = Date.now() + timeout
   do {
@@ -415,6 +422,7 @@ async function verifyRecheckAndRemoval() {
     const torrent = await execute('return window.__TAURI_INTERNALS__.invoke("add_torrent", { path: arguments[0] })', metadata)
     assert.equal(torrent.id, swarm.id)
     await waitUntil(async () => await status() === 'Раздаётся', 'both files reached completion before recheck')
+    await selectTorrent(swarm.id)
     for (const file of swarm.files) assert.equal(await diskHash(file), sha256(file.bytes))
     await writeFile(sentinel, 'unrelated user data')
     const damaged = swarm.files[1]
@@ -476,6 +484,7 @@ async function verifySelection() {
     await waitUntil(async () =>
       await execute('return document.querySelector(".transfer-status")?.textContent') === 'Раздаётся',
     'selected files reached completion')
+    await selectTorrent(swarm.id)
     const output = join(folder, swarm.id)
     const downloaded = await readFile(join(output, 'second.bin'))
     const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -709,22 +718,26 @@ async function verifyQueue() {
       return [...document.querySelectorAll('.transfer')]
         .map(row => row.dataset.torrentId).filter(id => arguments[0].includes(id));
     `, added)
+    const filter = value => execute(`
+      document.querySelector('#library-filter [data-filter="' + arguments[0] + '"]').click();
+    `, value)
     await search(swarms[2].name.toUpperCase())
     await waitUntil(async () => (await visible()).join() === added[2], 'M22: search finds one torrent by name')
-    await select('library-filter', 'downloading')
+    await filter('downloading')
     await waitUntil(async () => (await visible()).length === 0, 'M22: search and status filter combine')
     await search('')
     await waitUntil(async () => (await visible()).join() === added[1], 'M22: clearing search keeps the status filter')
-    await select('library-filter', 'completed')
+    await filter('completed')
     await waitUntil(async () => (await visible()).join() === added[0], 'M22: completed filter shows the finished torrent')
-    await select('library-filter', 'queued')
+    await filter('queued')
     await waitUntil(async () => (await visible()).join() === added[2], 'M22: queued filter shows the waiting torrent')
+    await selectTorrent(added[2])
     await waitUntil(() => execute(`
-      const row = [...document.querySelectorAll('.transfer')].find(el => el.dataset.torrentId === arguments[0]);
-      return row && !row.querySelector('[data-queue-action="up"]').disabled &&
-        row.querySelector('[data-queue-action="down"]').disabled;
+      const actions = document.querySelector('[data-action-torrent-id="' + arguments[0] + '"]');
+      return actions && !actions.querySelector('[data-queue-action="up"]').disabled &&
+        actions.querySelector('[data-queue-action="down"]').disabled;
     `, added[2]), 'M22: filtering preserves the full queue bounds')
-    await select('library-filter', 'all')
+    await filter('all')
     await select('library-sort', 'totalBytes')
     await waitUntil(async () => (await visible()).join() === [added[1], added[2], added[0]].join(), 'M23: size is sorted numerically')
     await select('library-sort', 'progress')
@@ -737,9 +750,12 @@ async function verifyQueue() {
       'M10: two independent downloads made partial progress while both remained active')
     assert.equal((await invoke('get_session_stats')).activeDownloads, 2,
       'session stats count both held downloads without counting completed seeds')
+    await selectTorrent(added[2])
+    await waitUntil(() => execute(`
+      return !!document.querySelector('[data-action-torrent-id="' + arguments[0] + '"] [data-queue-action="up"]:enabled');
+    `, added[2]), 'selected torrent has an enabled move-up action')
     await execute(`
-      const row = [...document.querySelectorAll('.transfer')].find(el => el.dataset.torrentId === arguments[0]);
-      row.querySelector('[data-queue-action="up"]').click();
+      document.querySelector('[data-action-torrent-id="' + arguments[0] + '"] [data-queue-action="up"]').click();
     `, added[2])
     const queueIds = async () => (await rows()).filter(row => row.queuePosition !== null).map(row => row.id)
     await waitUntil(async () => (await queueIds()).join() === [added[2], added[1]].join(),
@@ -913,6 +929,7 @@ async function verifyCapacity() {
       const matches = document.querySelectorAll('.transfer');
       return matches.length === 1 && matches[0].dataset.torrentId === arguments[0];
     `, last.id), 'Q06: search isolated the requested queued transfer')
+    await selectTorrent(last.id)
     await clickButton('Убрать из списка, сохранив файлы')
     await waitUntil(async () => (await rows()).length === total - 1,
       'Q06: a library action removed the selected record')

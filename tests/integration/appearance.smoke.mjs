@@ -74,7 +74,7 @@ try {
   assert.equal(await execute('return document.querySelector("h1")?.textContent'), 'Все торренты')
   if (process.env.FROST_REAL_TRAY === '1') await useNativeTray('Выйти из приложения', true)
   const initialSurface = await execute(`
-    return getComputedStyle(document.querySelector('.library')).backgroundColor;
+    return getComputedStyle(document.querySelector('.shell')).backgroundColor;
   `)
 
   await execute('document.getElementById("queue-settings").click()')
@@ -100,11 +100,16 @@ try {
   const appearance = await execute(`
     return {
       variable: getComputedStyle(document.documentElement).getPropertyValue('--frost-opacity').trim(),
-      surface: getComputedStyle(document.querySelector('.library')).backgroundColor,
+      surface: getComputedStyle(document.querySelector('.shell')).backgroundColor,
+      opaque: matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)').matches,
     };
   `)
   assert.ok(Math.abs(Number(appearance.variable) - 0.73) < 0.001, 'M25: opacity setting reached the rendered app')
-  assert.notEqual(appearance.surface, initialSurface, 'M25: opacity changed a visible surface')
+  if (appearance.opaque) assert.equal(appearance.surface, initialSurface, 'M25: system fallback kept the surface opaque')
+  else assert.notEqual(appearance.surface, initialSurface, 'M25: opacity changed a visible surface')
+  await execute('document.querySelector(\'.theme-toggle button[aria-label="Light theme"]\').click()')
+  await waitUntil(() => execute('return document.documentElement.dataset.theme === "light"'),
+    'light theme was applied')
 
   await execute('document.getElementById("queue-settings").click()')
   await waitUntil(() => execute('return document.querySelector("dialog[open] h2")?.textContent === "Settings"'),
@@ -128,15 +133,18 @@ try {
     const row = document.querySelector('[data-torrent-id="${swarm.id}"]');
     return row?.querySelector('.transfer-status')?.textContent === 'Seeding';
   `), 'M26: transfer state is localized')
-  await execute(`document.querySelector('[data-torrent-id="${swarm.id}"] button[aria-label="Pause"]').click()`)
+  await execute(`document.querySelector('[data-torrent-id="${swarm.id}"] .transfer-select').click()`)
+  await waitUntil(() => execute(`return !!document.querySelector('[data-action-torrent-id="${swarm.id}"]')`),
+    'appearance fixture selected in the inspector')
+  await execute(`document.querySelector('[data-action-torrent-id="${swarm.id}"] button[aria-label="Pause"]').click()`)
   await waitUntil(async () => (await invoke('list_torrents')).some(row => row.id === swarm.id && row.status === 'paused'),
     'appearance fixture paused')
   await waitUntil(() => execute(`
     const row = document.querySelector('[data-torrent-id="${swarm.id}"]');
     return row?.querySelector('.transfer-status')?.textContent === 'Paused' &&
-      row.querySelector('button[aria-label="Resume"]') !== null;
+      document.querySelector('[data-action-torrent-id="${swarm.id}"] button[aria-label="Resume"]') !== null;
   `), 'M26: paused state and resume action are localized')
-  await execute(`document.querySelector('[data-torrent-id="${swarm.id}"] button[aria-label="Resume"]').click()`)
+  await execute(`document.querySelector('[data-action-torrent-id="${swarm.id}"] button[aria-label="Resume"]').click()`)
   await waitUntil(async () => (await invoke('list_torrents')).some(row => row.id === swarm.id && row.status === 'seeding'),
     'appearance fixture resumed')
 
@@ -146,6 +154,8 @@ try {
   sessionPath = undefined
   await waitUntil(async () => !(await tray()).running, 'Frost exited after WebDriver closed its session')
   execute = await openSession()
+  await waitUntil(() => execute('return document.documentElement.dataset.theme === "light"'),
+    'light theme restored after restart')
   const restored = await invoke('get_settings')
   assert.equal(restored.language, 'en', 'M27: language restored after restart')
   assert.ok(Math.abs(restored.opacity - 0.73) < 0.001, 'M27: opacity restored after restart')

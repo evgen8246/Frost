@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { visibleTorrents } from '../../src/library'
+import { libraryCounts, selectedTorrent, visibleTorrents } from '../../src/library'
 import { adjacentQueuePosition, queueLength, type Torrent } from '../../src/transfers'
 
 function row(name: string, position: number | null, changes: Partial<Torrent> = {}): Torrent {
@@ -27,6 +27,16 @@ describe('library view', () => {
 
   it('includes paused completed files and seeds in the completed filter', () => {
     expect(ids(visibleTorrents(torrents, '', 'completed', 'queue', false))).toEqual(['Film', 'Archive'])
+    expect(libraryCounts(torrents)).toEqual({
+      all: 5, completed: 2, downloading: 1, seeding: 1, paused: 2, queued: 1, checking: 0, error: 0,
+    })
+  })
+
+  it('puts only a visible torrent in the inspector', () => {
+    expect(selectedTorrent(torrents, 'Film')).toBe(torrents[3])
+    expect(selectedTorrent(torrents, 'removed')).toBeUndefined()
+    expect(selectedTorrent(visibleTorrents(torrents, 'HD', 'all', 'queue', false), 'Film')).toBeUndefined()
+    expect(selectedTorrent([], 'Film')).toBeUndefined()
   })
 
   it('sorts rates, size and progress numerically and uses queue order for ties', () => {
