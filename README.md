@@ -8,7 +8,7 @@ Frost разрабатывается как торрент-клиент для W
 
 Крестик скрывает окно, а передачи продолжаются. Через значок Frost в области уведомлений можно снова открыть окно, добавить торрент, приостановить или возобновить все передачи. Для завершения работы выберите **Выйти из приложения**.
 
-## Скачать Frost 1.0.0
+## Скачать Frost 1.0.1
 
 Frost 1.0.1 для Windows 10/11 x64. Чистая установка и обновление с 1.0.0 проверены на Windows Server 2022. [Установщик NSIS](https://github.com/evgen8246/Frost/releases/download/v1.0.1/Frost_1.0.1_x64-setup.exe) · [SHA-256](https://github.com/evgen8246/Frost/releases/download/v1.0.1/Frost_1.0.1_x64-setup.exe.sha256) · [GitHub Release](https://github.com/evgen8246/Frost/releases/tag/v1.0.1)
 
@@ -42,9 +42,9 @@ npm run tauri -- build --bundles nsis -- --locked
 
 ```powershell
 npm test
-node --test tests/integration/swarm.test.mjs
+node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs
 npm run build
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
 Для сквозной проверки окна запустите `tauri-driver --native-driver <путь-к-msedgedriver.exe>` и в отдельной консоли выполните `node tests/integration/window.smoke.mjs <путь-к-frost.exe>`. Версия Edge WebDriver должна соответствовать установленному WebView2.
@@ -52,3 +52,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 Для проверки загрузки задайте `FROST_PROFILE_DIR` равным абсолютному пути к новому временному каталогу перед запуском драйвера. Передайте тот же путь вторым аргументом `window.smoke.mjs`. Тест приостановит загрузку с локального сида, перезапустит Frost, возобновит загрузку, удалит запись и проверит SHA-256 обоих файлов.
 
 [Спецификация](docs/SPEC.md) · [План итераций](docs/ROADMAP.md) · [Архитектура](docs/ARCHITECTURE.md) · [Контракт IPC](docs/API_CONTRACT.md) · [Критерии приёмки](docs/ACCEPTANCE_CRITERIA.md) · [Результаты проверки](docs/QA_REPORT.md)
+
+## Совместная разработка
+
+Начните с [AGENTS.md](AGENTS.md) и [контекста проекта](docs/PROJECT_CONTEXT.md). Выберите [Issue](https://github.com/evgen8246/Frost/issues), проверьте рабочую ветку и прочтите последнюю [передачу](docs/handoffs/README.md). [История выпусков](CHANGELOG.md) · [Известные проблемы](docs/KNOWN_ISSUES.md)
