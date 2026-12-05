@@ -110,6 +110,8 @@ try {
   await execute('document.querySelector(\'.theme-toggle button[aria-label="Light theme"]\').click()')
   await waitUntil(() => execute('return document.documentElement.dataset.theme === "light"'),
     'light theme was applied')
+  await waitUntil(async () => (await invoke('get_settings')).theme === 'light',
+    'light theme was persisted')
 
   await execute('document.getElementById("queue-settings").click()')
   await waitUntil(() => execute('return document.querySelector("dialog[open] h2")?.textContent === "Settings"'),
@@ -158,6 +160,7 @@ try {
     'light theme restored after restart')
   const restored = await invoke('get_settings')
   assert.equal(restored.language, 'en', 'M27: language restored after restart')
+  assert.equal(restored.theme, 'light', 'M27: theme restored after restart')
   assert.ok(Math.abs(restored.opacity - 0.73) < 0.001, 'M27: opacity restored after restart')
   await waitUntil(() => execute('return document.querySelector("h1")?.textContent === "All torrents"'),
     'M27: language took effect after restart')

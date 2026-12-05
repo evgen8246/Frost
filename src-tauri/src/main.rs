@@ -126,6 +126,7 @@ fn main() {
             transfer::queue::get_settings,
             transfer::queue::save_settings,
             transfer::queue::set_speed_limits,
+            transfer::queue::set_theme,
             transfer::add_torrent,
             transfer::add_magnet,
             transfer::inspect_torrent,

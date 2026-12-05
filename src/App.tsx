@@ -66,6 +66,7 @@ export function App() {
   const [dragging, setDragging] = useState(false)
   const [pendingSources, setPendingSources] = useState<string[]>([])
   const opening = useRef(false)
+  const themeTouched = useRef(false)
   const [{ torrents, stats }, setSnapshot] = useState<{ torrents: Torrent[]; stats: SessionStats | null }>({
     torrents: [], stats: null,
   })
@@ -92,8 +93,10 @@ export function App() {
 
   useEffect(() => {
     let active = true
-    void invoke<Settings>('get_settings').then(({ language, opacity }) => {
-      if (active) setAppearance({ language, opacity })
+    void invoke<Settings>('get_settings').then(({ language, opacity, theme }) => {
+      if (!active) return
+      setAppearance({ language, opacity })
+      if (!themeTouched.current && (theme === 'light' || theme === 'dark')) setTheme(theme)
     }).catch(() => {
       if (active) setError('Не удалось загрузить настройки.')
     })
@@ -130,6 +133,14 @@ export function App() {
       void subscription.then(unlisten => unlisten?.())
     }
   }, [])
+
+  function selectTheme(next: Theme) {
+    themeTouched.current = true
+    setTheme(next)
+    void invoke('set_theme', { theme: next }).catch(() => {
+      setError('Не удалось сохранить тему оформления.')
+    })
+  }
 
   async function prepareSource(pick: () => Promise<TorrentSource | null>) {
     if (opening.current || draft || details || document.querySelector('dialog[open]')) return
@@ -267,9 +278,9 @@ export function App() {
             </label>
             <div className="theme-toggle" role="group" aria-label={t('Тема оформления')}>
               <button type="button" aria-label={t('Светлая тема')} title={t('Светлая тема')}
-                aria-pressed={theme === 'light'} onClick={() => setTheme('light')}><Sun size={15} aria-hidden="true" /></button>
+                aria-pressed={theme === 'light'} onClick={() => selectTheme('light')}><Sun size={15} aria-hidden="true" /></button>
               <button type="button" aria-label={t('Тёмная тема')} title={t('Тёмная тема')}
-                aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}><Moon size={15} aria-hidden="true" /></button>
+                aria-pressed={theme === 'dark'} onClick={() => selectTheme('dark')}><Moon size={15} aria-hidden="true" /></button>
             </div>
             <button className="icon-button" type="button" aria-label={t('Добавить magnet')} title={t('Добавить magnet')}
               aria-expanded={showMagnet} disabled={adding} onClick={() => setShowMagnet(open => !open)}>

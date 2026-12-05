@@ -112,6 +112,7 @@ const english: Record<string, string> = {
   'Не удалось загрузить настройки очереди.': 'Could not load settings.',
   'Не удалось сохранить настройки очереди.': 'Could not save settings.',
   'Не удалось загрузить настройки.': 'Could not load settings.',
+  'Не удалось сохранить тему оформления.': 'Could not save theme.',
   'Введите 0 или скорость от 16 до 4 194 303,9990234375 КиБ/с с точностью до одного байта.': 'Enter 0 or a rate from 16 to 4,194,303.9990234375 KiB/s in whole bytes per second.',
   'Введите целое число одновременных загрузок от 1 до 4 294 967 295.': 'Enter a whole number of simultaneous downloads from 1 to 4,294,967,295.',
   'Оформление': 'Appearance',
