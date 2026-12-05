@@ -682,3 +682,43 @@ I10/M09, UDP: целевой прогон `FROST_UDP_ONLY=1` прошёл на �
 Сборка Windows с `custom-protocol,qa-controls` прошла. Прошли три выбранных юнит-теста Rust: кавычки в команде фонового запуска, раздельные настройки тестовых профилей и подавление повторных уведомлений. Удаление записи автозапуска и регистрации источника уведомлений при деинсталляции нужно проверить в I14.
 
 Часть M17 прошла через WebDriver на отдельном профиле. При запуске с `--background` Frost сообщил, что главное окно скрыто. QA-команда, вызывающая обработчик «Открыть Frost» из трея, сделала окно видимым. Вход в Windows этим прогоном не проверялся.
+
+## 4 декабря 2026 г. — Liquid Glass, первый этап
+
+Базовый SHA `5da32e6`, ветка `codex/frost-liquid-glass`. Проверен рабочий diff первого этапа. Среда: Windows build 26300, Microsoft Edge 158.0.4370.45.
+
+| Проверка | Результат |
+| --- | --- |
+| `npm run build` | Прошла проверка типов и production-сборка. |
+| `npm test` | 51/51. Проверены в том числе счётчики фильтров и отсутствие действий для невидимого выбранного торрента. |
+| `node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs` | 7/7 с доступом к временным портам localhost. |
+| `node --check tests/integration/appearance.smoke.mjs` и `node --check tests/integration/window.smoke.mjs` | Синтаксис обновлённых нативных сценариев проверен. |
+| Edge, production-сборка с подменой Tauri IPC | При 800 × 500 и 1100 × 720 проверены обе темы, отсутствие горизонтального переполнения, клавиатурный выбор, фильтрация, защита от устаревшего ответа со списком файлов, действие для выбранной записи, отмена подтверждения удаления и открытие настроек. Фикстура в `.qa-tmp/liquid-glass-ui/check.html`. |
+| Независимая QA в Edge, светлая тема, 800 × 500 | Восемь действий видны сразу и доступны при прокрутке подробностей. Длинное имя сокращается в строке и помещается в три строки инспектора. Диалоги помещаются в окне. Расчётная контрастность основного текста в диалоге удаления — 15,21:1, кнопки удаления — 7,44:1. Фикстура в `.qa-tmp/liquid-glass-ui/narrow-independent-final.html`. |
+
+Независимое ревью выявило автоматическую смену цели действий и длинную цепочку Tab. Выбор закреплён за ID до явного выбора другой записи, список использует одну остановку Tab и стрелки. После независимой проверки длинного названия кнопки закреплены внизу панели сведений, её содержимое прокручивается отдельно. На диагностическом EXE сценарий torrent actions прошёл, а appearance завершился ошибкой восстановления светлой темы. Итоговый код сценария очереди не зафиксирован. Установщик нового интерфейса не проверялся. Подробности в [передаче задачи](handoffs/2026-12-05-issue-6-01.md). Опубликованный EXE 1.0.1 содержит предыдущий интерфейс.
+
+## 5 декабря 2026 г. — Liquid Glass, восстановление темы и нативные проверки
+
+Проверенный код — `3490c5d0ed8db56d39bb367479311c78a2b014e0` в ветке `codex/frost-liquid-glass` (диагностический EXE SHA-256 `69C5A23636ED7B68B8DFF861224D1000D3E1ADE33024C38C3306646D113F8A4A`). Среда: Windows 11 x64 сборка 26300, Node v24.22.0, Rust/Cargo 1.100.1, `msedgedriver` 158.0.4370.45, WebView2 158.0.4370.61.
+
+Причины прошлых сбоев:
+
+- `msedgedriver` (как напрямую, так и через `tauri-driver`) при каждом `POST /session` запускает WebView2 с одноразовым `--user-data-dir` (`Temp\scoped_dir...\EBWebView`), игнорируя `WEBVIEW2_USER_DATA_FOLDER` и `--user-data-dir` в аргументах. Из-за этого `localStorage` очищался между перезапусками сессии. Тема (`"dark"` / `"light"`) перенесена в SQLite (`Settings.theme` + команда `set_theme`) с сохранением кэша в `localStorage` и обратной совместимостью профилей без поля `theme`.
+- Под Windows PowerShell 5.1 (`powershell.exe`) `Start-Process ... -PassThru` с перенаправлением вывода оставлял `$testProcess.ExitCode` пустым (`$null`), из-за чего в журнале появлялось `Node smoke process exited with code .` и проходящий сценарий отмечался как упавший. В `tests/integration/native-smoke.ps1` добавлены `$null = $testProcess.Handle` и `WaitForExit()`.
+
+| Проверка | Результат |
+| --- | --- |
+| `npm.cmd test` | PASS, Vitest 51/51 (9 файлов). |
+| `node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs` | PASS, 7/7. |
+| `npm.cmd run build` | PASS, `tsc --noEmit` и `vite build`. |
+| `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features qa-controls` | PASS, Rust 38/38 (включая `theme_persists_across_store_reopen` и обратную совместимость `Settings::from_saved`). |
+| `cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --features custom-protocol,qa-controls` и `--features custom-protocol` | PASS. |
+| `rustfmt --check --edition 2021 --config skip_children=true src-tauri/src/main.rs` и `git diff --check` | PASS. Полный `rustfmt --check` без `skip_children` по-прежнему указывает на ранее неформатированные участки `actions.rs`/`queue.rs`. |
+| `native-smoke.ps1 -UseEdgeDirect -Cases @('appearance', 'queue and statistics', 'torrent actions')` | PASS, все 3 сценария с кодом `0` (включая `appearance` M25–M27, `queue and statistics` M10–M12/M22–M24 и `torrent actions`). |
+| `native-smoke.ps1 -TauriDriver ... -Cases @('appearance')` | PASS, код `0`. |
+| `native-smoke.ps1 -UseEdgeDirect -Cases @('outage', 'capacity', 'UDP', 'DHT', 'PEX', 'recovery', 'tray')` | PASS, все 7 сценариев с кодом `0` (`outage` Q08, `capacity` Q05/Q06, `UDP`, `DHT`, `PEX`, `recovery` M21, `tray` M15–M16). |
+| [Windows verification #78](https://github.com/evgen8246/Frost/actions/runs/47558848295) на `ff00cf4` | PASS (7m 40s), полный CI на `windows-2022` (включая `full disk`, `HTTPS`, `tauri-driver` и прямой Edge DHT). |
+| `npm.cmd run tauri -- build --bundles nsis -- --locked --offline` (на `ff00cf4` / `3490c5d`) | PASS. NSIS `Frost_1.0.1_x64-setup.exe` — 6 107 964 байта (≤ 30 МБ, Q04), SHA-256 `2F6B8712AE09C0FDF6F80A6FB8C2536006563BF8BF1660C9DBA4525173B0D6A2`; release `frost.exe` SHA-256 `3A9E600FE5E8096D4204EEEFD0B8D95B1F29CCD3E38A932E22F55EEE930A2575`. |
+
+Ограничения: `graphify` не обновлялся (в текущей среде недоступен запуск `python`/`python3`), установка/удаление собранного NSIS-пакета в изолированной ВМ Windows 11 (Q09) для нового интерфейса не запускались (на живом ПК владельца не устанавливался, чтобы не затрагивать пользовательский профиль). Подробности в [передаче задачи](handoffs/2026-12-05-issue-6-03.md).

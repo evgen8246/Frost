@@ -138,6 +138,8 @@ foreach ($scenario in $Cases) {
     Write-Host ("Starting Node smoke process for {0}." -f $scenario)
     $testProcess = Start-Process $Node -ArgumentList $nodeArgs -PassThru -NoNewWindow `
       -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    # Open the process handle before the child can exit so Windows PowerShell 5.1 keeps ExitCode.
+    $null = $testProcess.Handle
     Write-Host ("Started Node smoke process PID {0}; waiting up to 210 seconds." -f $testProcess.Id)
     if (!$testProcess.WaitForExit(210000)) {
       Write-Host "Node smoke process exceeded 210 seconds; terminating its process tree."
@@ -153,6 +155,7 @@ foreach ($scenario in $Cases) {
       )
       throw "The $scenario smoke test did not finish within three and a half minutes.$([Environment]::NewLine)Recent output:$([Environment]::NewLine)$($output -join [Environment]::NewLine)"
     }
+    $testProcess.WaitForExit()
     Write-Host ("Node smoke process exited with code {0}." -f $testProcess.ExitCode)
     $output = @(Get-Content -LiteralPath $stdout, $stderr -Encoding UTF8)
     $output | ForEach-Object { Write-Host $_ }

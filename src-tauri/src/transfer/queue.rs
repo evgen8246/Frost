@@ -9,12 +9,18 @@ use std::{
 };
 use tauri::State;
 
+fn default_theme() -> String {
+    "dark".into()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub download_dir: PathBuf,
     pub language: String,
     pub opacity: f64,
+    #[serde(default = "default_theme")]
+    pub theme: String,
     pub autostart: bool,
     pub notifications: bool,
     pub max_active_downloads: u32,
@@ -28,6 +34,7 @@ impl Settings {
             download_dir: root.into(),
             language: "ru".into(),
             opacity: 1.0,
+            theme: default_theme(),
             autostart: false,
             notifications: true,
             max_active_downloads: 3,
@@ -59,7 +66,10 @@ impl Settings {
         if self.max_active_downloads == 0 {
             return Err("Укажите хотя бы одну активную загрузку.".into());
         }
-        if !matches!(self.language.as_str(), "ru" | "en") || !(0.0..=1.0).contains(&self.opacity) {
+        if !matches!(self.language.as_str(), "ru" | "en")
+            || !matches!(self.theme.as_str(), "dark" | "light")
+            || !(0.0..=1.0).contains(&self.opacity)
+        {
             return Err("Некорректные настройки интерфейса.".into());
         }
         if !self.download_dir.is_absolute()
@@ -472,6 +482,14 @@ pub async fn set_speed_limits(
     library.save_locked(settings, false).await
 }
 
+#[tauri::command]
+pub async fn set_theme(library: State<'_, Library>, theme: String) -> Result<(), String> {
+    let _guard = library.mutations.lock().await;
+    let mut settings = library.settings();
+    settings.theme = theme;
+    library.save_locked(settings, false).await
+}
+
 fn in_queue(t: &Torrent) -> bool {
     match t.status {
         "checking" | "downloading" | "queued" => true,
@@ -609,22 +627,41 @@ mod tests {
     fn saved_settings_tolerate_added_and_unknown_fields() {
         let root = std::env::temp_dir();
         let root = root.as_path();
-        // A profile written before `notifications` and the speed limits existed, plus a
-        // field from a future release.
+        // A profile written before `notifications`, `theme` and the speed limits existed,
+        // plus a field from a future release.
         let old = serde_json::json!({
             "downloadDir": root, "language": "en", "opacity": 0.5, "autostart": true,
-            "maxActiveDownloads": 2, "theme": "dark",
+            "maxActiveDownloads": 2, "futureFlag": true,
         })
         .to_string();
         let settings = Settings::from_saved(&old, root).unwrap();
         assert_eq!(settings.download_dir, root);
         assert_eq!(settings.language, "en");
+        assert_eq!(settings.theme, "dark");
         assert_eq!(settings.max_active_downloads, 2);
         assert!(settings.notifications);
         assert_eq!(settings.download_limit_bps, 0);
         assert!(Settings::from_saved("[]", root).is_err());
         assert!(Settings::from_saved(r#"{"maxActiveDownloads":0}"#, root).is_err());
         assert!(Settings::from_saved(r#"{"language":5}"#, root).is_err());
+        assert!(Settings::from_saved(r#"{"theme":"neon"}"#, root).is_err());
+    }
+
+    #[test]
+    fn theme_persists_across_store_reopen() {
+        let state = temp_profile("theme");
+        let output = state.join("downloads");
+        {
+            let mut store = Store::open(&state, &output).unwrap();
+            assert_eq!(store.settings.theme, "dark");
+            let mut updated = store.settings.clone();
+            updated.theme = "light".into();
+            store.save_settings(updated).unwrap();
+        }
+        let reopened = Store::open(&state, &output).unwrap();
+        assert_eq!(reopened.settings.theme, "light");
+        drop(reopened);
+        std::fs::remove_dir_all(state).unwrap();
     }
 
     #[test]

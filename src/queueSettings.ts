@@ -5,6 +5,7 @@ export interface Settings {
   downloadDir: string
   language: 'ru' | 'en'
   opacity: number
+  theme?: 'dark' | 'light'
   autostart: boolean
   notifications: boolean
   maxActiveDownloads: number

@@ -1,7 +1,8 @@
 import { useLocale } from './locale'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowDown, ArrowUp, FolderOpen, Info, ListMinus, Pause, Play, RotateCcw, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, FileArchive, FolderOpen, Info, ListMinus, Pause, Play, RotateCcw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { adjacentQueuePosition, availableTransferToggle, formatBytes, formatEta, progressPercent, statusText, transferRequest, type Torrent } from './transfers'
 
 const actions = {
@@ -15,18 +16,27 @@ function showConfirmation(element: HTMLDialogElement | null) {
   if (element && !element.open) element.showModal()
 }
 
-export function TransferRow({ torrent, queueLength, onError, onDetails, openingDialog }: {
+export function TransferRow({ torrent, queueLength, onError, onDetails, openingDialog, selected, tabStop, onSelect, actionHost }: {
   openingDialog: boolean
   torrent: Torrent
   queueLength: number
   onError: (error: string) => void
   onDetails: (id: string) => Promise<void>
+  selected: boolean
+  tabStop: boolean
+  onSelect: (id: string) => void
+  actionHost: HTMLDivElement | null
 }) {
   const { language, t } = useLocale()
   const [pending, setPending] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const percent = progressPercent(torrent)
   const toggle = availableTransferToggle(torrent.status)
+  const rate = torrent.downloadBps || torrent.uploadBps
+  const direction = torrent.downloadBps ? '↓' : '↑'
+  const size = formatBytes(torrent.totalBytes, language)
+  const speed = rate > 0 ? `${direction} ${formatBytes(rate, language)}/${t('с')}` : '—'
+  const eta = formatEta(torrent.etaSeconds, language)
 
   async function run(request: { command: string; args: Record<string, unknown> }) {
     setPending(true)
@@ -41,18 +51,32 @@ export function TransferRow({ torrent, queueLength, onError, onDetails, openingD
   }
 
   return (
-    <li className="transfer" data-torrent-id={torrent.id}>
-      <div className="transfer-heading">
-        <h2 title={torrent.name}>{torrent.name}</h2>
-        <span className="transfer-status">{t(statusText[torrent.status])}</span>
-      </div>
-      <progress aria-label={t('Прогресс') + ' ' + torrent.name} value={percent} max={100} />
-      <div className="transfer-footer">
-        <div className="transfer-stats">
-          <span>{formatBytes(torrent.downloadedBytes, language)} {t('из')} {formatBytes(torrent.totalBytes, language)}</span>
-          <span>{percent}%{torrent.downloadBps > 0 && ` · ↓ ${formatBytes(torrent.downloadBps, language)}/${t('с')}`}</span>
-        </div>
-        <div className="transfer-actions">
+    <li className="transfer" data-torrent-id={torrent.id} data-status={torrent.status}>
+      <button className="transfer-select" type="button" aria-pressed={selected} tabIndex={tabStop ? 0 : -1}
+        onClick={() => onSelect(torrent.id)}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+          event.preventDefault()
+          const row = event.currentTarget.parentElement
+          const adjacent = event.key === 'ArrowUp' ? row?.previousElementSibling : row?.nextElementSibling
+          const next = adjacent?.querySelector<HTMLButtonElement>('.transfer-select')
+          if (next) {
+            next.focus()
+            next.click()
+          }
+        }}>
+        <span className="transfer-file"><FileArchive size={16} aria-hidden="true" /></span>
+        <span className="transfer-name">
+          <strong title={torrent.name}>{torrent.name}</strong>
+          <progress aria-label={t('Прогресс') + ' ' + torrent.name} value={percent} max={100} />
+          <small><span className="transfer-status">{t(statusText[torrent.status])}</span> · {percent}%</small>
+        </span>
+        <span className="transfer-size" title={size}>{size}</span>
+        <span className="transfer-rate" title={speed}>{speed}</span>
+        <span className="transfer-eta" title={eta}>{eta}</span>
+      </button>
+      {selected && actionHost && createPortal(
+        <div className="transfer-actions" data-action-torrent-id={torrent.id}>
           <button type="button" aria-label={t('Подробности торрента')} title={t('Подробности торрента')}
             disabled={pending || openingDialog} onClick={() => void onDetails(torrent.id)}>
             <Info size={15} aria-hidden="true" />
@@ -82,18 +106,11 @@ export function TransferRow({ torrent, queueLength, onError, onDetails, openingD
               </button>
             )
           })}
-          <button type="button" aria-label={t('Удалить торрент и файлы')} title={t('Удалить торрент и файлы')}
+          <button className="danger-action" type="button" aria-label={t('Удалить торрент и файлы')} title={t('Удалить торрент и файлы')}
             disabled={pending || openingDialog} onClick={() => setConfirmDelete(true)}>
             <Trash2 size={15} aria-hidden="true" />
           </button>
-        </div>
-      </div>
-      <div className="transfer-stats" aria-label={t('Статистика передачи')}>
-        <span>{t('Пиры')}: {torrent.peers ?? '—'} · {t('Сиды')}: {torrent.seeds ?? '—'}</span>
-        <span>↑ {formatBytes(torrent.uploadBps, language)}/{t('с')}</span>
-        <span>{t('Осталось')}: {formatEta(torrent.etaSeconds, language)}</span>
-        <span>{t('Рейтинг')}: {torrent.ratio?.toLocaleString(language, { maximumFractionDigits: 2 }) ?? '—'}</span>
-      </div>
+        </div>, actionHost)}
       {torrent.error && <p className="error">{t(torrent.error)}</p>}
       {confirmDelete && <dialog className="add-dialog" ref={showConfirmation} aria-label={t('Удалить скачанные файлы?')}
         onClose={() => setConfirmDelete(false)}>

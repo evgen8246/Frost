@@ -27,6 +27,7 @@ type Settings = {
   downloadDir: string
   language: "ru" | "en"
   opacity: number
+  theme?: "dark" | "light"
   autostart: boolean
   notifications: boolean
   maxActiveDownloads: number
@@ -56,6 +57,7 @@ type Stats = {
 | set_file_priority | id, selectedFiles | void |
 | move_torrent | id, direction (`up` или `down`) либо id, position | void |
 | set_speed_limits | downloadLimitBps, uploadLimitBps | void |
+| set_theme | theme | void |
 | get_settings | — | Settings |
 | save_settings | settings | void |
 | get_session_stats | — | Stats |
@@ -71,7 +73,7 @@ type Stats = {
 
 Ошибка команды отклоняет Promise, вызывающая сторона сохраняет введённые данные и выводит сообщение.
 
-`get_settings` сообщает, зарегистрирован ли запуск текущего Frost в фоне при входе пользователя в Windows. `save_settings` применяет эту настройку и сохраняет предпочтение о показе системных уведомлений после завершения фоновой загрузки. Ошибка доступа к настройке автозапуска возвращается вызывающей стороне.
+`get_settings` сообщает, зарегистрирован ли запуск текущего Frost в фоне при входе пользователя в Windows, и возвращает сохранённую тему (`"dark"` по умолчанию для профилей без поля `theme`). `save_settings` применяет эту настройку и сохраняет предпочтение о показе системных уведомлений после завершения фоновой загрузки. `set_theme` сохраняет тему (`"dark"` или `"light"`) в настройках профиля без изменения автозапуска. Ошибка доступа к настройке автозапуска возвращается вызывающей стороне.
 
 ## События
 

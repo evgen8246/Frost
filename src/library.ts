@@ -3,6 +3,19 @@ import { progressPercent, type Torrent } from './transfers'
 export type LibraryFilter = 'all' | 'completed' | Torrent['status']
 export type LibrarySort = 'queue' | 'downloadBps' | 'uploadBps' | 'totalBytes' | 'progress'
 
+export function libraryCounts(torrents: readonly Torrent[]): Record<LibraryFilter, number> {
+  const counts = { all: torrents.length, completed: 0, downloading: 0, seeding: 0, paused: 0, queued: 0, checking: 0, error: 0 }
+  for (const torrent of torrents) {
+    counts[torrent.status]++
+    if (progressPercent(torrent) === 100) counts.completed++
+  }
+  return counts
+}
+
+export function selectedTorrent(visible: readonly Torrent[], selectedId: string | null) {
+  return visible.find(torrent => torrent.id === selectedId)
+}
+
 function sortValue(torrent: Torrent, sort: Exclude<LibrarySort, 'queue'>) {
   if (sort === 'progress') {
     if (progressPercent(torrent) === 100) return 1
