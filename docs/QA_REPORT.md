@@ -1,5 +1,12 @@
 # Результаты проверки Frost
 
+## Frost 1.0.1
+
+- Релиз `v1.0.1` указывает на `5da32e68fd403738d1b338c6eead36ca5fe9717f`. NSIS собран из эквивалентного дерева `1271516` с `npm run tauri -- build --bundles nsis -- --locked`. SHA-256 NSIS `26EB72F550F6AA19FF82C150B356DDE5E563FB5EDA9FFA05B3A0B1BD5802E033`, размер 6 107 632 байта. [Релиз](https://github.com/evgen8246/Frost/releases/tag/v1.0.1)
+- Windows Server 2022 x64, одноразовый runner. `Frost_1.0.1_x64-setup.exe /S`, `associations.smoke.ps1` и `uninstall.exe /S` прошли. Затем стенд не смог вызвать меню трея при проверке обновления. [Журнал чистой установки](https://github.com/evgen8246/Frost/actions/runs/47365765934)
+- Отдельный повтор `native-smoke.ps1 -UseNativeTray -UseEdgeDirect -Cases recovery` прошёл после замены вызова меню на штатный IPC `shutdown` в тестовой ветке. NSIS установил 1.0.1 поверх опубликованного 1.0.0 в тот же каталог. На прежнем тестовом профиле восстановились загрузки, пауза, выбор файлов и прогресс. Файлы совпали побайтно. [Журнал обновления](https://github.com/evgen8246/Frost/actions/runs/47366365018)
+- Обычный Windows CI прошёл со второй попытки после ошибки занятого порта WebDriver. Гостевая Windows 11 отменена по указанию владельца. [Windows CI](https://github.com/evgen8246/Frost/actions/runs/47362006332)
+
 ## После выпуска — удаление и порядок очереди, 4 декабря 2026 г.
 
 Проверенный код — `ce3842e5f6f70fd76e4d9f948793644df6d60af9` на основе `ac47d79`. Среда — Windows 11 x64 26H2 (26300.9974), Node 24.22.0, Rust с MSVC. Повторное независимое ревью прошло без блокирующих замечаний.
