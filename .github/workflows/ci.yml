@@ -18,6 +18,7 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
+      - run: node --test tests/harness/handoff.test.mjs
       - run: npm test
       - run: node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs
       - run: npm run build
