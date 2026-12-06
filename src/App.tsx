@@ -9,8 +9,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  CircleAlert,
-  Clock,
   Inbox,
   Layers,
   Magnet,
@@ -23,7 +21,6 @@ import {
   Plus,
   Search,
   Settings as SettingsIcon,
-  ShieldCheck,
   Snowflake,
   Square,
   Sun,
@@ -31,7 +28,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { type WindowAction, runWindowAction } from './windowActions'
-import { availableTransferToggle, formatBytes, queueLength, type Torrent } from './transfers'
+import { availableTransferToggle, formatBytes, type Torrent } from './transfers'
 import { TransferRow } from './TransferRow'
 import { TransferInspector } from './TransferInspector'
 import { AddTorrentDialog } from './AddTorrentDialog'
@@ -73,14 +70,11 @@ interface ToastItem {
 }
 
 const filters = [
-  ['all', 'Все состояния', Layers],
-  ['downloading', 'Загрузки', ArrowDown],
-  ['seeding', 'Раздачи', ArrowUp],
-  ['completed', 'Готовые', Check],
-  ['paused', 'Пауза', Pause],
-  ['queued', 'В очереди', Clock],
-  ['checking', 'Проверка файлов', ShieldCheck],
-  ['error', 'Ошибки', CircleAlert],
+  ['all', 'Все', Layers],
+  ['downloading', 'Загружаются', ArrowDown],
+  ['seeding', 'Раздаются', ArrowUp],
+  ['completed', 'Завершены', Check],
+  ['paused', 'На паузе', Pause],
 ] as const
 
 type Theme = 'light' | 'dark'
@@ -155,7 +149,6 @@ export function App() {
   })
   const selected = selectedTorrent(visible, selectedId)
   const counts = libraryCounts(torrents)
-  const queueCount = queueLength(torrents)
 
   const pushToast = useCallback((message: string, actionLabel?: string, onAction?: () => void) => {
     const id = toastCounter.current++
@@ -283,22 +276,6 @@ export function App() {
       }
     } catch (cause) {
       setError(typeof cause === 'string' ? cause : 'Не удалось добавить торрент.')
-    } finally {
-      opening.current = false
-      setAdding(false)
-    }
-  }
-
-  async function showTorrentDetails(id: string) {
-    if (opening.current || draft || details || document.querySelector('dialog[open]')) return
-    opening.current = true
-    setAdding(true)
-    setError('')
-    try {
-      const result = await invoke<Details>('get_torrent_details', { id })
-      if (!document.querySelector('dialog[open]')) setDetails(result)
-    } catch (cause) {
-      setError(typeof cause === 'string' ? cause : 'Не удалось открыть подробности торрента.')
     } finally {
       opening.current = false
       setAdding(false)
@@ -473,11 +450,14 @@ export function App() {
   }
 
   function handleColumnSort(nextSort: LibrarySort) {
-    if (sort === nextSort) {
-      setAscending(value => !value)
-    } else {
+    if (sort !== nextSort) {
       setSort(nextSort)
-      setAscending(nextSort === 'name' || nextSort === 'etaSeconds')
+      setAscending(true)
+    } else if (ascending) {
+      setAscending(false)
+    } else {
+      setSort('queue')
+      setAscending(false)
     }
   }
 
@@ -768,9 +748,6 @@ export function App() {
                 <span>{t('Отдача')}</span>
                 <b>↑ {formatBytes(stats.uploadBps, language)}/{t('с')}</b>
               </div>
-              <small className="hint" title={t('Скачано и отдано за сессию')}>
-                {formatBytes(stats.downloadedBytes, language)} ↓ · {formatBytes(stats.uploadedBytes, language)} ↑ · {t('Активные')}: {stats.activeDownloads}
-              </small>
               {uiPrefs.liveChart && (
                 <Sparkline
                   width={180}
@@ -820,7 +797,7 @@ export function App() {
                 id="library-search"
                 type="search"
                 aria-label={t('Поиск по названию')}
-                placeholder={t('Поиск по названию')}
+                placeholder={t('Поиск')}
                 value={search}
                 onChange={event => setSearch(event.currentTarget.value)}
               />
@@ -916,36 +893,6 @@ export function App() {
             </form>
           )}
 
-          <div className="sort-sync-bar library-tools">
-            <select
-              id="library-sort"
-              aria-label={t('Сортировка')}
-              value={sort}
-              onChange={event => setSort(event.currentTarget.value as LibrarySort)}
-            >
-              <option value="queue">{t('По очереди')}</option>
-              <option value="name">{t('Имя')}</option>
-              <option value="downloadBps">{t('По скорости загрузки')}</option>
-              <option value="uploadBps">{t('По скорости отдачи')}</option>
-              <option value="totalBytes">{t('По размеру')}</option>
-              <option value="progress">{t('По прогрессу')}</option>
-              <option value="etaSeconds">{t('Осталось')}</option>
-            </select>
-            {sort !== 'queue' && (
-              <button
-                id="library-sort-direction"
-                type="button"
-                className="chip"
-                style={{ height: 28, padding: '0 10px' }}
-                title={t(ascending ? 'Сортировать по убыванию' : 'Сортировать по возрастанию')}
-                aria-label={t(ascending ? 'Сортировать по убыванию' : 'Сортировать по возрастанию')}
-                onClick={() => setAscending(value => !value)}
-              >
-                {ascending ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
-              </button>
-            )}
-          </div>
-
           {visible.length > 0 && (
             <div className="cols library-columns">
               {(
@@ -983,7 +930,6 @@ export function App() {
                     <TransferRow
                       key={torrent.id}
                       torrent={torrent}
-                      queueLength={queueCount}
                       tagColor={tagColor}
                       selected={torrent.id === selected?.id}
                       tabStop={selected ? torrent.id === selected.id : index === 0}
@@ -993,7 +939,6 @@ export function App() {
                       }}
                       actionHost={inspectorActions}
                       onError={setError}
-                      onDetails={showTorrentDetails}
                       openingDialog={adding}
                     />
                   )

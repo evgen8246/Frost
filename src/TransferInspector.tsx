@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { Copy, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocale } from './locale'
 import { Sparkline } from './Sparkline'
@@ -135,7 +135,19 @@ export function TransferInspector({
                 title={t('Скопировать magnet-ссылку')}
                 onClick={() => void copyMagnet(torrent)}
               >
-                <Copy size={16} aria-hidden="true" />
+                <svg
+                  width={21}
+                  height={21}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.85}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 7v6a8 8 0 0 0 16 0V7h-3.5v6a4.5 4.5 0 0 1-9 0V7zM4 10h3.5M16.5 10H20M13 2l-3 5.5h3.5L10.5 13" />
+                </svg>
               </button>
               <button
                 type="button"

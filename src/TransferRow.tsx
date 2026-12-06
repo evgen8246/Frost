@@ -1,15 +1,13 @@
 import { useLocale } from './locale'
+import { availableTransferToggle, formatBytes, formatEta, progressPercent, statusText, transferRequest, type Torrent } from './transfers'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowDown, ArrowUp, FileArchive, FolderOpen, Info, ListMinus, Pause, Play, RotateCcw, Trash2 } from 'lucide-react'
+import { FileArchive, FolderOpen, Pause, Play, ShieldCheck, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { adjacentQueuePosition, availableTransferToggle, formatBytes, formatEta, progressPercent, statusText, transferRequest, type Torrent } from './transfers'
 
 const actions = {
   pause: { label: 'Приостановить', icon: Pause },
   resume: { label: 'Возобновить', icon: Play },
-  recheck: { label: 'Перепроверить файлы', icon: RotateCcw },
-  remove: { label: 'Убрать из списка, сохранив файлы', icon: ListMinus },
 } as const
 
 function showConfirmation(element: HTMLDialogElement | null) {
@@ -26,10 +24,8 @@ function designStatus(status: Torrent['status'], percent: number) {
 
 export function TransferRow({
   torrent,
-  queueLength,
   tagColor,
   onError,
-  onDetails,
   openingDialog,
   selected,
   tabStop,
@@ -38,10 +34,8 @@ export function TransferRow({
 }: {
   openingDialog: boolean
   torrent: Torrent
-  queueLength: number
   tagColor?: string
   onError: (error: string) => void
-  onDetails: (id: string) => Promise<void>
   selected: boolean
   tabStop: boolean
   onSelect: (id: string) => void
@@ -136,22 +130,9 @@ export function TransferRow({
 
       {selected && actionHost && createPortal(
         <div className="transfer-actions acts" data-action-torrent-id={torrent.id}>
-          {toggle !== null && (
-            <button
-              className="primary-act"
-              type="button"
-              title={t(actions[toggle].label)}
-              aria-label={t(actions[toggle].label)}
-              disabled={pending}
-              onClick={() => void run(transferRequest(toggle, torrent.id))}
-            >
-              {toggle === 'pause' ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
-              <span>{t(actions[toggle].label)}</span>
-            </button>
-          )}
           <button
-            className="primary-act"
             type="button"
+            data-act="folder"
             aria-label={t('Открыть папку загрузки')}
             title={t('Открыть папку загрузки')}
             disabled={pending}
@@ -162,55 +143,47 @@ export function TransferRow({
           </button>
           <button
             type="button"
-            aria-label={t('Подробности торрента')}
-            title={t('Подробности торрента')}
-            disabled={pending || openingDialog}
-            onClick={() => void onDetails(torrent.id)}
+            data-act="verify"
+            aria-label={t('Перепроверить файлы')}
+            title={t('Проверить хеш')}
+            disabled={pending || torrent.status === 'checking'}
+            onClick={() => void run(transferRequest('recheck', torrent.id))}
           >
-            <Info size={15} aria-hidden="true" />
+            <ShieldCheck size={17} aria-hidden="true" />
           </button>
-          {(['up', 'down'] as const).map(dir => {
-            const position = adjacentQueuePosition(torrent.queuePosition, dir, queueLength)
-            const label = dir === 'up' ? 'Выше в очереди' : 'Ниже в очереди'
-            const Icon = dir === 'up' ? ArrowUp : ArrowDown
-            return (
-              <button
-                key={dir}
-                data-queue-action={dir}
-                type="button"
-                title={t(label)}
-                aria-label={t(label)}
-                disabled={pending || position === null}
-                onClick={() => position !== null && void run({ command: 'move_torrent', args: { id: torrent.id, direction: dir } })}
-              >
-                <Icon size={15} aria-hidden="true" />
-              </button>
-            )
-          })}
-          {(['recheck', 'remove'] as const).map(action => {
-            const { label, icon: Icon } = actions[action]
-            return (
-              <button
-                key={action}
-                type="button"
-                title={t(label)}
-                aria-label={t(label)}
-                disabled={pending || (action === 'recheck' && torrent.status === 'checking')}
-                onClick={() => void run(transferRequest(action, torrent.id))}
-              >
-                <Icon size={15} aria-hidden="true" />
-              </button>
-            )
-          })}
+          {toggle !== null ? (
+            <button
+              type="button"
+              data-act="toggle"
+              title={t(actions[toggle].label)}
+              aria-label={t(actions[toggle].label)}
+              disabled={pending}
+              onClick={() => void run(transferRequest(toggle, torrent.id))}
+            >
+              {toggle === 'pause' ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
+              <span>{t(actions[toggle].label)}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-act="toggle"
+              disabled
+              aria-label={t('Приостановить')}
+            >
+              <Pause size={14} aria-hidden="true" />
+              <span>{t('Приостановить')}</span>
+            </button>
+          )}
           <button
             className="danger-action del"
             type="button"
+            data-act="del"
             aria-label={t('Удалить торрент и файлы')}
-            title={t('Удалить торрент и файлы')}
+            title={t('Удалить торрент')}
             disabled={pending || openingDialog}
             onClick={() => setConfirmDelete(true)}
           >
-            <Trash2 size={15} aria-hidden="true" />
+            <Trash2 size={16} aria-hidden="true" />
           </button>
         </div>,
         actionHost,
@@ -228,8 +201,8 @@ export function TransferRow({
           <h2>{t('Удалить скачанные файлы?')}</h2>
           <p className="torrent-preview-name">
             {language === 'en'
-              ? `Frost will remove “${torrent.name}” from the library and delete its downloaded files from disk.`
-              : `Frost удалит «${torrent.name}» из библиотеки и сотрёт скачанные файлы с диска.`}
+              ? `Choose whether to remove “${torrent.name}” only from the library or also delete its downloaded files from disk.`
+              : `Выберите, убрать ли «${torrent.name}» только из библиотеки или также стереть скачанные файлы с диска.`}
           </p>
           <div className="dialog-actions end">
             <button
@@ -239,6 +212,17 @@ export function TransferRow({
               onClick={event => event.currentTarget.closest('dialog')?.close()}
             >
               {t('Отмена')}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              aria-label={t('Убрать из списка, сохранив файлы')}
+              onClick={event => {
+                event.currentTarget.closest('dialog')?.close()
+                void run(transferRequest('remove', torrent.id))
+              }}
+            >
+              {t('Убрать из списка')}
             </button>
             <button
               type="button"

@@ -1,5 +1,13 @@
 # Результаты проверки Frost
 
+## Frost 1.1.1 (6 декабря 2026 г.)
+
+- Патч-релиз `v1.1.1`: исправлены замечания по макету Liquid Glass и геометрии окна десктопной сборки (убран внешний отступ/рамка вокруг `.shell.win`, удалены лишние кнопки панели инструментов и инспектора, возвращена оригинальная иконка копирования magnet-ссылки, приведены к макету диалог настроек и строка поиска, обновлены E2E-селекторы в `tests/integration/window.smoke.mjs`).
+- Локальная релизная сборка NSIS (`npm.cmd run tauri -- build --bundles nsis -- --locked --offline`):
+  - `Frost_1.1.1_x64-setup.exe`: 6 122 257 байт (5,84 MiB ≤ 30 МБ, Q04), SHA-256 `892349EC47E1DBDB6B8EE40FF482F237F1654275A8FE2CEC2F6EEAFED558D319`.
+  - Release `frost.exe`: 23 128 064 байта, SHA-256 `76A7F7B8F04575016A4139CF4D16FFD6B6F177B22FF0949B8CF8CD8D339FE7E6`.
+- Нативные WebView2 E2E-сценарии на диагностическом `frost.exe` `1.1.1` (`native-smoke.ps1 -UseEdgeDirect`): `appearance`, `torrent actions`, `queue and statistics`, `capacity`, `tray`, `outage`, `UDP`, `DHT`, `PEX`, `IPC selection dialog`, `recovery` (перепрогнан после правки селектора удаления в `window.smoke.mjs`) — PASS (11/11). Локальные кейсы `full disk` (требует прав администратора) и `HTTPS` (интерактивное подтверждение сертификата) проверяются в GitHub Actions `Windows verification`.
+
 ## Frost 1.1.0 (6 декабря 2026 г.)
 
 - Релиз `v1.1.0`: обновление интерфейса Liquid Glass (`frost-design-review.html`) объединено с `main` через [PR #11](https://github.com/evgen8246/Frost/pull/11) (`f689d74`), версия в манифестах и установщике поднята до `1.1.0`.

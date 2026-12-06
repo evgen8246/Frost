@@ -79,6 +79,7 @@ export function AddTorrentDialog(
   return (
     <dialog
       ref={dialog}
+      id="addDlg"
       className="add-dialog"
       aria-labelledby="add-torrent-title"
       onCancel={event => {

@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { Check, ChevronDown, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { saveQueueSettings, type QueueFields, type Settings } from './queueSettings'
 import { defaultAppearance, useLocale, type Appearance, type Language } from './locale'
@@ -30,6 +31,7 @@ export function QueueSettingsDialog({
     downloadLimitKib: '',
     uploadLimitKib: '',
   })
+  const [langMenuOpen, setLangMenuOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -98,34 +100,98 @@ export function QueueSettingsDialog({
       ref={dialog}
       id="setDlg"
       className="add-dialog queue-settings"
-      aria-labelledby="queue-title"
+      aria-labelledby="setT"
+      onClick={event => {
+        const target = event.target as HTMLElement
+        if (target === dialog.current && !saving) {
+          setLangMenuOpen(false)
+          cancel()
+          return
+        }
+        if (!target.closest('#langDd')) setLangMenuOpen(false)
+      }}
       onCancel={event => {
         event.preventDefault()
+        if (langMenuOpen) {
+          setLangMenuOpen(false)
+          return
+        }
         if (!saving) cancel()
       }}
     >
-      <h2 id="queue-title">{t('Настройки')}</h2>
+      <h2 id="setT">
+        <span>{t('Настройки')}</span>
+        <button
+          type="button"
+          className="x"
+          id="setX"
+          style={{ display: 'grid' }}
+          disabled={saving}
+          aria-label={t('Закрыть')}
+          onClick={cancel}
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </h2>
       <form onSubmit={event => { event.preventDefault(); void save() }}>
         <fieldset disabled={!settings || saving}>
           <legend>{t('Оформление')}</legend>
 
           <div className="row2">
             <label htmlFor="appearance-language">{t('Язык')}</label>
-            <select
-              id="appearance-language"
-              className="dd-select"
-              value={appearance.language}
-              onChange={event => previewAppearance({ ...appearance, language: event.target.value as Language })}
-            >
-              <option value="ru" lang="ru">Русский</option>
-              <option value="en" lang="en">English</option>
-            </select>
+            <div className={`dd${langMenuOpen ? ' open' : ''}`} id="langDd">
+              <select
+                id="appearance-language"
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+                value={appearance.language}
+                onChange={event => previewAppearance({ ...appearance, language: event.target.value as Language })}
+              >
+                <option value="ru" lang="ru">Русский</option>
+                <option value="en" lang="en">English</option>
+              </select>
+              <button
+                type="button"
+                className="dd-btn"
+                id="langBtn"
+                aria-haspopup="listbox"
+                aria-expanded={langMenuOpen}
+                aria-label={t('Язык')}
+                onClick={() => setLangMenuOpen(open => !open)}
+              >
+                <span>{appearance.language === 'en' ? 'English' : 'Русский'}</span>
+                <ChevronDown size={13} aria-hidden="true" />
+              </button>
+              <div className="dd-menu" id="langMenu" role="listbox" hidden={!langMenuOpen}>
+                {([
+                  ['ru', 'Русский'],
+                  ['en', 'English'],
+                ] as const).map(([code, label]) => (
+                  <button
+                    key={code}
+                    type="button"
+                    className="dd-opt"
+                    role="option"
+                    aria-selected={appearance.language === code}
+                    onClick={() => {
+                      previewAppearance({ ...appearance, language: code })
+                      setLangMenuOpen(false)
+                    }}
+                  >
+                    <span>{label}</span>
+                    <Check size={13} aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="row2">
             <label htmlFor="appearance-opacity">{t('Непрозрачность')} · {Math.round(appearance.opacity * 100)}%</label>
             <input
               id="appearance-opacity"
+              className="opacity-range"
               type="range"
               min="0"
               max="100"
@@ -250,7 +316,7 @@ export function QueueSettingsDialog({
         </fieldset>
 
         <fieldset disabled={!settings || saving}>
-          <legend>{t('Параллельные загрузки')}</legend>
+          <legend>{t('Загрузки')}</legend>
           <div className="row2">
             <label htmlFor="max-active-downloads">{t('Одновременных загрузок')}</label>
             <div className="step">
@@ -280,10 +346,6 @@ export function QueueSettingsDialog({
               </button>
             </div>
           </div>
-        </fieldset>
-
-        <fieldset disabled={!settings || saving}>
-          <legend>{t('Общие ограничения скорости')}</legend>
           <div className="row2">
             <label htmlFor="download-limit-kib">{t('Загрузка, КиБ/с')}</label>
             <input
@@ -312,28 +374,30 @@ export function QueueSettingsDialog({
               onChange={event => setFields({ ...fields, uploadLimitKib: event.target.value })}
             />
           </div>
-          <p id="speed-hint" className="hint">{t('0 снимает ограничение. Минимальная скорость с ограничением — 16 КиБ/с.')}</p>
+          <p id="speed-hint" className="hint">{t('Минимальная скорость с ограничением — 16 КиБ/с.')}</p>
         </fieldset>
 
         <fieldset disabled={!settings || saving}>
           <legend>{t('Работа в фоне')}</legend>
-          <label className="checkbox-row" htmlFor="autostart">
+          <label className="row2" htmlFor="autostart">
+            <span>{t('Запускать Frost в трее при входе в Windows')}</span>
             <input
               id="autostart"
+              className="sw"
               type="checkbox"
               checked={fields.autostart ?? false}
               onChange={event => setFields({ ...fields, autostart: event.target.checked })}
             />
-            <span>{t('Запускать Frost в трее при входе в Windows')}</span>
           </label>
-          <label className="checkbox-row" htmlFor="notifications">
+          <label className="row2" htmlFor="notifications">
+            <span>{t('Уведомлять о завершении загрузки')}</span>
             <input
               id="notifications"
+              className="sw"
               type="checkbox"
               checked={fields.notifications ?? false}
               onChange={event => setFields({ ...fields, notifications: event.target.checked })}
             />
-            <span>{t('Уведомлять о завершении загрузки')}</span>
           </label>
         </fieldset>
 

@@ -103,7 +103,7 @@ const english: Record<string, string> = {
   'Общие ограничения скорости': 'Global speed limits',
   'Загрузка, КиБ/с': 'Download, KiB/s',
   'Отдача, КиБ/с': 'Upload, KiB/s',
-  '0 снимает ограничение. Минимальная скорость с ограничением — 16 КиБ/с.': 'Use 0 for unlimited speed. The minimum limit is 16 KiB/s.',
+  'Минимальная скорость с ограничением — 16 КиБ/с.': 'The minimum speed limit is 16 KiB/s.',
   'Подробности торрента': 'Torrent details',
   'Не удалось открыть подробности торрента.': 'Could not open torrent details.',
   'Открыть папку загрузки': 'Open download folder',
@@ -173,6 +173,14 @@ const english: Record<string, string> = {
   'Здесь пока пусто. Добавьте первый торрент.': 'Nothing here yet. Add your first torrent.',
   'В этом разделе пусто': 'No torrents in this section',
   'Активные': 'Active',
+  'Загружаются': 'Downloading',
+  'Раздаются': 'Seeding',
+  'Завершены': 'Completed',
+  'На паузе': 'Paused',
+  'Проверить хеш': 'Check hash',
+  'Убрать из списка': 'Remove from list',
+  'Перетащите файл .torrent или нажмите, чтобы выбрать': 'Drop a .torrent file or click to browse',
+  'Новый торрент': 'New torrent',
 }
 
 export function translate(language: Language, text: string) {
