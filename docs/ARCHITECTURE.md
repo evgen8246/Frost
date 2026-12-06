@@ -6,8 +6,8 @@ Frost работает в одном пользовательском проце
 
 | Компонент | Ответственность |
 | --- | --- |
-| React и TypeScript | Фильтры, сортировка, диалоги добавления и удаления, локализация, последний полученный снимок |
-| Tauri | Главное окно, системный трей, уведомления, обработка файлов и Magnet-ссылок, доставка событий |
+| React и TypeScript | Трёхпанельный интерфейс Liquid Glass (`App.tsx`) и всплывающее меню трея (`TrayMenu.tsx`), фильтры, метки, графики, диалоги, локализация, последний снимок |
+| Tauri | Главное окно (`16 px` DirectComposition), предпрогретое окно трея `"tray"`, системный трей, уведомления, обработка файлов и Magnet-ссылок, доставка событий |
 | Менеджер торрентов | Преобразование пути или Magnet-ссылки в метаданные, выбор файлов, очередь и управление дескрипторами движка |
 | librqbit | Обнаружение пиров, обмен данными, проверка частей, дисковый ввод-вывод и сетевые счётчики |
 | SQLite | Настройки, порядок очереди по infohash и явно заданная пауза |
@@ -36,9 +36,10 @@ Frost работает в одном пользовательском проце
 
 | Путь | С чего начать |
 | --- | --- |
-| `src/App.tsx`, `src/library.ts`, `src/transfers.ts` | Подписка на snapshot, состояние React, выборка библиотеки и клиентские типы |
-| `src/*Dialog.tsx`, `src/TransferRow.tsx`, `src/locale.ts` | Добавление, настройки, действия с передачей и тексты RU/EN |
-| `src-tauri/src/main.rs`, `desktop.rs`, `sources.rs` | Запуск Tauri, регистрация команд, окно, трей и входящие источники |
+| `src/App.tsx`, `src/TrayMenu.tsx`, `src/styles.css` | Главный интерфейс Liquid Glass, меню трея (`?view=tray`) и дизайн-токены |
+| `src/library.ts`, `src/transfers.ts`, `src/uiPrefs.ts`, `src/liquidGlass.ts` | Подписка на snapshot, фильтрация/сортировка, метки/настройки UI и 3D-эффекты |
+| `src/*Dialog.tsx`, `src/TransferRow.tsx`, `src/TransferInspector.tsx`, `src/Sparkline.tsx`, `src/SnowCanvas.tsx`, `src/locale.ts` | Диалоги, строки списка, инспектор, графики скорости, снег и тексты RU/EN |
+| `src-tauri/src/main.rs`, `desktop.rs`, `sources.rs`, `build.rs` | Запуск Tauri, команды IPC, окна (`main` и `tray`), ресурсы иконок (`#32512..#32514`) и входящие источники |
 | `src-tauri/src/transfer.rs` и `transfer/{actions,payload,queue}.rs` | Сессия librqbit, операции, проверка содержимого и SQLite |
 | `src-tauri/vendor/` | Локальные версии librqbit и librqbit-core, подключённые из Cargo.toml |
 | `tests/unit/`, `tests/integration/`, `.github/workflows/` | Vitest, локальные пиры, нативный WebDriver и Windows CI |
