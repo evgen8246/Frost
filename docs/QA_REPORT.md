@@ -1,5 +1,13 @@
 # Результаты проверки Frost
 
+## Frost 1.1.0 (6 декабря 2026 г.)
+
+- Релиз `v1.1.0`: обновление интерфейса Liquid Glass (`frost-design-review.html`) объединено с `main` через [PR #11](https://github.com/evgen8246/Frost/pull/11) (`f689d74`), версия в манифестах и установщике поднята до `1.1.0`.
+- Локальная релизная сборка NSIS (`npm.cmd run tauri -- build --bundles nsis -- --locked --offline`):
+  - `Frost_1.1.0_x64-setup.exe`: 6 120 835 байт (5,84 MiB ≤ 30 МБ, Q04), SHA-256 `7B06B630378B3CE6BB03BFF8145E139AE2A243AF3C34D3C5F9D320E705236BF7`.
+  - Release `frost.exe`: 23 128 064 байта, SHA-256 `8979FA4DE0200F4E99D43B956D5F7D26B61E62AFF6900671CA71F07F82C814D3`.
+- Проверки перед выпуском `1.1.0`: `npm.cmd test` — PASS (55/55); `node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs` — PASS (7/7); `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` — PASS (38/38); `Windows verification #88` на `f689d74` ([лог #88](https://github.com/evgen8246/Frost/actions/runs/47646940899)) — `success`.
+
 ## Обновление интерфейса Liquid Glass (ветка `antigravity/frost-design-review`), 6 декабря 2026 г.
 
 - Внедрён новый дизайн из `frost-design-review.html` в React/TypeScript без макетных заглушек, симуляции трафика и редактора разметки (`#revRoot`): ambient-градиенты, «снежная шапка» заголовка с настраиваемым канвасом снегопада (`SnowCanvas.tsx`) и накоплением снега, сворачиваемая боковая панель (`.rail` / `[`), кастомные теги с переименованием/удалением и Undo-уведомлением (`uiPrefs.ts`), живые SVG-спарклайны приёма/отдачи за 60 с и 40 с (`Sparkline.tsx`), переключатель лимита скорости, «Пауза всё / Продолжить всё», сортировка кликом по заголовкам колонок, интерактивное переключение файлов и копирование magnet-ссылки в инспекторе, выбор акцентного цвета, компактный режим и pointer-tracking Liquid Glass hover-эффекты (`liquidGlass.ts`).
