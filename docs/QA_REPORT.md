@@ -1,5 +1,29 @@
 # Результаты проверки Frost
 
+## Обновление интерфейса Liquid Glass (ветка `antigravity/frost-design-review`), 6 декабря 2026 г.
+
+- Внедрён новый дизайн из `frost-design-review.html` в React/TypeScript без макетных заглушек, симуляции трафика и редактора разметки (`#revRoot`): ambient-градиенты, «снежная шапка» заголовка с настраиваемым канвасом снегопада (`SnowCanvas.tsx`) и накоплением снега, сворачиваемая боковая панель (`.rail` / `[`), кастомные теги с переименованием/удалением и Undo-уведомлением (`uiPrefs.ts`), живые SVG-спарклайны приёма/отдачи за 60 с и 40 с (`Sparkline.tsx`), переключатель лимита скорости, «Пауза всё / Продолжить всё», сортировка кликом по заголовкам колонок, интерактивное переключение файлов и копирование magnet-ссылки в инспекторе, выбор акцентного цвета, компактный режим и pointer-tracking Liquid Glass hover-эффекты (`liquidGlass.ts`).
+- Обратная совместимость IPC v1 (`docs/API_CONTRACT.md`) и SQLite (`frost.sqlite3`) сохранена полностью.
+- Среда — Windows 11 Pro x64 26H2 (26300), Node 24.22.0, Rust с MSVC, WebView2 / Edge WebDriver.
+- Локальная релизная сборка NSIS (`npm.cmd run tauri -- build --bundles nsis -- --locked --offline`):
+  - `Frost_1.0.1_x64-setup.exe`: 6 117 888 байт (5,83 MiB ≤ 30 МБ, Q04), SHA-256 `919401C717E6ED5AECADF9AFA5D97857BDCBEE8B5811B9FC430619311099E737`.
+  - Release `frost.exe`: 23 128 064 байта, SHA-256 `2BED323368C1C40D27C3CAB805D7B5C39B2ECA86D06CBAA2AA181E41D2154297`.
+
+| Команда | Результат |
+| --- | --- |
+| `npm.cmd test` | PASS, Vitest 55/55 (10 файлов, включая новые тесты `tests/unit/uiPrefs.test.ts` и `tests/unit/library.test.ts`). |
+| `node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs tests/harness/handoff.test.mjs` | PASS, 8/8. |
+| `npm.cmd run build` | PASS, `tsc --noEmit && vite build`. |
+| `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features qa-controls` | PASS, 38/38. |
+| `cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --features custom-protocol` | PASS. |
+| `cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --features custom-protocol,qa-controls` | PASS. |
+
+- Нативные E2E-сценарии в WebView2 (`native-smoke.ps1 -UseEdgeDirect`):
+  - `appearance`, `torrent actions`, `queue and statistics`, `recovery`, `tray` — PASS после финальных правок CSS/TSX.
+  - `outage`, `capacity` (включая 500 записей и 20 параллельных загрузок), `UDP`, `DHT`, `PEX`, `IPC selection dialog` — PASS на диагностическом EXE новой UI-ветки.
+  - Визуальный и интерактивный аудит через Edge WebDriver на `1100×720` (тёмная и светлая темы, диалог настроек) и `800×500` (светлая тема): `overflowX = 0`, все 3 панели и 8 кнопок действий инспектора видимы, теги/Undo/коллапс/снег/спарклайны/сортировка работают без наложений.
+  - Полный прогон в облачном CI [Windows verification #85](https://github.com/evgen8246/Frost/actions/runs/47645377034) на `50f1c69` прошёл со статусом `success` (`full disk`, `HTTPS`, `tauri-driver`, прямой Edge `DHT` и все шаги сборки/тестов).
+
 ## Frost 1.0.1
 
 - Релиз `v1.0.1` указывает на `5da32e68fd403738d1b338c6eead36ca5fe9717f`. NSIS собран из эквивалентного дерева `1271516` с `npm run tauri -- build --bundles nsis -- --locked`. SHA-256 NSIS `26EB72F550F6AA19FF82C150B356DDE5E563FB5EDA9FFA05B3A0B1BD5802E033`, размер 6 107 632 байта. [Релиз](https://github.com/evgen8246/Frost/releases/tag/v1.0.1)

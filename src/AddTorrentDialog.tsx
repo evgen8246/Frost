@@ -4,11 +4,18 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useRef, useState } from 'react'
 import { selectedFiles, type Details, type Preview, type TorrentSource } from './torrentPreview'
 import { formatBytes } from './transfers'
+import type { FrostTag } from './uiPrefs'
 
-export function AddTorrentDialog(props: ({ source: TorrentSource; preview: Preview } | { details: Details }) & {
-  onClose: () => void
-}) {
-  const { onClose } = props
+export function AddTorrentDialog(
+  props: ({ source: TorrentSource; preview: Preview } | { details: Details }) & {
+    tags?: readonly FrostTag[]
+    hideTags?: boolean
+    initialTagId?: string | null
+    onTagAssigned?: (torrentId: string, tagId: string | null) => void
+    onClose: () => void
+  },
+) {
+  const { onClose, tags = [], hideTags = false, initialTagId = null, onTagAssigned } = props
   const details = 'details' in props ? props.details : null
   const files = 'preview' in props ? props.preview.files : props.details.files
   const name = 'preview' in props ? props.preview.name : props.details.torrent.name
@@ -17,6 +24,7 @@ export function AddTorrentDialog(props: ({ source: TorrentSource; preview: Previ
   const { language, t } = useLocale()
   const [indices, setIndices] = useState(files.filter(file => file.selected).map(file => file.index))
   const [downloadDir, setDownloadDir] = useState<string | null>(null)
+  const [tagId, setTagId] = useState<string | null>(initialTagId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const selection = selectedFiles(files, indices)
@@ -45,15 +53,20 @@ export function AddTorrentDialog(props: ({ source: TorrentSource; preview: Previ
     setBusy(true)
     setError('')
     try {
-      const selectedFiles = selection.map(file => file.index)
+      const chosenFiles = selection.map(file => file.index)
       if ('source' in props) {
         const fromMagnet = props.source.kind === 'magnet'
         await invoke(fromMagnet ? 'add_magnet' : 'add_torrent', {
           [fromMagnet ? 'magnet' : 'path']: props.source.value,
-          downloadDir, selectedFiles, expectedId: props.preview.id,
+          downloadDir,
+          selectedFiles: chosenFiles,
+          expectedId: props.preview.id,
         })
+        if (onTagAssigned && tagId) {
+          onTagAssigned(props.preview.id, tagId)
+        }
       } else {
-        await invoke('set_file_priority', { id: props.details.torrent.id, selectedFiles })
+        await invoke('set_file_priority', { id: props.details.torrent.id, selectedFiles: chosenFiles })
       }
       onClose()
     } catch (cause) {
@@ -64,40 +77,96 @@ export function AddTorrentDialog(props: ({ source: TorrentSource; preview: Previ
   }
 
   return (
-    <dialog ref={dialog} className="add-dialog" aria-labelledby="add-torrent-title" onCancel={event => {
-      event.preventDefault()
-      if (!busy) onClose()
-    }}>
+    <dialog
+      ref={dialog}
+      className="add-dialog"
+      aria-labelledby="add-torrent-title"
+      onCancel={event => {
+        event.preventDefault()
+        if (!busy) onClose()
+      }}
+    >
       <h2 id="add-torrent-title">{t(details ? 'Подробности торрента' : 'Добавить торрент')}</h2>
       <p className="torrent-preview-name">{name}</p>
       <div className="destination">
         <div>
           <strong>{t('Папка назначения')}</strong>
-          <div title={details?.downloadDir ?? downloadDir ?? undefined}>{details?.downloadDir ?? downloadDir ?? t('По умолчанию · Загрузки / Frost')}</div>
+          <div title={details?.downloadDir ?? downloadDir ?? undefined}>
+            {details?.downloadDir ?? downloadDir ?? t('По умолчанию · Загрузки / Frost')}
+          </div>
         </div>
-        {!details && <button className="secondary" type="button" disabled={busy} onClick={() => void chooseFolder()}>{t('Выбрать папку')}</button>}
+        {!details && (
+          <button className="secondary" type="button" disabled={busy} onClick={() => void chooseFolder()}>
+            {t('Выбрать папку')}
+          </button>
+        )}
       </div>
+
+      {!details && !hideTags && tags.length > 0 && (
+        <div className="fld">
+          <span>{t('Метка')}</span>
+          <div className="tgs" role="group" aria-label={t('Метка')}>
+            <button
+              type="button"
+              aria-pressed={!tagId}
+              style={{ '--tc': 'var(--sub)' } as React.CSSProperties}
+              onClick={() => setTagId(null)}
+            >
+              {t('Без метки')}
+            </button>
+            {tags.map(tag => (
+              <button
+                key={tag.id}
+                type="button"
+                aria-pressed={tagId === tag.id}
+                style={{ '--tc': tag.color } as React.CSSProperties}
+                onClick={() => setTagId(tagId === tag.id ? null : tag.id)}
+              >
+                <i className="dot" style={{ width: 8, height: 8 }} aria-hidden="true" />
+                <span>{tag.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <fieldset disabled={busy}>
         <legend>{t('Файлы')}</legend>
         <div className="file-options">
           {files.map(file => (
             <label className="file-option" key={file.index}>
-              <input type="checkbox" checked={indices.includes(file.index)} onChange={event => {
-                const checked = event.currentTarget.checked
-                setIndices(current => checked ? [...current, file.index] : current.filter(index => index !== file.index))
-              }} />
+              <input
+                type="checkbox"
+                checked={indices.includes(file.index)}
+                onChange={event => {
+                  const checked = event.currentTarget.checked
+                  setIndices(current => checked ? [...current, file.index] : current.filter(index => index !== file.index))
+                }}
+              />
               <span title={file.path}>{file.path}</span>
               <span className="file-size">{formatBytes(file.sizeBytes, language)}</span>
             </label>
           ))}
         </div>
       </fieldset>
-      <p className="selection-summary">{t('Выбрано')} {selection.length} {t('из')} {files.length} · {formatBytes(size, language)}</p>
+
+      <p className="selection-summary">
+        {t('Выбрано')} {selection.length} {t('из')} {files.length} · {formatBytes(size, language)}
+      </p>
       {error && <p role="alert" className="error">{t(error)}</p>}
-      <div className="dialog-actions">
-        <button className="secondary" type="button" disabled={busy} onClick={onClose}>{t('Отмена')}</button>
-        <button className="add" type="button" aria-label={t(submitLabel)} disabled={busy || selection.length === 0}
-          onClick={() => void submit()}>{t(submitLabel)}</button>
+      <div className="dialog-actions end">
+        <button className="secondary" type="button" disabled={busy} onClick={onClose}>
+          {t('Отмена')}
+        </button>
+        <button
+          className="add go"
+          type="button"
+          aria-label={t(submitLabel)}
+          disabled={busy || selection.length === 0}
+          onClick={() => void submit()}
+        >
+          {t(submitLabel)}
+        </button>
       </div>
     </dialog>
   )

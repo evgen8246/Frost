@@ -55,4 +55,19 @@ describe('library view', () => {
     expect(adjacentQueuePosition(visible.queuePosition, 'up', queueCount)).toBe(1)
     expect(adjacentQueuePosition(visible.queuePosition, 'down', queueCount)).toBeNull()
   })
+
+  it('filters by custom tag and sorts by name or ETA without breaking existing sorts', () => {
+    const tagged = visibleTorrents(torrents, '', 'all', 'name', true, {
+      tagId: 'linux',
+      torrentTags: { Archive: 'linux', Film: 'linux' },
+    })
+    expect(ids(tagged)).toEqual(['Archive', 'Film'])
+
+    const withEta = [
+      row('Slow', 0, { etaSeconds: 300 }),
+      row('Unknown', 1, { etaSeconds: null }),
+      row('Fast', 2, { etaSeconds: 30 }),
+    ]
+    expect(ids(visibleTorrents(withEta, '', 'all', 'etaSeconds', true))).toEqual(['Fast', 'Slow', 'Unknown'])
+  })
 })
