@@ -22,7 +22,7 @@
   - `appearance`, `torrent actions`, `queue and statistics`, `recovery`, `tray` — PASS после финальных правок CSS/TSX.
   - `outage`, `capacity` (включая 500 записей и 20 параллельных загрузок), `UDP`, `DHT`, `PEX`, `IPC selection dialog` — PASS на диагностическом EXE новой UI-ветки.
   - Визуальный и интерактивный аудит через Edge WebDriver на `1100×720` (тёмная и светлая темы, диалог настроек) и `800×500` (светлая тема): `overflowX = 0`, все 3 панели и 8 кнопок действий инспектора видимы, теги/Undo/коллапс/снег/спарклайны/сортировка работают без наложений.
-  - Локально не запускались: `full disk` (требует прав администратора) и `HTTPS` с `CurrentUser\Root` (блокируется интерактивным системным окном подтверждения сертификата); оба сценария передаются на полную проверку в GitHub Actions `Windows verification`.
+  - Полный прогон в облачном CI [Windows verification #85](https://github.com/evgen8246/Frost/actions/runs/47645377034) на `50f1c69` прошёл со статусом `success` (`full disk`, `HTTPS`, `tauri-driver`, прямой Edge `DHT` и все шаги сборки/тестов).
 
 ## Frost 1.0.1
 

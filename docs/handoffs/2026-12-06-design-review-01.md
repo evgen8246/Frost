@@ -23,8 +23,8 @@
 - `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features qa-controls`: 38/38 PASS.
 - `cargo build --locked --offline --manifest-path src-tauri/Cargo.toml --features custom-protocol` и `--features custom-protocol,qa-controls`: PASS.
 - `tests/integration/native-smoke.ps1 -UseEdgeDirect`: после финальных правок пройдены `appearance`, `torrent actions`, `queue and statistics`, `recovery`, `tray` (до финального косметического CSS-штриха также пройдены `outage`, `capacity`, `UDP`, `DHT`, `PEX`, `IPC selection dialog`).
-- Локально пропущены: `full disk` (требует elevation) и `HTTPS` (диалог подтверждения корневого сертификата `CurrentUser`); проверяются в GitHub Actions CI.
+- [Windows verification #85](https://github.com/evgen8246/Frost/actions/runs/47645377034) на `50f1c69`: полный прогон CI в GitHub Actions (`windows-2022`) прошёл со статусом `success`, включая `tauri-driver`, `full disk`, `HTTPS` и прямой Edge `DHT`.
 
 ## Следующий шаг
 
-- Завершить сборку NSIS-установщика, выполнить публикацию ветки в `origin`, дождаться прохождения `Windows verification` в GitHub Actions и зафиксировать итоги в `main`.
+- Ветка готова к релизной публикации: влить PR в `main`, дождаться прохождения CI на `main` и при публикации нового тега приложить собранный NSIS-установщик.
