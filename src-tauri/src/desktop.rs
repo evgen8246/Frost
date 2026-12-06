@@ -1,10 +1,10 @@
 use crate::transfer::Library;
+use serde::Serialize;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{
-    menu::{Menu, MenuBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, ExitRequestApi, Manager,
+    AppHandle, Emitter, ExitRequestApi, Manager, PhysicalPosition,
 };
 
 use tauri_plugin_dialog::DialogExt;
@@ -122,6 +122,20 @@ async fn run_tray_action(app: &AppHandle, action: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn tray_menu_action(app: AppHandle, action: String) -> Result<(), String> {
+    if let Some(tray) = app.get_webview_window("tray") {
+        let _ = tray.hide();
+    }
+    match action.as_str() {
+        "add" | "settings" => show_window(app.clone()).and_then(|_| {
+            app.emit_to("main", "frost://action", action)
+                .map_err(|e| e.to_string())
+        }),
+        _ => run_tray_action(&app, &action).await,
+    }
+}
+
+#[tauri::command]
 pub async fn qa_tray_action(app: AppHandle, action: String) -> Result<(), String> {
     #[cfg(feature = "qa-controls")]
     {
@@ -143,24 +157,90 @@ pub fn qa_process_id() -> Result<u32, String> {
     }
 }
 
-const TRAY_ITEMS: [(&str, &str, &str); 6] = [
-    ("open", "Открыть Frost", "Open Frost"),
-    ("add", "Добавить торрент", "Add torrent"),
-    ("pause", "Приостановить все", "Pause all"),
-    ("resume", "Возобновить все", "Resume all"),
-    ("settings", "Настройки", "Settings"),
-    ("quit", "Выйти из приложения", "Quit Frost"),
-];
+const TRAY_MENU_WIDTH: f64 = 228.0;
+const TRAY_MENU_HEIGHT: f64 = 240.0;
 
-fn menu_for(app: &AppHandle, english: bool) -> tauri::Result<Menu<tauri::Wry>> {
-    let mut menu = MenuBuilder::new(app);
-    for (id, ru, en) in TRAY_ITEMS {
-        if matches!(id, "pause" | "settings") {
-            menu = menu.separator();
-        }
-        menu = menu.text(id, if english { en } else { ru });
+#[derive(Clone, Serialize)]
+struct TraySyncPayload {
+    language: String,
+    theme: String,
+    opacity: f64,
+}
+
+fn tray_sync_payload(language: &str, theme: &str, opacity: f64) -> TraySyncPayload {
+    TraySyncPayload {
+        language: language.to_owned(),
+        theme: theme.to_owned(),
+        opacity,
     }
-    menu.build()
+}
+
+fn tray_popup_position(
+    cursor_x: i32,
+    cursor_y: i32,
+    popup_w: i32,
+    popup_h: i32,
+    work_x: i32,
+    work_y: i32,
+    work_w: i32,
+    work_h: i32,
+) -> (i32, i32) {
+    let margin = 6;
+    let min_x = work_x + margin;
+    let max_x = (work_x + work_w - popup_w - margin).max(min_x);
+    let min_y = work_y + margin;
+    let max_y = (work_y + work_h - popup_h - margin).max(min_y);
+    let x = (cursor_x - popup_w / 2).clamp(min_x, max_x);
+    let y = (cursor_y - popup_h - 10).clamp(min_y, max_y);
+    (x, y)
+}
+
+fn toggle_tray_menu(app: &AppHandle, cursor: PhysicalPosition<f64>) {
+    let Some(tray_win) = app.get_webview_window("tray") else {
+        return;
+    };
+    if tray_win.is_visible().unwrap_or(false) {
+        let _ = tray_win.hide();
+        return;
+    }
+    let cx = cursor.x.round() as i32;
+    let cy = cursor.y.round() as i32;
+    let monitor = tray_win
+        .available_monitors()
+        .ok()
+        .and_then(|list| {
+            list.into_iter().find(|m| {
+                let p = m.position();
+                let s = m.size();
+                cx >= p.x && cx < p.x + s.width as i32 && cy >= p.y && cy < p.y + s.height as i32
+            })
+        })
+        .or_else(|| tray_win.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let scale = m.scale_factor();
+        let area = m.work_area();
+        let pw = (TRAY_MENU_WIDTH * scale).round() as i32;
+        let ph = (TRAY_MENU_HEIGHT * scale).round() as i32;
+        let (x, y) = tray_popup_position(
+            cx,
+            cy,
+            pw,
+            ph,
+            area.position.x,
+            area.position.y,
+            area.size.width as i32,
+            area.size.height as i32,
+        );
+        let _ = tray_win.set_position(PhysicalPosition::new(x, y));
+    }
+    let settings = app.state::<Library>().settings();
+    let _ = app.emit_to(
+        "tray",
+        "frost://tray-sync",
+        tray_sync_payload(&settings.language, &settings.theme, settings.opacity),
+    );
+    let _ = tray_win.show();
+    let _ = tray_win.set_focus();
 }
 
 fn tooltip(english: bool, count: usize) -> String {
@@ -183,71 +263,92 @@ fn wants_acrylic(opacity: f64, system_enabled: bool) -> bool {
     opacity < 1.0 && system_enabled
 }
 
-fn set_backdrop(window: &tauri::WebviewWindow, enable: bool) -> tauri::Result<()> {
-    use tauri::window::Color;
-    // Keep WebView2 opaque until Windows has accepted the desktop backdrop.
-    if enable && window_vibrancy::apply_acrylic(window, Some((16, 18, 25, 160))).is_ok() {
-        let webview = window.as_ref();
-        // Tao paints an opaque RGB brush even for an alpha-zero background color.
-        webview.window().set_background_color(None)?;
-        webview.set_background_color(Some(Color(0, 0, 0, 0)))
-    } else {
-        window.set_background_color(Some(Color(16, 18, 25, 255)))?;
-        let _ = window_vibrancy::clear_acrylic(window);
-        Ok(())
+#[cfg(windows)]
+fn hide_dwm_border(window: &tauri::WebviewWindow) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+    };
+
+    let Ok(raw_hwnd) = window.as_ref().window().hwnd() else {
+        return;
+    };
+    let hwnd = raw_hwnd.0 as windows_sys::Win32::Foundation::HWND;
+    let color = DWMWA_COLOR_NONE;
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR as u32,
+            &color as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
     }
+}
+
+#[cfg(not(windows))]
+fn hide_dwm_border(_window: &tauri::WebviewWindow) {}
+
+fn set_backdrop(window: &tauri::WebviewWindow, _enable: bool) -> tauri::Result<()> {
+    use tauri::window::Color;
+    // Keep WebView2's DirectComposition surface transparent so CSS border-radius: 16px
+    // renders GPU-antialiased corners without 1-bit GDI jaggies or rectangular DWM plates.
+    let webview = window.as_ref();
+    webview.window().set_background_color(None)?;
+    webview.set_background_color(Some(Color(0, 0, 0, 0)))?;
+    let _ = window_vibrancy::clear_acrylic(window);
+    hide_dwm_border(window);
+    Ok(())
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let initial = app.state::<Library>().settings();
-    let mut menu_english = initial.language == "en";
-    let menu = menu_for(app, menu_english)?;
     let window = app
         .get_webview_window("main")
         .ok_or(tauri::Error::WindowNotFound)?;
     let mut acrylic = wants_acrylic(initial.opacity, system_transparency_enabled());
     set_backdrop(&window, acrylic)?;
+    let tray_window = tauri::WebviewWindowBuilder::new(
+        app,
+        "tray",
+        tauri::WebviewUrl::App("index.html?view=tray".into()),
+    )
+    .title("Frost Tray")
+    .inner_size(TRAY_MENU_WIDTH, TRAY_MENU_HEIGHT)
+    .resizable(false)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .visible(false)
+    .build()?;
+    set_backdrop(&tray_window, false)?;
     let tray = TrayIconBuilder::with_id("frost")
         .icon(
             app.default_window_icon()
                 .ok_or(tauri::Error::AssetNotFound("icon.ico".into()))?
                 .clone(),
         )
-        .menu(&menu)
         .tooltip("Frost")
         .show_menu_on_left_click(false)
-        .on_tray_icon_event(|tray, event| {
-            if matches!(
-                event,
-                TrayIconEvent::Click {
-                    button: MouseButton::Left,
-                    button_state: MouseButtonState::Up,
-                    ..
-                }
-            ) {
+        .on_tray_icon_event(|tray, event| match event {
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } => {
                 let app = tray.app_handle();
+                if let Some(tray_win) = app.get_webview_window("tray") {
+                    let _ = tray_win.hide();
+                }
                 report(app, show_window(app.clone()));
             }
-        })
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => {
-                let result = show_window(app.clone());
-                report(app, result);
-            }
-            action @ ("add" | "settings") => report(
-                app,
-                show_window(app.clone()).and_then(|_| {
-                    app.emit_to("main", "frost://action", action)
-                        .map_err(|e| e.to_string())
-                }),
-            ),
-            action @ ("pause" | "resume" | "quit") => {
-                let app = app.clone();
-                let action = action.to_owned();
-                tauri::async_runtime::spawn(async move {
-                    let result = run_tray_action(&app, &action).await;
-                    report(&app, result);
-                });
+            TrayIconEvent::Click {
+                button: MouseButton::Right,
+                button_state: MouseButtonState::Up,
+                position,
+                ..
+            } => {
+                toggle_tray_menu(tray.app_handle(), position);
             }
             _ => {}
         })
@@ -271,6 +372,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         let mut previous = None;
         let mut last_error = None;
         let mut completed = std::collections::HashSet::new();
+        let mut previous_appearance = (
+            initial.language.clone(),
+            initial.theme.clone(),
+            initial.opacity,
+        );
         loop {
             if *app.state::<Shutdown>().0.lock().unwrap() != ShutdownState::Running {
                 break;
@@ -286,12 +392,18 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             let settings = library.settings();
             let english = settings.language == "en";
             crate::notifications::check(&app, &mut completed, settings.notifications, english);
-            if english != menu_english
-                && menu_for(&app, english)
-                    .and_then(|menu| tray.set_menu(Some(menu)))
-                    .is_ok()
-            {
-                menu_english = english;
+            let appearance = (
+                settings.language.clone(),
+                settings.theme.clone(),
+                settings.opacity,
+            );
+            if appearance != previous_appearance {
+                let _ = app.emit_to(
+                    "tray",
+                    "frost://tray-sync",
+                    tray_sync_payload(&settings.language, &settings.theme, settings.opacity),
+                );
+                previous_appearance = appearance;
             }
             let count = library.active_downloads();
             if previous != Some((english, count))
@@ -324,7 +436,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{qa_process_id, tooltip, wants_acrylic, ShutdownState};
+    use super::{qa_process_id, tooltip, tray_popup_position, wants_acrylic, ShutdownState};
 
     #[test]
     fn process_id_is_only_exposed_in_a_qa_build() {
@@ -358,5 +470,13 @@ mod tests {
     fn status_tooltip_follows_saved_language_even_for_the_same_count() {
         assert_eq!(tooltip(false, 2), "Frost · Активные загрузки: 2");
         assert_eq!(tooltip(true, 2), "Frost · Active downloads: 2");
+    }
+
+    #[test]
+    fn tray_popup_position_stays_inside_work_area() {
+        let (x, y) = tray_popup_position(1850, 1055, 228, 240, 0, 0, 1920, 1032);
+        assert_eq!((x, y), (1686, 786));
+        let (lx, ly) = tray_popup_position(20, 10, 228, 240, 0, 48, 1920, 1032);
+        assert_eq!((lx, ly), (6, 54));
     }
 }

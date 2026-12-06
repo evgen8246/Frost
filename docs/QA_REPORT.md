@@ -1,5 +1,13 @@
 # Результаты проверки Frost
 
+## Frost 1.1.2 (6 декабря 2026 г.)
+
+- Патч-релиз `v1.1.2`: гладкие углы окна `16 px` (DirectComposition WebView2, `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`, `"shadow": false`, `clip-path: inset(0 round 16px)`), уменьшенное фоновое свечение `.blob`, иконка `logo_03` (`#32512`) + светлая/тёмная иконки (`#32513`, `#32514`) в ресурсах `.exe`, `minWidth: 1020`, фиксированная ширина левого бокового меню `196 px`, строго однорядный тулбар с плавным ростом поиска и кнопки `#all`, компактный режим боковой панели при высоте `<= 580 px` и новое окно меню трея `"tray"` (`228×240 px`) в стиле Liquid Glass.
+- Локальная релизная сборка NSIS (`npm.cmd run tauri -- build --bundles nsis -- --locked --offline`):
+  - `Frost_1.1.2_x64-setup.exe`: 6 565 729 байт (6,26 MiB ≤ 30 МБ, Q04), SHA-256 `8494A03A3AF0E34FBC8D4217CEC7DEB08DBCDC9431BA195EA7FAC6705749BF4F`.
+  - Release `frost.exe`: 23 815 168 байт, SHA-256 `6AE61BA495762961E5E3CFA966F6EB38178327332AEF549FED75C34D34B6E81F`.
+- Проверки перед выпуском `1.1.2`: `npm.cmd test` — PASS (55/55); `node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs tests/harness/handoff.test.mjs` — PASS (8/8); `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features qa-controls` — PASS (39/39); нативные WebView2 E2E-сценарии на диагностическом `frost.exe` `1.1.2` (`native-smoke.ps1 -UseEdgeDirect`): `appearance`, `torrent actions`, `queue and statistics`, `capacity`, `recovery`, `tray`, `outage`, `UDP`, `DHT`, `PEX`, `IPC selection dialog` — PASS (11/11).
+
 ## Frost 1.1.1 (6 декабря 2026 г.)
 
 - Патч-релиз `v1.1.1`: исправлены замечания по макету Liquid Glass и геометрии окна десктопной сборки (убран внешний отступ/рамка вокруг `.shell.win`, удалены лишние кнопки панели инструментов и инспектора, возвращена оригинальная иконка копирования magnet-ссылки, приведены к макету диалог настроек и строка поиска, обновлены E2E-селекторы в `tests/integration/window.smoke.mjs`).

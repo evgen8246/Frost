@@ -226,6 +226,23 @@ export function App() {
   useEffect(() => attachLiquidGlassPointerTracking(document), [])
 
   useEffect(() => {
+    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return
+    let active = true
+    const appWindow = getCurrentWindow()
+    const syncMaximized = () => {
+      void appWindow.isMaximized().then(maximized => {
+        if (active) document.documentElement.dataset.maximized = String(maximized)
+      }).catch(() => {})
+    }
+    syncMaximized()
+    const unlisten = appWindow.onResized(syncMaximized)
+    return () => {
+      active = false
+      void unlisten.then(fn => fn()).catch(() => {})
+    }
+  }, [])
+
+  useEffect(() => {
     let active = true
     const subscription = listen<{ torrents: Torrent[]; stats: SessionStats }>('frost://snapshot', ({ payload }) => {
       if (!active) return
@@ -489,17 +506,17 @@ export function App() {
     <LanguageContext.Provider value={language}>
       <div
         className="blob"
-        style={{ width: 620, height: 620, left: -140, top: -180, background: 'var(--b1)' }}
+        style={{ width: 380, height: 380, left: -100, top: -120, background: 'var(--b1)' }}
         aria-hidden="true"
       />
       <div
         className="blob"
-        style={{ width: 560, height: 560, right: -120, bottom: -200, background: 'var(--b2)' }}
+        style={{ width: 340, height: 340, right: -90, bottom: -120, background: 'var(--b2)' }}
         aria-hidden="true"
       />
       <div
         className="blob"
-        style={{ width: 380, height: 380, right: 300, top: 120, background: 'var(--b3)' }}
+        style={{ width: 220, height: 220, right: 240, top: 140, background: 'var(--b3)' }}
         aria-hidden="true"
       />
 
@@ -870,7 +887,7 @@ export function App() {
           {showMagnet && (
             <form
               className="magnet-form"
-              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 18px 0' }}
+              style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 18px 0' }}
               onSubmit={event => {
                 event.preventDefault()
                 const value = magnet.trim()
@@ -881,7 +898,7 @@ export function App() {
               <input
                 id="magnet-source"
                 className="tin"
-                style={{ flex: 1, margin: 0 }}
+                style={{ flex: '1 1 140px', minWidth: 140, margin: 0 }}
                 value={magnet}
                 placeholder="magnet:?xt=urn:btih:…"
                 disabled={adding}

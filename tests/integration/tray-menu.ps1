@@ -72,11 +72,16 @@ if (!$icon) { throw 'The Frost notification icon is unavailable.' }
 Click-Element $icon -Right
 
 $menuClass = [Windows.Automation.PropertyCondition]::new($classProperty, '#32768')
+$trayTitle = [Windows.Automation.PropertyCondition]::new($nameProperty, 'Frost Tray')
 $entry = $null
 for ($attempt = 0; !$entry -and $attempt -lt 30; $attempt++) {
   foreach ($popup in $desktop.FindAll($children, $menuClass)) {
     $entry = $popup.FindFirst($descendants, $labelCondition)
     if ($entry) { break }
+  }
+  if (!$entry) {
+    $trayWin = $desktop.FindFirst($children, $trayTitle)
+    if ($trayWin) { $entry = $trayWin.FindFirst($descendants, $labelCondition) }
   }
   if (!$entry) { Start-Sleep -Milliseconds 200 }
 }

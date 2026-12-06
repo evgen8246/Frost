@@ -106,19 +106,24 @@ fn main() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if should_hide_on_close(window.label()) {
-                    api.prevent_close();
-                    if let Err(error) = window.hide() {
-                        eprintln!("Failed to hide Frost window: {error}");
-                    }
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. }
+                if should_hide_on_close(window.label()) || window.label() == "tray" =>
+            {
+                api.prevent_close();
+                if let Err(error) = window.hide() {
+                    eprintln!("Failed to hide Frost window: {error}");
                 }
             }
+            tauri::WindowEvent::Focused(false) if window.label() == "tray" => {
+                let _ = window.hide();
+            }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             sources::take_pending_sources,
             desktop::shutdown,
+            desktop::tray_menu_action,
             desktop::qa_tray_action,
             desktop::qa_process_id,
             transfer::qa_peer_port,
