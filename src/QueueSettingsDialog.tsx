@@ -93,6 +93,14 @@ export function QueueSettingsDialog({
     onUiPrefs({ ...uiPrefs, [key]: nextValue })
   }
 
+  function toggleGlassOnly() {
+    const nextValue = !uiPrefs.glassOnly
+    onUiPrefs({ ...uiPrefs, glassOnly: nextValue })
+    if (nextValue && appearance.opacity >= 0.99) {
+      previewAppearance({ ...appearance, opacity: 0.78 })
+    }
+  }
+
   const maxActiveNum = Math.max(1, Number.parseInt(fields.maxActiveDownloads || '1', 10) || 1)
 
   return (
@@ -263,6 +271,19 @@ export function QueueSettingsDialog({
               aria-checked={uiPrefs.snow}
               aria-label={t('Анимация снега')}
               onClick={() => togglePref('snow')}
+            />
+          </div>
+
+          <div className="row2">
+            <span>{t('Только матовое стекло')}</span>
+            <button
+              type="button"
+              id="glassOnlySw"
+              className="sw"
+              role="switch"
+              aria-checked={uiPrefs.glassOnly}
+              aria-label={t('Только матовое стекло')}
+              onClick={toggleGlassOnly}
             />
           </div>
         </fieldset>

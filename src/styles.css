@@ -171,6 +171,22 @@ select:focus-visible,
   z-index: 0;
 }
 
+body.glass-only .blob {
+  display: none;
+}
+
+body.glass-only #root {
+  background: transparent;
+}
+
+body.glass-only .shell.win {
+  background: color-mix(in srgb, var(--win) calc(var(--frost-opacity, 1) * 45%), transparent);
+}
+
+body.glass-only .panel {
+  background: color-mix(in srgb, var(--panel) calc(var(--frost-opacity, 1) * 65%), transparent);
+}
+
 .shell.win {
   position: relative;
   z-index: 1;

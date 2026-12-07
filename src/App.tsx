@@ -216,6 +216,7 @@ export function App() {
     body.classList.toggle('compact', uiPrefs.compact)
     body.classList.toggle('rail', uiPrefs.rail)
     body.classList.toggle('no-snow', !uiPrefs.snow)
+    body.classList.toggle('glass-only', uiPrefs.glassOnly)
     body.classList.toggle('no-tags', uiPrefs.hideTags)
     body.classList.toggle('no-itags', uiPrefs.hideInspectorTags)
     body.classList.toggle('no-tr', uiPrefs.hideTraffic)

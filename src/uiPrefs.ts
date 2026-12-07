@@ -33,6 +33,7 @@ export interface UiPrefs {
   compact: boolean
   liveChart: boolean
   snow: boolean
+  glassOnly: boolean
   rail: boolean
   hideTags: boolean
   hideInspectorTags: boolean
@@ -49,6 +50,7 @@ export function defaultUiPrefs(): UiPrefs {
     compact: false,
     liveChart: true,
     snow: false,
+    glassOnly: false,
     rail: false,
     hideTags: false,
     hideInspectorTags: false,
@@ -112,6 +114,7 @@ export function loadUiPrefs(storage?: Pick<Storage, 'getItem'>): UiPrefs {
       compact: Boolean(parsed.compact),
       liveChart: parsed.liveChart === undefined ? defaults.liveChart : Boolean(parsed.liveChart),
       snow: Boolean(parsed.snow),
+      glassOnly: Boolean(parsed.glassOnly),
       rail: Boolean(parsed.rail),
       hideTags: Boolean(parsed.hideTags),
       hideInspectorTags: Boolean(parsed.hideInspectorTags),

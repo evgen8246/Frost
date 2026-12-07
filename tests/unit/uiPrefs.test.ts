@@ -18,6 +18,7 @@ describe('uiPrefs and sparkline helpers', () => {
       accent: 99,
       compact: true,
       snow: true,
+      glassOnly: true,
       tags: [{ id: 't1', name: '  Linux   ISO  ', color: 'invalid' }],
       torrentTags: { a: 't1', b: 'missing-tag' },
       lastLimits: { downloadLimitBps: 500000, uploadLimitBps: -10 },
@@ -27,6 +28,7 @@ describe('uiPrefs and sparkline helpers', () => {
     expect(loaded.accent).toBe(0)
     expect(loaded.compact).toBe(true)
     expect(loaded.snow).toBe(true)
+    expect(loaded.glassOnly).toBe(true)
     expect(loaded.liveChart).toBe(true)
     expect(loaded.tags).toEqual([{ id: 't1', name: 'Linux ISO', color: '#ff9f0a' }])
     expect(loaded.torrentTags).toEqual({ a: 't1' })

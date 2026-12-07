@@ -2,10 +2,10 @@
 
 ## Frost 1.1.3 (7 декабря 2026 г.)
 
-- Патч-релиз `v1.1.3`: в раздел «Файлы» (`#ifiles`) правого инспектора добавлены пофайловые прогресс-бары `.fl .trk` (из `handle.stats().file_progress` в `librqbit` через `TorrentFile.downloadedBytes`, с живым обновлением во время загрузки) и кнопка паузы/возобновления `.fl-act` (`24×24 px`) на каждом файле.
+- Патч-релиз `v1.1.3`: в раздел «Файлы» (`#ifiles`) правого инспектора добавлены пофайловые прогресс-бары `.fl .trk` (из `handle.stats().file_progress` в `librqbit` через `TorrentFile.downloadedBytes`, с живым обновлением во время загрузки) и кнопка паузы/возобновления `.fl-act` (`24×24 px`) на каждом файле, а в раздел «Оформление» настроек добавлен переключатель «Только матовое стекло» (`#glassOnlySw`, `body.glass-only`).
 - Локальная релизная сборка NSIS (`npm.cmd exec tauri -- build -- --locked --offline`):
-  - `Frost_1.1.3_x64-setup.exe`: 6 568 361 байт (6,26 MiB ≤ 30 МБ, Q04), SHA-256 `D5E815509CB057B81FADA076130DF3B1F4B6254A57072E359885B966437FCBF6`.
-  - Release `frost.exe`: 23 816 192 байта, SHA-256 `E6F213C4B202A8CC7A9B3AA807693148D82E59BA7DBF6AD5D0FA51A46FACF3C2`.
+  - `Frost_1.1.3_x64-setup.exe`: 6 567 547 байт (6,26 MiB ≤ 30 МБ, Q04), SHA-256 `45EDFA486A227FE9614EBEB5ECAE175A1BC966F6B30023AB77B701FC59AF1371`.
+  - Release `frost.exe`: 23 816 192 байта, SHA-256 `BFEADFD74758063BEC614B9492C93015FB25E4746CC3CED406A495000482266C`.
 - Проверки перед выпуском `1.1.3`: `npm.cmd test` — PASS (56/56); `node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs tests/harness/handoff.test.mjs` — PASS (8/8); `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features qa-controls` — PASS (40/40); нативные WebView2 E2E-сценарии на диагностическом `frost.exe` (`native-smoke.ps1 -UseEdgeDirect`): `appearance`, `torrent actions` (включая проверку `#ifiles .fl .trk .bar` и `#ifiles .fl .fl-act`), `queue and statistics`, `capacity`, `recovery`, `tray`, `outage`, `UDP`, `DHT`, `PEX`, `IPC selection dialog` — PASS (11/11).
 
 ## Frost 1.1.2 (6 декабря 2026 г.)

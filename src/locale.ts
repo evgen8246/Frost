@@ -144,6 +144,7 @@ const english: Record<string, string> = {
   'не задан': 'off',
   'КиБ/с': 'KiB/s',
   'Анимация снега': 'Snow animation',
+  'Только матовое стекло': 'Frosted glass only',
   'Акцентный цвет': 'Accent color',
   'Компактный список': 'Compact list',
   'Визуализация графика загрузки': 'Live speed chart',
