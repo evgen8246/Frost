@@ -1,10 +1,10 @@
 import { invoke } from '@tauri-apps/api/core'
-import { X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Pause, Play, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocale } from './locale'
 import { Sparkline } from './Sparkline'
 import type { Details } from './torrentPreview'
-import { formatBytes, formatEta, progressPercent, statusText, type Torrent } from './transfers'
+import { fileProgressPercent, formatBytes, formatEta, progressPercent, statusText, type Torrent } from './transfers'
 import type { FrostTag } from './uiPrefs'
 
 function inspectorStatus(torrent: Torrent, percent: number) {
@@ -46,21 +46,43 @@ export function TransferInspector({
 }) {
   const { t, language } = useLocale()
   const id = torrent?.id
+  const downloadedBytes = torrent?.downloadedBytes
+  const status = torrent?.status
   const [filesState, setFilesState] = useState<{ id: string; result: Details | null }>()
   const [updatingFiles, setUpdatingFiles] = useState(false)
+  const inFlightIdRef = useRef<string | null>(null)
+  const pendingRefreshRef = useRef(false)
 
   useEffect(() => {
     if (!id || detailsOpen) return
     let active = true
-    void invoke<Details>('get_torrent_details', { id })
-      .then(result => {
-        if (active) setFilesState({ id, result })
-      })
-      .catch(() => {
-        if (active) setFilesState({ id, result: null })
-      })
+    const loadDetails = () => {
+      if (inFlightIdRef.current === id) {
+        pendingRefreshRef.current = true
+        return
+      }
+      inFlightIdRef.current = id
+      pendingRefreshRef.current = false
+      void invoke<Details>('get_torrent_details', { id })
+        .then(result => {
+          if (active) setFilesState({ id, result })
+        })
+        .catch(() => {
+          if (active) setFilesState(prev => (prev?.id === id ? prev : { id, result: null }))
+        })
+        .finally(() => {
+          if (inFlightIdRef.current === id) {
+            inFlightIdRef.current = null
+            if (active && pendingRefreshRef.current) {
+              pendingRefreshRef.current = false
+              loadDetails()
+            }
+          }
+        })
+    }
+    loadDetails()
     return () => { active = false }
-  }, [id, detailsOpen])
+  }, [id, detailsOpen, downloadedBytes, status])
 
   function rate(bytes: number) {
     return bytes > 0 ? `${formatBytes(bytes, language)}/${t('с')}` : '—'
@@ -237,11 +259,25 @@ export function TransferInspector({
               <div>
                 {fileState.result.files.map(file => {
                   const disableToggle = updatingFiles || torrent.status === 'checking' || (file.selected && selectedFileCount <= 1)
+                  const fileDownloaded = file.downloadedBytes ?? 0
+                  const filePercent = fileProgressPercent(fileDownloaded, file.sizeBytes)
+                  const fileStatus = !file.selected
+                    ? 'paused'
+                    : filePercent >= 100
+                      ? 'done'
+                      : torrent.status === 'error'
+                        ? 'error'
+                        : torrent.status === 'paused'
+                          ? 'paused'
+                          : 'down'
+                  const fileRunning = file.selected && torrent.status === 'downloading' && filePercent < 100
+                  const toggleLabel = t(file.selected ? 'Приостановить файл' : 'Возобновить файл')
                   return (
                     <div
                       key={file.index}
-                      className={`fl${file.selected ? '' : ' off'}`}
-                      title={`${file.path} · ${formatBytes(file.sizeBytes, language)}`}
+                      className={`fl${file.selected ? '' : ' off'}${fileRunning ? ' run' : ''}`}
+                      data-st={fileStatus}
+                      title={`${file.path} · ${formatBytes(file.sizeBytes, language)} (${filePercent}%)`}
                     >
                       <input
                         type="checkbox"
@@ -254,9 +290,24 @@ export function TransferInspector({
                         {file.path}
                       </label>
                       <em>
-                        {formatBytes(file.sizeBytes, language)}
+                        {fileDownloaded > 0 && fileDownloaded < file.sizeBytes
+                          ? `${formatBytes(fileDownloaded, language)} / ${formatBytes(file.sizeBytes, language)} · ${filePercent}%`
+                          : `${formatBytes(file.sizeBytes, language)} · ${filePercent}%`}
                         {!file.selected ? ` · ${language === 'en' ? 'skipped' : 'пропущен'}` : ''}
                       </em>
+                      <span className="trk" aria-hidden="true">
+                        <i className="bar" style={{ width: `${filePercent}%` }} />
+                      </span>
+                      <button
+                        type="button"
+                        className="fl-act"
+                        aria-label={toggleLabel}
+                        title={toggleLabel}
+                        disabled={disableToggle}
+                        onClick={() => void toggleFileSelection(file.index, !file.selected)}
+                      >
+                        {file.selected ? <Pause size={12} aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
+                      </button>
                     </div>
                   )
                 })}

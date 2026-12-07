@@ -20,7 +20,7 @@ type Torrent = {
   queuePosition: number | null // Индекс с нуля для move_torrent. В очереди checking, downloading, queued и paused при downloadedBytes < totalBytes. Вне очереди null.
   error: string | null
 }
-type TorrentFile = { index: number; path: string; sizeBytes: number; selected: boolean }
+type TorrentFile = { index: number; path: string; sizeBytes: number; downloadedBytes?: number; selected: boolean }
 type Preview = { id: string; name: string; files: TorrentFile[] }
 type Details = { torrent: Torrent; files: TorrentFile[]; downloadDir: string }
 type Settings = {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adjacentQueuePosition, availableTransferToggle, queueLength, formatBytes, formatEta, progressPercent, transferRequest } from '../../src/transfers'
+import { adjacentQueuePosition, availableTransferToggle, fileProgressPercent, queueLength, formatBytes, formatEta, progressPercent, transferRequest } from '../../src/transfers'
 
 describe('transfer display', () => {
   it('distinguishes an unknown ETA from zero and displays hours', () => {
@@ -36,6 +36,15 @@ describe('transfer display', () => {
   it('preserves complete progress when a seed is paused', () => {
     expect(progressPercent({ downloadedBytes: 10, totalBytes: 10, status: 'paused' })).toBe(100)
     expect(progressPercent({ downloadedBytes: 6, totalBytes: 10, status: 'paused' })).toBe(60)
+  })
+
+  it('computes per-file progress percentages without exceeding 100%', () => {
+    expect(fileProgressPercent(0, 100)).toBe(0)
+    expect(fileProgressPercent(45, 100)).toBe(45)
+    expect(fileProgressPercent(999, 1000)).toBe(99)
+    expect(fileProgressPercent(100, 100)).toBe(100)
+    expect(fileProgressPercent(120, 100)).toBe(100)
+    expect(fileProgressPercent(0, 0)).toBe(100)
   })
 
   it('offers pause or resume only for suitable engine states', () => {

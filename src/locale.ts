@@ -77,6 +77,8 @@ const english: Record<string, string> = {
   'Не удалось выбрать папку.': 'Could not choose a folder.',
   'Приостановить': 'Pause',
   'Возобновить': 'Resume',
+  'Приостановить файл': 'Pause file',
+  'Возобновить файл': 'Resume file',
   'Перепроверить файлы': 'Recheck files',
   'Убрать из списка, сохранив файлы': 'Remove from list and keep files',
   'Не удалось выполнить действие.': 'Could not perform the action.',

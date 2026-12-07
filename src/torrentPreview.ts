@@ -1,6 +1,12 @@
 import type { Torrent } from './transfers'
 
-export type TorrentFile = { index: number; path: string; sizeBytes: number; selected: boolean }
+export type TorrentFile = {
+  index: number
+  path: string
+  sizeBytes: number
+  downloadedBytes?: number
+  selected: boolean
+}
 export type Preview = { id: string; name: string; files: TorrentFile[] }
 export type Details = { torrent: Torrent; files: TorrentFile[]; downloadDir: string }
 export type TorrentSource = { kind: 'file' | 'magnet'; value: string }

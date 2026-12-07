@@ -474,7 +474,7 @@ async function verifySelection() {
     const preview = await invoke('inspect_torrent', { source: metadata })
     assert.equal(preview.id, swarm.id)
     assert.deepEqual(preview.files, swarm.files.map((file, index) => ({
-      index, path: file.name, sizeBytes: file.bytes.length, selected: true,
+      index, path: file.name, sizeBytes: file.bytes.length, downloadedBytes: 0, selected: true,
     })))
     const args = { path: metadata, downloadDir: folder, expectedId: preview.id, selectedFiles: [1] }
     assert.match((await invoke('add_torrent', { ...args, selectedFiles: [] })).error, /хотя бы один/)
@@ -520,9 +520,11 @@ async function verifySelection() {
     assert.match((await invoke('set_file_priority', { id, selectedFiles: [2] })).error, /нет в торренте/)
     await waitUntil(() => execute('return document.querySelectorAll("#ifiles input[type=checkbox]").length === 2'),
       'inspector file checkboxes became available')
-    await execute('document.querySelectorAll("#ifiles input[type=checkbox]")[0].click()')
+    await waitUntil(() => execute('return document.querySelectorAll("#ifiles .fl .trk .bar").length === 2 && document.querySelectorAll("#ifiles .fl .fl-act").length === 2'),
+      'inspector file progress bars and pause buttons are rendered')
+    await execute('document.querySelectorAll("#ifiles .fl .fl-act")[0].click()')
     await waitUntil(async () => (await details()).files.map(file => file.selected).join() === 'true,true',
-      'checking first file persisted in inspector')
+      'resuming first file via per-file button persisted in inspector')
     await execute('document.querySelectorAll("#ifiles input[type=checkbox]")[1].click()')
     await waitUntil(async () => (await details()).files.map(file => file.selected).join() === 'true,false',
       'saved file selection is reflected in details')

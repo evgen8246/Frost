@@ -237,6 +237,7 @@ mod tests {
                 index,
                 path: path.to_string(),
                 size_bytes: 1,
+                downloaded_bytes: 0,
                 selected: true,
             })
             .collect();
@@ -270,6 +271,7 @@ mod tests {
             index: 0,
             path: "sub/nested/item.bin".into(),
             size_bytes: 1,
+            downloaded_bytes: 0,
             selected: true,
         }];
         let payload = Payload::open(&folder, &id, &files, true).unwrap();

@@ -455,6 +455,7 @@ struct TorrentFile {
     index: usize,
     path: String,
     size_bytes: u64,
+    downloaded_bytes: u64,
     selected: bool,
 }
 
@@ -487,12 +488,21 @@ impl Library {
             .into_iter()
             .find(|row| row.id == handle.info_hash().as_string())
             .ok_or("Торрент не найден.")?;
+        let stats = handle.stats();
         let mut files = torrent_files(&handle)?;
-        if let Some(selection) = handle.only_files() {
-            let selection: HashSet<_> = selection.into_iter().collect();
-            for file in &mut files {
+        let selection = handle
+            .only_files()
+            .map(|items| items.into_iter().collect::<HashSet<_>>());
+        for file in &mut files {
+            if let Some(selection) = &selection {
                 file.selected = selection.contains(&file.index);
             }
+            let raw_progress = stats.file_progress.get(file.index).copied().unwrap_or(0);
+            file.downloaded_bytes = if torrent.status == "seeding" && file.selected {
+                file.size_bytes
+            } else {
+                raw_progress.min(file.size_bytes)
+            };
         }
         Ok(Details {
             torrent,
@@ -808,7 +818,7 @@ fn validated_files(info: TorrentMetaV1Info<ByteBuf<'_>>) -> Result<Vec<TorrentFi
             folders.insert(folder.to_owned());
         }
         if !entry.attrs().padding {
-            preview.push(TorrentFile { index, path: relative_path, size_bytes: entry.len, selected: true });
+            preview.push(TorrentFile { index, path: relative_path, size_bytes: entry.len, downloaded_bytes: 0, selected: true });
         }
     }
     if preview.is_empty() { return Err("Торрент не содержит файлов.".into()); }
@@ -848,8 +858,8 @@ mod tests {
     #[test]
     fn selects_engine_indices_even_when_padding_is_hidden() {
         let files = [
-            TorrentFile { index: 0, path: "a.bin".into(), size_bytes: 1, selected: true },
-            TorrentFile { index: 2, path: "b.bin".into(), size_bytes: 2, selected: true },
+            TorrentFile { index: 0, path: "a.bin".into(), size_bytes: 1, downloaded_bytes: 0, selected: true },
+            TorrentFile { index: 2, path: "b.bin".into(), size_bytes: 2, downloaded_bytes: 0, selected: true },
         ];
         assert_eq!(selected_indices(&files, None).unwrap(), [0, 2]);
         assert_eq!(selected_indices(&files, Some(vec![2, 2])).unwrap(), [2]);
@@ -1011,5 +1021,27 @@ mod tests {
         for name in ["ubuntu.iso", "данные.bin", "LPT10.dat", "NUL-view.txt", ".hidden"] {
             assert!(valid_component(name), "{name:?}");
         }
+    }
+
+    #[test]
+    fn details_include_per_file_downloaded_bytes() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("frost-file-progress-{}-{nonce}", std::process::id()));
+        tauri::async_runtime::block_on(async {
+            let library = Library::new(root.join("downloads"), root.join("state")).await.unwrap();
+            let metadata = b"d4:infod5:filesld6:lengthi5e4:pathl5:a.bineed6:lengthi7e4:pathl5:b.bineee4:name5:group12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxee";
+            let transfer = super::add_bytes(&library, metadata.to_vec(), None, Some(vec![0]), None, None).await.unwrap();
+            let id = super::parse_id(&transfer.id).unwrap();
+            library.session.get(id.into()).unwrap().wait_until_initialized().await.unwrap();
+            let details = library.details(&transfer.id).unwrap();
+            assert_eq!(details.files.len(), 2);
+            assert_eq!(details.files[0].downloaded_bytes, 0);
+            assert_eq!(details.files[1].downloaded_bytes, 0);
+            assert!(details.files[0].selected);
+            assert!(!details.files[1].selected);
+            library.stop().await;
+        });
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

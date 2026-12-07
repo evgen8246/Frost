@@ -45,6 +45,12 @@ export function progressPercent(torrent: Pick<Torrent, 'totalBytes' | 'downloade
   return Math.min(99, Math.floor(100 * torrent.downloadedBytes / torrent.totalBytes))
 }
 
+export function fileProgressPercent(downloadedBytes: number, sizeBytes: number) {
+  if (sizeBytes <= 0) return 100
+  if (downloadedBytes >= sizeBytes) return 100
+  return Math.max(0, Math.min(99, Math.floor(100 * downloadedBytes / sizeBytes)))
+}
+
 export function availableTransferToggle(status: Torrent['status']) {
   if (status === 'paused') return 'resume'
   if (status === 'downloading' || status === 'seeding' || status === 'queued') return 'pause'

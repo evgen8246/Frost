@@ -8,9 +8,9 @@ Frost разрабатывается как торрент-клиент для W
 
 Крестик скрывает окно, а передачи продолжаются. Через значок Frost в области уведомлений можно снова открыть окно, добавить торрент, приостановить или возобновить все передачи. Для завершения работы выберите **Выйти из приложения**.
 
-## Скачать Frost 1.1.2
+## Скачать Frost 1.1.3
 
-Frost 1.1.2 для Windows 10/11 x64: дизайн Liquid Glass со скруглёнными углами `16 px`, меню трея в стиле клиента, новой иконкой и плавной адаптивностью. [Установщик NSIS](https://github.com/evgen8246/Frost/releases/download/v1.1.2/Frost_1.1.2_x64-setup.exe) · [SHA-256](https://github.com/evgen8246/Frost/releases/download/v1.1.2/Frost_1.1.2_x64-setup.exe.sha256) · [GitHub Release](https://github.com/evgen8246/Frost/releases/tag/v1.1.2)
+Frost 1.1.3 для Windows 10/11 x64: дизайн Liquid Glass со скруглёнными углами `16 px`, меню трея в стиле клиента, пофайловыми прогресс-барами и кнопкой паузы на каждом файле. [Установщик NSIS](https://github.com/evgen8246/Frost/releases/download/v1.1.3/Frost_1.1.3_x64-setup.exe) · [SHA-256](https://github.com/evgen8246/Frost/releases/download/v1.1.3/Frost_1.1.3_x64-setup.exe.sha256) · [GitHub Release](https://github.com/evgen8246/Frost/releases/tag/v1.1.3)
 
 ## Сборка
 
