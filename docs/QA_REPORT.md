@@ -3,7 +3,7 @@
 ## Frost 1.1.4 (7 декабря 2026 г.)
 
 - Патч-релиз `v1.1.4`:
-  - Режим «Только матовое стекло» (`#glassOnlySw`, `body.glass-only`): нативный `window_vibrancy::apply_acrylic(window, None)` + `DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND` (`8 px`), микрозернистость `2.8%`, зафиксированные пресеты для тёмной (`#0a0d16` 70%, `#dbfff4` 11%, `rimOpacity` 10%, без курсорных бликов) и светлой (`#ffffff` 32% / 44%) тем.
+  - Режим «Frosted Glass» (`#glassOnlySw`, `body.glass-only`): нативный `window_vibrancy::apply_acrylic(window, None)` + `DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND` (`8 px`), микрозернистость `2.8%`, зафиксированные пресеты для тёмной (`#0a0d16` 70%, `#dbfff4` 11%, `rimOpacity` 10%, без курсорных бликов) и светлой (`#ffffff` 32% / 44%) тем.
   - Встроенный редактор `.glass-customizer` в настройках (непрозрачность окна, зернистость, цвета окна/панелей/акцентов 1 и 2, кнопка «Сбросить»); удалён старый слайдер непрозрачности из UI настроек.
   - Исправлено позиционирование `.snowc`/`.snowcap` при `glass-only`; добавлен dev-стенд предпросмотра (`src/previewMock.ts`) и `optimizeDeps.entries` в `vite.config.ts`.
 - Локальная релизная сборка NSIS (`npm.cmd exec tauri -- build -- --locked --offline`):
@@ -13,7 +13,7 @@
 
 ## Frost 1.1.3 (7 декабря 2026 г.)
 
-- Патч-релиз `v1.1.3`: в раздел «Файлы» (`#ifiles`) правого инспектора добавлены пофайловые прогресс-бары `.fl .trk` (из `handle.stats().file_progress` в `librqbit` через `TorrentFile.downloadedBytes`, с живым обновлением во время загрузки) и кнопка паузы/возобновления `.fl-act` (`24×24 px`) на каждом файле, а в раздел «Оформление» настроек добавлен переключатель «Только матовое стекло» (`#glassOnlySw`, `body.glass-only`).
+- Патч-релиз `v1.1.3`: в раздел «Файлы» (`#ifiles`) правого инспектора добавлены пофайловые прогресс-бары `.fl .trk` (из `handle.stats().file_progress` в `librqbit` через `TorrentFile.downloadedBytes`, с живым обновлением во время загрузки) и кнопка паузы/возобновления `.fl-act` (`24×24 px`) на каждом файле, а в раздел «Оформление» настроек добавлен переключатель «Frosted Glass» (`#glassOnlySw`, `body.glass-only`).
 - Локальная релизная сборка NSIS (`npm.cmd exec tauri -- build -- --locked --offline`):
   - `Frost_1.1.3_x64-setup.exe`: 6 567 547 байт (6,26 MiB ≤ 30 МБ, Q04), SHA-256 `45EDFA486A227FE9614EBEB5ECAE175A1BC966F6B30023AB77B701FC59AF1371`.
   - Release `frost.exe`: 23 816 192 байта, SHA-256 `BFEADFD74758063BEC614B9492C93015FB25E4746CC3CED406A495000482266C`.

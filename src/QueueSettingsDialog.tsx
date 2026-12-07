@@ -276,14 +276,14 @@ export function QueueSettingsDialog({
           </div>
 
           <div className="row2">
-            <span>{t('Только матовое стекло')}</span>
+            <span>{t('Frosted Glass')}</span>
             <button
               type="button"
               id="glassOnlySw"
               className="sw"
               role="switch"
               aria-checked={uiPrefs.glassOnly}
-              aria-label={t('Только матовое стекло')}
+              aria-label={t('Frosted Glass')}
               onClick={toggleGlassOnly}
             />
           </div>

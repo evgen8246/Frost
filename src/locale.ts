@@ -143,7 +143,7 @@ const english: Record<string, string> = {
   'не задан': 'off',
   'КиБ/с': 'KiB/s',
   'Анимация снега': 'Snow animation',
-  'Только матовое стекло': 'Frosted glass only',
+  'Frosted Glass': 'Frosted Glass',
   'Непрозрачность окна': 'Window opacity',
   'Матовость (зернистость)': 'Surface grain',
   'Фон окна': 'Window tint',
