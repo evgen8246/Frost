@@ -33,12 +33,12 @@
 
 ---
 
-## Скачать Frost 1.1.4
+## Скачать Frost 1.1.5
 
 Актуальная версия для **Windows 10/11 x64**:
-- [Установщик NSIS (`Frost_1.1.4_x64-setup.exe`, 6,27 MiB)](https://github.com/evgen8246/Frost/releases/download/v1.1.4/Frost_1.1.4_x64-setup.exe)
-- [Контрольная сумма SHA-256](https://github.com/evgen8246/Frost/releases/download/v1.1.4/Frost_1.1.4_x64-setup.exe.sha256)
-- [Страница релиза `v1.1.4`](https://github.com/evgen8246/Frost/releases/tag/v1.1.4) · [История изменений](CHANGELOG.md)
+- [Установщик NSIS (`Frost_1.1.5_x64-setup.exe`, 6,27 MiB)](https://github.com/evgen8246/Frost/releases/download/v1.1.5/Frost_1.1.5_x64-setup.exe)
+- [Контрольная сумма SHA-256](https://github.com/evgen8246/Frost/releases/download/v1.1.5/Frost_1.1.5_x64-setup.exe.sha256)
+- [Страница релиза `v1.1.5`](https://github.com/evgen8246/Frost/releases/tag/v1.1.5) · [История изменений](CHANGELOG.md)
 
 ---
 

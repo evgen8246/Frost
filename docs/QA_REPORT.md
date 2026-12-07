@@ -1,5 +1,13 @@
 # Результаты проверки Frost
 
+## Frost 1.1.5 (7 декабря 2026 г.)
+
+- Патч-релиз `v1.1.5`: в собранном клиенте и локализации закреплено переименование переключателя в «Frosted Glass» ([QueueSettingsDialog.tsx](../src/QueueSettingsDialog.tsx), [locale.ts](../src/locale.ts)), а также обновлён [README.md](../README.md) со скриншотами тёмной, светлой и Frosted Glass тем.
+- Локальная релизная сборка NSIS (`npm.cmd exec tauri -- build -- --locked --offline`):
+  - `Frost_1.1.5_x64-setup.exe`: 6 576 019 байт (6,27 MiB ≤ 30 МБ, Q04), SHA-256 `7FE7ABFB5E638F505D14A84EF50B466506EB969346C83434AEA096B721B73858`.
+  - Release `frost.exe`: 23 821 824 байта, SHA-256 `33BFB57F434D0DBFBCEC5BCEE398F184D5C64AF4C6A899BB57180CFF8DAD5124`.
+- Проверки перед выпуском `1.1.5`: `npm.cmd test` — PASS (56/56); `node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs tests/harness/handoff.test.mjs` — PASS (8/8); `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features qa-controls` — PASS (40/40).
+
 ## Frost 1.1.4 (7 декабря 2026 г.)
 
 - Патч-релиз `v1.1.4`:

@@ -1,7 +1,7 @@
 # Graph Report - Frost  (2026-12-07)
 
 ## Corpus Check
-- 257 files · ~160,028 words
+- 257 files · ~160,237 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 21 file(s) not represented in the graph (top: (none) 5, .exe 3, .ico 3)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `8e178b0e`
+- Built from commit: `526a7af0`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -635,7 +635,7 @@ Nodes (3): frost, librqbit, librqbit-core
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `ValidPieceIndex` connect `Lengths` to `lengths.rs`, `PeerHandler`, `super`, `TorrentStateLive`, `TorrentStorage`, `pathbuf`, `torrent_state/streaming.rs`, `.manage_peer`, `ChunkTracker`, `TimingStorage<U>`, `write_through_cache.rs`, `InMemoryExampleStorage`, `LivePeerState`, `file_ops.rs`, `PeerStates`, `live/mod.rs`, `piece_tracker.rs`?**
-  _High betweenness centrality (0.030) - this node is a cross-community bridge._
+  _High betweenness centrality (0.029) - this node is a cross-community bridge._
 - **Are the 4 inferred relationships involving `TorrentStateLive` (e.g. with `.live()` and `.live_wait_initializing()`) actually correct?**
   _`TorrentStateLive` has 4 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `frost`, `Running`, `Stopping` to the rest of the system?**
@@ -643,7 +643,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `mse/mod.rs` be split into smaller, more focused modules?**
   _Cohesion score 0.053776079929473995 - nodes in this community are weakly interconnected._
 - **Why does `Session` connect `Session` to `transfer.rs`, `e2e.rs`, `BitV`, `session.rs`, `ip_ranges.rs`, `TorrentIdOrHash`, `json.rs`, `librqbit/src/lib.rs`, `StorageFactory`, `upnp_server_adapter.rs`, `torrent_state/mod.rs`, `api.rs`, `actions.rs`, `SpeedEstimator`, `ManagedTorrentShared`, `stream_connect.rs`, `watch.rs`, `arc`, `simulate_traffic.rs`, `.add_torrent_internal`, `e2e_padded_files.rs`, `MseMode`, `Bytes`, `e2e_another_local_client.rs`, `CancellationToken`, `BlockingSpawner`, `CheckedIncomingConnection`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+  _High betweenness centrality (0.023) - this node is a cross-community bridge._
 - **Should `desktop.rs` be split into smaller, more focused modules?**
   _Cohesion score 0.05030834144758196 - nodes in this community are weakly interconnected._
 - **Why does `Error` connect `Error` to `read_buf.rs`, `torrent_metainfo.rs`, `lengths.rs`, `e2e.rs`, `watch.rs`, `trace`, `session.rs`, `.manage_peer`, `opened_file.rs`, `tracing_subscriber_config_utils.rs`, `librqbit/src/error.rs`, `librqbit/src/lib.rs`, `stream_connect.rs`, `PeerStates`, `live/mod.rs`, `Id20`?**
