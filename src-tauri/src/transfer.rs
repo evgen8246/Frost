@@ -463,28 +463,25 @@ fn validate_tracker_url(raw: &str, allow_loopback: bool) -> Result<(), String> {
     if !matches!(parsed.scheme(), "http" | "https" | "udp") {
         return Err("Трекер использует неподдерживаемый протокол.".into());
     }
-    match parsed.host() {
-        Some(tauri::Url::Host::Domain(domain)) => {
-            let host = domain.trim_end_matches('.').to_ascii_lowercase();
-            if !allow_loopback && (host == "localhost" || host.ends_with(".localhost")) {
-                return Err("Трекер указывает на локальный адрес.".into());
-            }
-            Ok(())
+    let Some(host_str) = parsed.host_str() else {
+        return Err("Трекер не содержит адрес хоста.".into());
+    };
+    let ip_candidate = host_str.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = ip_candidate.parse::<std::net::IpAddr>() {
+        let disallowed = match ip {
+            std::net::IpAddr::V4(v4) => is_disallowed_ipv4(v4, allow_loopback),
+            std::net::IpAddr::V6(v6) => is_disallowed_ipv6(v6, allow_loopback),
+        };
+        if disallowed {
+            return Err("Трекер указывает на локальный или частный адрес.".into());
         }
-        Some(tauri::Url::Host::Ipv4(ip)) => {
-            if is_disallowed_ipv4(ip, allow_loopback) {
-                return Err("Трекер указывает на локальный или частный адрес.".into());
-            }
-            Ok(())
-        }
-        Some(tauri::Url::Host::Ipv6(ip)) => {
-            if is_disallowed_ipv6(ip, allow_loopback) {
-                return Err("Трекер указывает на локальный или частный адрес.".into());
-            }
-            Ok(())
-        }
-        None => Err("Трекер не содержит адрес хоста.".into()),
+        return Ok(());
     }
+    let domain = host_str.trim_end_matches('.').to_ascii_lowercase();
+    if !allow_loopback && (domain == "localhost" || domain.ends_with(".localhost")) {
+        return Err("Трекер указывает на локальный адрес.".into());
+    }
+    Ok(())
 }
 
 fn validate_torrent_trackers(bytes: &[u8], allow_loopback: bool) -> Result<(), String> {
