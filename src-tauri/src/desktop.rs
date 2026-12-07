@@ -91,10 +91,24 @@ pub(crate) fn show_window(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn allowed_window_label(label: &str, allowed: &[&str]) -> bool {
+    allowed.contains(&label)
+}
+
+pub(crate) fn require_window(window: &tauri::WebviewWindow, allowed: &[&str]) -> Result<(), String> {
+    if allowed_window_label(window.label(), allowed) {
+        Ok(())
+    } else {
+        Err("Окно не имеет прав на выполнение этой команды.".into())
+    }
+}
+
 #[tauri::command]
-pub fn shutdown(app: AppHandle) {
+pub fn shutdown(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    require_window(&window, &["main"])?;
     trace_shutdown("shutdown command");
     app.exit(0);
+    Ok(())
 }
 
 fn report(app: &AppHandle, result: Result<(), String>) {
@@ -122,7 +136,12 @@ async fn run_tray_action(app: &AppHandle, action: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn tray_menu_action(app: AppHandle, action: String) -> Result<(), String> {
+pub async fn tray_menu_action(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    action: String,
+) -> Result<(), String> {
+    require_window(&window, &["tray"])?;
     if let Some(tray) = app.get_webview_window("tray") {
         let _ = tray.hide();
     }
@@ -450,6 +469,14 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{qa_process_id, tooltip, tray_popup_position, wants_acrylic, ShutdownState};
+
+    #[test]
+    fn window_label_guard_allows_only_listed_windows() {
+        assert!(super::allowed_window_label("main", &["main"]));
+        assert!(!super::allowed_window_label("tray", &["main"]));
+        assert!(super::allowed_window_label("tray", &["main", "tray"]));
+        assert!(!super::allowed_window_label("untrusted", &["main", "tray"]));
+    }
 
     #[test]
     fn process_id_is_only_exposed_in_a_qa_build() {

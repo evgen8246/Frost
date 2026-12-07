@@ -72,12 +72,7 @@ impl Settings {
         {
             return Err("Некорректные настройки интерфейса.".into());
         }
-        if !self.download_dir.is_absolute()
-            || self
-                .download_dir
-                .components()
-                .any(|c| c == std::path::Component::ParentDir)
-        {
+        if !super::is_local_disk_path(&self.download_dir) {
             return Err("Укажите абсолютный путь к папке загрузки.".into());
         }
         self.limits()?;
@@ -457,24 +452,35 @@ impl Library {
 }
 
 #[tauri::command]
-pub fn get_settings(library: State<'_, Library>) -> Result<Settings, String> {
+pub fn get_settings(
+    window: tauri::WebviewWindow,
+    library: State<'_, Library>,
+) -> Result<Settings, String> {
+    crate::desktop::require_window(&window, &["main", "tray"])?;
     let mut settings = library.settings();
     settings.autostart = crate::autostart::enabled()?;
     Ok(settings)
 }
 
 #[tauri::command]
-pub async fn save_settings(library: State<'_, Library>, settings: Settings) -> Result<(), String> {
+pub async fn save_settings(
+    window: tauri::WebviewWindow,
+    library: State<'_, Library>,
+    settings: Settings,
+) -> Result<(), String> {
+    crate::desktop::require_window(&window, &["main"])?;
     let _guard = library.mutations.lock().await;
     library.save_locked(settings, true).await
 }
 
 #[tauri::command]
 pub async fn set_speed_limits(
+    window: tauri::WebviewWindow,
     library: State<'_, Library>,
     download_limit_bps: u32,
     upload_limit_bps: u32,
 ) -> Result<(), String> {
+    crate::desktop::require_window(&window, &["main"])?;
     let _guard = library.mutations.lock().await;
     let mut settings = library.settings();
     settings.download_limit_bps = download_limit_bps;
@@ -483,7 +489,12 @@ pub async fn set_speed_limits(
 }
 
 #[tauri::command]
-pub async fn set_theme(library: State<'_, Library>, theme: String) -> Result<(), String> {
+pub async fn set_theme(
+    window: tauri::WebviewWindow,
+    library: State<'_, Library>,
+    theme: String,
+) -> Result<(), String> {
+    crate::desktop::require_window(&window, &["main"])?;
     let _guard = library.mutations.lock().await;
     let mut settings = library.settings();
     settings.theme = theme;
@@ -546,11 +557,13 @@ fn reorder(
 
 #[tauri::command]
 pub async fn move_torrent(
+    window: tauri::WebviewWindow,
     library: State<'_, Library>,
     id: String,
     position: Option<usize>,
     direction: Option<QueueDirection>,
 ) -> Result<(), String> {
+    crate::desktop::require_window(&window, &["main"])?;
     let movement = match (position, direction) {
         (Some(position), None) => QueueMove::Position(position),
         (None, Some(direction)) => QueueMove::Adjacent(direction),
@@ -785,5 +798,13 @@ mod tests {
         );
         settings.max_active_downloads = 0;
         assert!(settings.validate().is_err());
+
+        #[cfg(windows)]
+        {
+            let mut unc_settings = Settings::defaults(Path::new(r"\\attacker\share\downloads"));
+            assert!(unc_settings.validate().is_err());
+            unc_settings.download_dir = std::path::PathBuf::from(r"\\.\pipe\downloads");
+            assert!(unc_settings.validate().is_err());
+        }
     }
 }

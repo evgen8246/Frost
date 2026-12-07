@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 use tauri::{Emitter, State, Url};
-use tokio::{fs, io::AsyncReadExt, sync::Mutex};
+use tokio::{fs, sync::Mutex};
 
 const MAX_METADATA: u64 = 16 * 1024 * 1024;
 const MAGNET_TIMEOUT: Duration = Duration::from_secs(25);
@@ -240,8 +240,12 @@ fn snapshot(handle: &ManagedTorrent) -> Torrent {
 }
 
 #[tauri::command]
-pub fn list_torrents(library: State<'_, Library>) -> Vec<Torrent> {
-    library.rows()
+pub fn list_torrents(
+    window: tauri::WebviewWindow,
+    library: State<'_, Library>,
+) -> Result<Vec<Torrent>, String> {
+    crate::desktop::require_window(&window, &["main"])?;
+    Ok(library.rows())
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -259,8 +263,12 @@ fn bytes_per_second(mib_per_second: f64) -> u64 {
 }
 
 #[tauri::command]
-pub fn get_session_stats(library: State<'_, Library>) -> Stats {
-    library.stats(library.active_downloads())
+pub fn get_session_stats(
+    window: tauri::WebviewWindow,
+    library: State<'_, Library>,
+) -> Result<Stats, String> {
+    crate::desktop::require_window(&window, &["main"])?;
+    Ok(library.stats(library.active_downloads()))
 }
 
 #[derive(Clone, Serialize)]
@@ -332,17 +340,31 @@ fn rows(&self) -> Vec<Torrent> {
 }
 
 #[tauri::command]
-pub async fn pause_torrent(library: State<'_, Library>, id: String) -> Result<(), String> {
+pub async fn pause_torrent(
+    window: tauri::WebviewWindow,
+    library: State<'_, Library>,
+    id: String,
+) -> Result<(), String> {
+    crate::desktop::require_window(&window, &["main"])?;
     library.set_paused(Some(&id), true).await
 }
 
 #[tauri::command]
-pub async fn resume_torrent(library: State<'_, Library>, id: String) -> Result<(), String> {
+pub async fn resume_torrent(
+    window: tauri::WebviewWindow,
+    library: State<'_, Library>,
+    id: String,
+) -> Result<(), String> {
+    crate::desktop::require_window(&window, &["main"])?;
     library.set_paused(Some(&id), false).await
 }
 
 #[tauri::command]
-pub fn qa_peer_port(library: State<'_, Library>) -> Result<u16, String> {
+pub fn qa_peer_port(
+    window: tauri::WebviewWindow,
+    library: State<'_, Library>,
+) -> Result<u16, String> {
+    crate::desktop::require_window(&window, &["main"])?;
     library.session.listen_addr().map(|addr| addr.port()).filter(|_| cfg!(feature = "qa-controls"))
         .ok_or_else(|| "Порт QA недоступен.".into())
 }
@@ -369,20 +391,32 @@ impl Library {
 }
 #[tauri::command]
 pub async fn remove_torrent(
+    window: tauri::WebviewWindow,
     library: State<'_, Library>,
     id: String,
     delete_files: bool,
 ) -> Result<(), String> {
+    crate::desktop::require_window(&window, &["main"])?;
     library.remove(&id, delete_files).await
 }
 
 #[tauri::command]
-pub async fn recheck_torrent(library: State<'_, Library>, id: String) -> Result<(), String> {
+pub async fn recheck_torrent(
+    window: tauri::WebviewWindow,
+    library: State<'_, Library>,
+    id: String,
+) -> Result<(), String> {
+    crate::desktop::require_window(&window, &["main"])?;
     library.recheck(&id).await
 }
 
 #[tauri::command]
-pub async fn inspect_torrent(library: State<'_, Library>, source: String) -> Result<Preview, String> {
+pub async fn inspect_torrent(
+    window: tauri::WebviewWindow,
+    library: State<'_, Library>,
+    source: String,
+) -> Result<Preview, String> {
+    crate::desktop::require_window(&window, &["main"])?;
     let bytes = if source.get(..7).is_some_and(|scheme| scheme.eq_ignore_ascii_case("magnet:")) {
         resolve_magnet(&library, &source).await?.bytes
     } else {
@@ -391,7 +425,90 @@ pub async fn inspect_torrent(library: State<'_, Library>, source: String) -> Res
     inspect_bytes(&bytes)
 }
 
+fn qa_mode() -> bool {
+    cfg!(feature = "qa-controls") && std::env::var_os("FROST_PROFILE_DIR").is_some()
+}
+
+fn is_disallowed_ipv4(ip: std::net::Ipv4Addr, allow_loopback: bool) -> bool {
+    if allow_loopback && ip.is_loopback() {
+        return false;
+    }
+    let octets = ip.octets();
+    let is_cgnat = octets[0] == 100 && (octets[1] & 0b1100_0000) == 64;
+    ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || ip.is_multicast()
+        || ip.is_documentation()
+        || is_cgnat
+}
+
+fn is_disallowed_ipv6(ip: std::net::Ipv6Addr, allow_loopback: bool) -> bool {
+    if allow_loopback && ip.is_loopback() {
+        return false;
+    }
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_disallowed_ipv4(v4, allow_loopback);
+    }
+    let seg0 = ip.segments()[0];
+    let is_unique_local = (seg0 & 0xfe00) == 0xfc00;
+    let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+    ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || is_unique_local || is_link_local
+}
+
+fn validate_tracker_url(raw: &str, allow_loopback: bool) -> Result<(), String> {
+    let parsed = Url::parse(raw.trim()).map_err(|_| "Трекер содержит некорректный URL.")?;
+    if !matches!(parsed.scheme(), "http" | "https" | "udp") {
+        return Err("Трекер использует неподдерживаемый протокол.".into());
+    }
+    match parsed.host() {
+        Some(tauri::Url::Host::Domain(domain)) => {
+            let host = domain.trim_end_matches('.').to_ascii_lowercase();
+            if !allow_loopback && (host == "localhost" || host.ends_with(".localhost")) {
+                return Err("Трекер указывает на локальный адрес.".into());
+            }
+            Ok(())
+        }
+        Some(tauri::Url::Host::Ipv4(ip)) => {
+            if is_disallowed_ipv4(ip, allow_loopback) {
+                return Err("Трекер указывает на локальный или частный адрес.".into());
+            }
+            Ok(())
+        }
+        Some(tauri::Url::Host::Ipv6(ip)) => {
+            if is_disallowed_ipv6(ip, allow_loopback) {
+                return Err("Трекер указывает на локальный или частный адрес.".into());
+            }
+            Ok(())
+        }
+        None => Err("Трекер не содержит адрес хоста.".into()),
+    }
+}
+
+fn validate_torrent_trackers(bytes: &[u8], allow_loopback: bool) -> Result<(), String> {
+    let metainfo = torrent_from_bytes(bytes).map_err(message)?;
+    for tracker in metainfo
+        .announce
+        .iter()
+        .chain(metainfo.announce_list.iter().flatten())
+    {
+        let raw = std::str::from_utf8(tracker.as_ref())
+            .map_err(|_| "Трекер содержит некорректную кодировку URL.")?;
+        if raw.trim().is_empty() {
+            continue;
+        }
+        validate_tracker_url(raw, allow_loopback)?;
+    }
+    Ok(())
+}
+
 fn magnet_url(source: &str) -> Result<Url, String> {
+    magnet_url_with_policy(source, qa_mode())
+}
+
+fn magnet_url_with_policy(source: &str, allow_loopback: bool) -> Result<Url, String> {
     let source = source.trim();
     if source.len() > 16_384 {
         return Err("Magnet-ссылка слишком длинная.".into());
@@ -400,10 +517,18 @@ fn magnet_url(source: &str) -> Result<Url, String> {
     if url.scheme() != "magnet" {
         return Err("Введите magnet-ссылку.".into());
     }
-    // Frost applies file selection after inspecting metadata. Do not let a query
-    // parameter expand arbitrary index ranges inside the engine's parser.
-    let params: Vec<_> = url.query_pairs().filter(|(key, _)| key != "so").into_iter()
-        .map(|(key, value)| (key.into_owned(), value.into_owned())).collect();
+    // Frost applies file selection after inspecting metadata and strips webseed/source
+    // parameters so untrusted links cannot trigger arbitrary HTTP/file fetches.
+    let params: Vec<_> = url
+        .query_pairs()
+        .filter(|(key, _)| !matches!(key.as_ref(), "so" | "ws" | "xs" | "as"))
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    for (key, value) in &params {
+        if key == "tr" {
+            validate_tracker_url(value, allow_loopback)?;
+        }
+    }
     url.query_pairs_mut().clear().extend_pairs(params);
     let magnet = Magnet::parse(url.as_str()).map_err(|_| "Не удалось прочитать magnet-ссылку.")?;
     if magnet.as_id20().is_none() {
@@ -544,7 +669,12 @@ fn torrent_files(handle: &ManagedTorrent) -> Result<Vec<TorrentFile>, String> {
 }
 
 #[tauri::command]
-pub async fn get_torrent_details(library: State<'_, Library>, id: String) -> Result<Details, String> {
+pub async fn get_torrent_details(
+    window: tauri::WebviewWindow,
+    library: State<'_, Library>,
+    id: String,
+) -> Result<Details, String> {
+    crate::desktop::require_window(&window, &["main"])?;
     let _guard = library.mutations.lock().await;
     library.details(&id)
 }
@@ -552,10 +682,12 @@ pub async fn get_torrent_details(library: State<'_, Library>, id: String) -> Res
 #[tauri::command]
 pub async fn set_file_priority(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     library: State<'_, Library>,
     id: String,
     selected_files: Vec<usize>,
 ) -> Result<(), String> {
+    crate::desktop::require_window(&window, &["main"])?;
     if let Some(error) = library.set_selection(&id, selected_files).await? {
         let _ = app.emit_to("main", "frost://error", error);
     }
@@ -565,9 +697,11 @@ pub async fn set_file_priority(
 #[tauri::command]
 pub async fn open_download_folder(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     library: State<'_, Library>,
     id: String,
 ) -> Result<(), String> {
+    crate::desktop::require_window(&window, &["main"])?;
     let _guard = library.mutations.lock().await;
     let handle = library.torrent_handle(&id)?;
     let path = handle.output_folder().to_owned();
@@ -638,22 +772,49 @@ fn open_folder_in_shell(path: &Path) -> Result<(), String> {
 }
 
 async fn read_source(path: PathBuf) -> Result<Vec<u8>, String> {
-    if !path.is_absolute() || !path.extension().and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("torrent"))
+    if !is_local_disk_path(&path)
+        || !path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("torrent"))
     {
         return Err("Выберите локальный файл .torrent.".into());
     }
 
-    let file = fs::File::open(path).await.map_err(message)?;
-    if !file.metadata().await.map_err(message)?.is_file() {
-        return Err("Источник должен быть обычным файлом.".into());
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_METADATA + 1).read_to_end(&mut bytes).await.map_err(message)?;
-    if bytes.len() as u64 > MAX_METADATA {
-        return Err("Файл .torrent превышает 16 МиБ.".into());
-    }
-    Ok(bytes)
+    tokio::task::spawn_blocking(move || {
+        use std::io::Read;
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+            options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        }
+        let file = options.open(&path).map_err(message)?;
+        let metadata = file.metadata().map_err(message)?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Err("Источник не должен быть ссылкой или точкой повторной обработки.".into());
+            }
+        }
+        if !metadata.is_file() {
+            return Err("Источник должен быть обычным файлом.".into());
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_METADATA + 1)
+            .read_to_end(&mut bytes)
+            .map_err(message)?;
+        if bytes.len() as u64 > MAX_METADATA {
+            return Err("Файл .torrent превышает 16 МиБ.".into());
+        }
+        Ok(bytes)
+    })
+    .await
+    .map_err(message)?
 }
 
 fn inspect_bytes(bytes: &[u8]) -> Result<Preview, String> {
@@ -685,24 +846,28 @@ fn selected_indices(files: &[TorrentFile], selection: Option<Vec<usize>>) -> Res
 
 #[tauri::command]
 pub async fn add_torrent(
+    window: tauri::WebviewWindow,
     library: State<'_, Library>,
     path: PathBuf,
     download_dir: Option<PathBuf>,
     selected_files: Option<Vec<usize>>,
     expected_id: Option<String>,
 ) -> Result<Torrent, String> {
+    crate::desktop::require_window(&window, &["main"])?;
     let bytes = read_source(path).await?;
     add_bytes(&library, bytes, download_dir, selected_files, expected_id, None).await
 }
 
 #[tauri::command]
 pub async fn add_magnet(
+    window: tauri::WebviewWindow,
     library: State<'_, Library>,
     magnet: String,
     download_dir: Option<PathBuf>,
     selected_files: Option<Vec<usize>>,
     expected_id: Option<String>,
 ) -> Result<Torrent, String> {
+    crate::desktop::require_window(&window, &["main"])?;
     let metadata = resolve_magnet(&library, &magnet).await?;
     add_bytes(&library, metadata.bytes, download_dir, selected_files, expected_id, metadata.peers).await
 }
@@ -716,6 +881,7 @@ async fn add_bytes(
     initial_peers: Option<Vec<SocketAddr>>,
 ) -> Result<Torrent, String> {
     let preview = inspect_bytes(&bytes)?;
+    validate_torrent_trackers(&bytes, qa_mode())?;
     if expected_id.as_ref().is_some_and(|id| *id != preview.id) {
         return Err("Торрент изменился. Откройте его снова.".into());
     }
@@ -762,7 +928,7 @@ async fn add_bytes(
 }
 
 async fn reserve_output(root: &Path, hash: &str) -> io::Result<PathBuf> {
-    if !root.is_absolute() || root.components().any(|part| part == Component::ParentDir) {
+    if !is_local_disk_path(root) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "Выберите существующую папку загрузки."));
     }
     if !is_regular_directory(&fs::symlink_metadata(root).await?) {
@@ -778,6 +944,25 @@ async fn reserve_output(root: &Path, hash: &str) -> io::Result<PathBuf> {
         }
     }
     Err(io::Error::new(io::ErrorKind::AlreadyExists, "Не удалось выделить папку загрузки."))
+}
+
+pub(crate) fn is_local_disk_path(path: &Path) -> bool {
+    if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        matches!(
+            path.components().next(),
+            Some(Component::Prefix(prefix))
+                if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
 }
 
 fn is_regular_directory(metadata: &Metadata) -> bool {
@@ -846,13 +1031,36 @@ mod tests {
     #[test]
     fn magnet_keeps_the_tracker_and_ignores_untrusted_file_ranges() {
         let id = "0123456789012345678901234567890123456789";
-        let source = format!("magnet:?xt=urn:btih:{id}&tr=http%3A%2F%2F127.0.0.1%2Fannounce&so=0-18446744073709551615");
-        let parsed = magnet_url(&source).unwrap();
+        let source = format!("magnet:?xt=urn:btih:{id}&tr=http%3A%2F%2F127.0.0.1%2Fannounce&so=0-18446744073709551615&ws=http%3A%2F%2F127.0.0.1%2Fseed");
+        let parsed = super::magnet_url_with_policy(&source, true).unwrap();
         assert!(parsed.query_pairs().any(|(key, value)| key == "tr" && value == "http://127.0.0.1/announce"));
-        assert!(!parsed.query_pairs().any(|(key, _)| key == "so"));
+        assert!(!parsed.query_pairs().any(|(key, _)| matches!(key.as_ref(), "so" | "ws")));
+        assert!(super::magnet_url_with_policy(&source, false).is_err());
         assert!(magnet_url(&format!("magnet:?xt=urn:btih:{id}")).is_ok());
         assert!(magnet_url("magnet:?dn=trackerless").is_err());
         assert!(magnet_url("https://example.com/torrent").is_err());
+    }
+
+    #[test]
+    fn rejects_private_link_local_and_file_trackers() {
+        for bad in [
+            "http://127.0.0.1:8080/announce",
+            "http://localhost/announce",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://10.0.0.1/announce",
+            "http://192.168.1.1/announce",
+            "http://[::1]/announce",
+            "http://[fe80::1]/announce",
+            "file:///C:/Windows/win.ini",
+        ] {
+            assert!(super::validate_tracker_url(bad, false).is_err(), "{bad}");
+        }
+        for good in [
+            "https://tracker.example.org:443/announce",
+            "udp://tracker.example.org:6969/announce",
+        ] {
+            assert!(super::validate_tracker_url(good, false).is_ok(), "{good}");
+        }
     }
 
     #[test]
@@ -1043,5 +1251,23 @@ mod tests {
             library.stop().await;
         });
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rejects_unc_device_and_traversal_paths() {
+        for bad in [
+            r"\\attacker\share\evil.torrent",
+            r"\\?\UNC\attacker\share\evil.torrent",
+            r"\\.\pipe\frost",
+            r"\\?\Volume{00000000-0000-0000-0000-000000000000}\a.torrent",
+            r"relative\a.torrent",
+            r"C:\Downloads\..\evil.torrent",
+        ] {
+            assert!(!super::is_local_disk_path(std::path::Path::new(bad)), "{bad}");
+        }
+        for good in [r"C:\Downloads\a.torrent", r"\\?\D:\Downloads\a.torrent"] {
+            assert!(super::is_local_disk_path(std::path::Path::new(good)), "{good}");
+        }
     }
 }

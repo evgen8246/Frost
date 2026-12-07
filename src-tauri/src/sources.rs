@@ -27,7 +27,7 @@ impl Launch {
                 continue;
             }
             let path = cwd.join(&arg);
-            if path.is_absolute()
+            if crate::transfer::is_local_disk_path(&path)
                 && path
                     .extension()
                     .and_then(|ext| ext.to_str())
@@ -67,8 +67,12 @@ impl PendingSources {
 }
 
 #[tauri::command]
-pub fn take_pending_sources(state: State<'_, PendingSources>) -> Vec<String> {
-    state.take()
+pub fn take_pending_sources(
+    window: tauri::WebviewWindow,
+    state: State<'_, PendingSources>,
+) -> Result<Vec<String>, String> {
+    crate::desktop::require_window(&window, &["main"])?;
+    Ok(state.take())
 }
 
 pub(crate) fn receive(app: &AppHandle, args: Vec<String>, cwd: String) {
@@ -145,5 +149,17 @@ mod tests {
         queue.append(launch(&["--background", "a.torrent"]));
         assert!(queue.show_on_start());
         assert!(launch(&[]).foreground);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ignores_unc_and_traversal_torrent_arguments() {
+        let launch = launch(&[
+            r"\\attacker\share\evil.torrent",
+            r"\\.\pipe\evil.torrent",
+            r"..\outside.torrent",
+            "ok.torrent",
+        ]);
+        assert_eq!(launch.sources, [r"C:\Каталог отправителя\ok.torrent"]);
     }
 }
