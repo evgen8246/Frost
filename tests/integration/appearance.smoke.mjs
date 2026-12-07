@@ -78,22 +78,20 @@ try {
   `)
 
   await execute('document.getElementById("queue-settings").click()')
-  await waitUntil(() => execute('return document.querySelector("dialog[open] #appearance-opacity:enabled") !== null'),
+  await waitUntil(() => execute('return document.querySelector("dialog[open] #glassOnlySw:enabled") !== null'),
     'appearance controls opened in settings')
   assert.equal(await execute('return document.querySelector("#appearance-language").value'), originalSettings.language)
   await execute(`
     const language = document.querySelector('#appearance-language');
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(language, 'en');
     language.dispatchEvent(new Event('change', { bubbles: true }));
-    const opacity = document.querySelector('#appearance-opacity');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(opacity, '73');
-    opacity.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#glassOnlySw').click();
   `)
   await execute('document.getElementById("save-queue-settings").click()')
   await waitUntil(() => execute('return !document.querySelector("dialog[open]")'), 'settings dialog closed after saving')
   await waitUntil(async () => {
     const settings = await invoke('get_settings')
-    return settings.language === 'en' && Math.abs(settings.opacity - 0.73) < 0.001
+    return settings.language === 'en' && Math.abs(settings.opacity - 0.70) < 0.001
   }, 'appearance settings were persisted')
   await waitUntil(() => execute('return document.querySelector("h1")?.textContent === "All torrents"'),
     'main window changed to English')
@@ -104,7 +102,7 @@ try {
       opaque: matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)').matches,
     };
   `)
-  assert.ok(Math.abs(Number(appearance.variable) - 0.73) < 0.001, 'M25: opacity setting reached the rendered app')
+  assert.ok(Math.abs(Number(appearance.variable) - 0.70) < 0.001, 'M25: glass-only opacity reached the rendered app')
   if (appearance.opaque) assert.equal(appearance.surface, initialSurface, 'M25: system fallback kept the surface opaque')
   else assert.notEqual(appearance.surface, initialSurface, 'M25: opacity changed a visible surface')
   await execute('document.querySelector(\'.theme-toggle button[aria-label="Light theme"]\').click()')
@@ -161,12 +159,12 @@ try {
   const restored = await invoke('get_settings')
   assert.equal(restored.language, 'en', 'M27: language restored after restart')
   assert.equal(restored.theme, 'light', 'M27: theme restored after restart')
-  assert.ok(Math.abs(restored.opacity - 0.73) < 0.001, 'M27: opacity restored after restart')
+  assert.ok(Math.abs(restored.opacity - 0.70) < 0.001, 'M27: opacity restored after restart')
   await waitUntil(() => execute('return document.querySelector("h1")?.textContent === "All torrents"'),
     'M27: language took effect after restart')
   await waitUntil(() => execute(`
     return Math.abs(Number(getComputedStyle(document.documentElement)
-      .getPropertyValue('--frost-opacity').trim()) - 0.73) < 0.001;
+      .getPropertyValue('--frost-opacity').trim()) - 0.70) < 0.001;
   `), 'M27: opacity took effect after restart')
   if (process.env.FROST_REAL_TRAY === '1') await useNativeTray('Quit Frost', true)
   console.log('M25–M27: opacity and language saved, restored, and applied after restart.')

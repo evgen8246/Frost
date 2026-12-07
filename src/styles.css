@@ -35,7 +35,7 @@
     --b2: rgba(10, 132, 255, .4);
     --b3: rgba(191, 90, 242, .3);
     --win: rgba(24, 25, 34, .58);
-    --panel: rgba(255, 255, 255, .045);
+    --panel: rgba(255, 255, 255, .075);
     --chip: rgba(255, 255, 255, .07);
     --sheet: rgba(36, 37, 48, .86);
     --edge: rgba(255, 255, 255, .1);
@@ -63,7 +63,7 @@
   --b2: rgba(10, 132, 255, .4);
   --b3: rgba(191, 90, 242, .3);
   --win: rgba(24, 25, 34, .58);
-  --panel: rgba(255, 255, 255, .045);
+  --panel: rgba(255, 255, 255, .075);
   --chip: rgba(255, 255, 255, .07);
   --sheet: rgba(36, 37, 48, .86);
   --edge: rgba(255, 255, 255, .1);
@@ -177,14 +177,60 @@ body.glass-only .blob {
 
 body.glass-only #root {
   background: transparent;
+  border-radius: 8px;
+  clip-path: inset(0 round 8px);
 }
 
 body.glass-only .shell.win {
-  background: color-mix(in srgb, var(--win) calc(var(--frost-opacity, 1) * 45%), transparent);
+  background: var(--glass-win-bg, rgba(10, 13, 22, .70));
+  backdrop-filter: blur(var(--glass-blur, 36px)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 36px)) saturate(160%);
+  border-radius: 8px;
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, .06));
+  box-shadow: none;
+}
+
+body.glass-only .shell.win::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  opacity: var(--glass-grain, .028);
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+body.glass-only .shell.win > :not(.snowc):not(.snowcap) {
+  position: relative;
+  z-index: 1;
 }
 
 body.glass-only .panel {
-  background: color-mix(in srgb, var(--panel) calc(var(--frost-opacity, 1) * 65%), transparent);
+  background-color: var(--glass-panel-bg, rgba(219, 255, 244, .11));
+  background-image: none;
+  backdrop-filter: blur(var(--glass-blur, 32px)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 32px)) saturate(150%);
+  border-color: var(--glass-panel-border, rgba(255, 255, 255, .10));
+  box-shadow: inset 1px 1.5px 1px rgba(255, 255, 255, .10), inset -1px -1px 1px rgba(255, 255, 255, .03);
+}
+
+:root[data-theme="light"] body.glass-only .shell.win {
+  background: var(--glass-win-bg, rgba(255, 255, 255, .32));
+  backdrop-filter: blur(var(--glass-blur, 36px)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 36px)) saturate(160%);
+  border-color: var(--glass-border, rgba(255, 255, 255, .24));
+  box-shadow: none;
+}
+
+:root[data-theme="light"] body.glass-only .panel {
+  background-color: var(--glass-panel-bg, rgba(255, 255, 255, .44));
+  background-image:
+    radial-gradient(240px circle at var(--gx, 50%) var(--gy, 20%), rgba(255, 255, 255, .42), transparent 72%),
+    linear-gradient(calc(155deg + var(--nx, 0) * 18deg), rgba(255, 255, 255, .36), transparent 48%, rgba(255, 255, 255, .14));
+  border-color: var(--glass-panel-border, rgba(255, 255, 255, .28));
+  box-shadow: inset 1px 1.5px 1px var(--lg-rim), inset -1px -1px 1px var(--lg-rim2);
 }
 
 .shell.win {
@@ -215,10 +261,13 @@ body.glass-only .panel {
 }
 
 .panel {
-  background: color-mix(in srgb, var(--panel) calc(var(--frost-opacity, 1) * 100%), transparent);
+  background-color: color-mix(in srgb, var(--panel) calc(var(--frost-opacity, 1) * 100%), transparent);
+  background-image:
+    radial-gradient(240px circle at var(--gx, 50%) var(--gy, 20%), rgba(255, 255, 255, .10), transparent 72%),
+    linear-gradient(calc(155deg + var(--nx, 0) * 18deg), rgba(255, 255, 255, .09), transparent 48%, rgba(255, 255, 255, .03));
   border: 1px solid var(--edge);
   border-radius: 16px;
-  box-shadow: inset 0 1px 0 var(--hi);
+  box-shadow: inset 1px 1.5px 1px var(--lg-rim), inset -1px -1px 1px var(--lg-rim2);
   min-height: 0;
 }
 
@@ -1625,12 +1674,6 @@ dialog.add-dialog h2 {
   border: 0;
 }
 
-.opacity-range {
-  width: 128px;
-  accent-color: var(--a);
-  cursor: pointer;
-}
-
 .add-dialog fieldset {
   border: 1px solid var(--edge);
   border-radius: 14px;
@@ -1638,6 +1681,74 @@ dialog.add-dialog h2 {
   min-width: 0;
   background: var(--panel);
   box-shadow: inset 0 1px 0 var(--hi);
+}
+
+.glass-customizer {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gc-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.gc-head b {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.gc-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--a);
+  cursor: pointer;
+}
+
+.gc-colors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.gc-color {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: var(--chip);
+  border: 1px solid var(--edge);
+  font-size: 12px;
+}
+
+.gc-color input[type="color"] {
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.gc-reset {
+  align-self: flex-start;
+  padding: 5px 12px;
+  font-size: 12px;
 }
 
 .add-dialog fieldset > * + * {

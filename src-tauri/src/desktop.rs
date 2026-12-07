@@ -264,9 +264,10 @@ fn wants_acrylic(opacity: f64, system_enabled: bool) -> bool {
 }
 
 #[cfg(windows)]
-fn hide_dwm_border(window: &tauri::WebviewWindow) {
+fn hide_dwm_border(window: &tauri::WebviewWindow, round_corners: bool) {
     use windows_sys::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
     };
 
     let Ok(raw_hwnd) = window.as_ref().window().hwnd() else {
@@ -274,6 +275,7 @@ fn hide_dwm_border(window: &tauri::WebviewWindow) {
     };
     let hwnd = raw_hwnd.0 as windows_sys::Win32::Foundation::HWND;
     let color = DWMWA_COLOR_NONE;
+    let corner = if round_corners { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
     unsafe {
         let _ = DwmSetWindowAttribute(
             hwnd,
@@ -281,21 +283,32 @@ fn hide_dwm_border(window: &tauri::WebviewWindow) {
             &color as *const u32 as *const _,
             std::mem::size_of::<u32>() as u32,
         );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            &corner as *const i32 as *const _,
+            std::mem::size_of::<i32>() as u32,
+        );
     }
 }
 
 #[cfg(not(windows))]
-fn hide_dwm_border(_window: &tauri::WebviewWindow) {}
+fn hide_dwm_border(_window: &tauri::WebviewWindow, _round_corners: bool) {}
 
-fn set_backdrop(window: &tauri::WebviewWindow, _enable: bool) -> tauri::Result<()> {
+fn set_backdrop(window: &tauri::WebviewWindow, enable: bool) -> tauri::Result<()> {
     use tauri::window::Color;
-    // Keep WebView2's DirectComposition surface transparent so CSS border-radius: 16px
-    // renders GPU-antialiased corners without 1-bit GDI jaggies or rectangular DWM plates.
+    // Keep WebView2's DirectComposition surface transparent; never use SetWindowRgn
+    // because it breaks DWM frame extension and reveals the native Win32 titlebar.
     let webview = window.as_ref();
     webview.window().set_background_color(None)?;
     webview.set_background_color(Some(Color(0, 0, 0, 0)))?;
-    let _ = window_vibrancy::clear_acrylic(window);
-    hide_dwm_border(window);
+    let _ = window_vibrancy::clear_blur(window);
+    if enable {
+        let _ = window_vibrancy::apply_acrylic(window, None);
+    } else {
+        let _ = window_vibrancy::clear_acrylic(window);
+    }
+    hide_dwm_border(window, enable);
     Ok(())
 }
 

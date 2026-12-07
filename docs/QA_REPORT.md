@@ -1,5 +1,16 @@
 # Результаты проверки Frost
 
+## Frost 1.1.4 (7 декабря 2026 г.)
+
+- Патч-релиз `v1.1.4`:
+  - Режим «Только матовое стекло» (`#glassOnlySw`, `body.glass-only`): нативный `window_vibrancy::apply_acrylic(window, None)` + `DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND` (`8 px`), микрозернистость `2.8%`, зафиксированные пресеты для тёмной (`#0a0d16` 70%, `#dbfff4` 11%, `rimOpacity` 10%, без курсорных бликов) и светлой (`#ffffff` 32% / 44%) тем.
+  - Встроенный редактор `.glass-customizer` в настройках (непрозрачность окна, зернистость, цвета окна/панелей/акцентов 1 и 2, кнопка «Сбросить»); удалён старый слайдер непрозрачности из UI настроек.
+  - Исправлено позиционирование `.snowc`/`.snowcap` при `glass-only`; добавлен dev-стенд предпросмотра (`src/previewMock.ts`) и `optimizeDeps.entries` в `vite.config.ts`.
+- Локальная релизная сборка NSIS (`npm.cmd exec tauri -- build -- --locked --offline`):
+  - `Frost_1.1.4_x64-setup.exe`: 6 576 490 байт (6,27 MiB ≤ 30 МБ, Q04), SHA-256 `667B51295A92DB21E50FDDEDD3FDAE1AD2D034F4ED5880052604D77D689C1398`.
+  - Release `frost.exe`: 23 821 824 байта, SHA-256 `4CB8EF875DA2FB6E8D7FF608BF3D11C14C2355D74EA20A77AEDC40219D2051EA`.
+- Проверки перед выпуском `1.1.4`: `npm.cmd test` — PASS (56/56); `node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs tests/harness/handoff.test.mjs` — PASS (8/8); `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features qa-controls` — PASS (40/40); нативные WebView2 E2E-сценарии на диагностическом `frost.exe` (`native-smoke.ps1 -UseEdgeDirect`): `appearance` и `torrent actions` — PASS (2/2; остальные 9 сценариев не затрагивались после полного прогона `1.1.3` 11/11).
+
 ## Frost 1.1.3 (7 декабря 2026 г.)
 
 - Патч-релиз `v1.1.3`: в раздел «Файлы» (`#ifiles`) правого инспектора добавлены пофайловые прогресс-бары `.fl .trk` (из `handle.stats().file_progress` в `librqbit` через `TorrentFile.downloadedBytes`, с живым обновлением во время загрузки) и кнопка паузы/возобновления `.fl-act` (`24×24 px`) на каждом файле, а в раздел «Оформление» настроек добавлен переключатель «Только матовое стекло» (`#glassOnlySw`, `body.glass-only`).

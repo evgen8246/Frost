@@ -22,6 +22,19 @@ export function attachLiquidGlassPointerTracking(doc: Document = document): () =
 
   const onPointerMove = (event: PointerEvent) => {
     const rawTarget = event.target
+    const panel = rawTarget instanceof Element ? rawTarget.closest<HTMLElement>('.panel') : null
+    if (panel) {
+      const pr = panel.getBoundingClientRect()
+      if (pr.width > 0 && pr.height > 0) {
+        const px = event.clientX - pr.left
+        const py = event.clientY - pr.top
+        const pnx = Math.max(-1, Math.min(1, (px / pr.width - 0.5) * 2))
+        panel.style.setProperty('--gx', `${px.toFixed(1)}px`)
+        panel.style.setProperty('--gy', `${py.toFixed(1)}px`)
+        panel.style.setProperty('--nx', pnx.toFixed(3))
+      }
+    }
+
     const element = rawTarget instanceof Element
       ? rawTarget.closest<HTMLElement>(GLASS_TARGET_SELECTOR)
       : null

@@ -29,6 +29,8 @@ describe('uiPrefs and sparkline helpers', () => {
     expect(loaded.compact).toBe(true)
     expect(loaded.snow).toBe(true)
     expect(loaded.glassOnly).toBe(true)
+    expect(loaded.glassDark.winOpacity).toBe(70)
+    expect(loaded.glassLight.panelOpacity).toBe(44)
     expect(loaded.liveChart).toBe(true)
     expect(loaded.tags).toEqual([{ id: 't1', name: 'Linux ISO', color: '#ff9f0a' }])
     expect(loaded.torrentTags).toEqual({ a: 't1' })
