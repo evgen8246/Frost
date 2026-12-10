@@ -1,0 +1,178 @@
+name: Prepare signed Windows release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      installer: ${{ steps.stage.outputs.installer }}
+      commit: ${{ steps.tag.outputs.commit }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Verify the release tag
+        id: tag
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw 'Expected a stable release tag in the form vMAJOR.MINOR.PATCH.'
+          }
+          $version = $tag.Substring(1)
+          $npm = Get-Content package.json -Raw | ConvertFrom-Json
+          $tauri = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $manifest = Get-Content src-tauri/Cargo.toml -Raw
+          $cargoVersion = [regex]::Match($manifest, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          if ($npm.version -cne $version -or $tauri.version -cne $version -or $cargoVersion -cne $version) {
+            throw 'The tag must match the versions in package.json, tauri.conf.json and Cargo.toml.'
+          }
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'The release commit must be reachable from origin/main.' }
+          $commit = git rev-parse --verify HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the checked-out commit.' }
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+      - run: rustup toolchain install stable --profile minimal --no-self-update
+      - run: npm ci
+      - name: Build the NSIS installer
+        env:
+          RUSTUP_TOOLCHAIN: stable
+          CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
+        run: npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis -- --locked
+      - name: Stage the installer
+        id: stage
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $name = "Frost_${version}_x64-setup.exe"
+          $installers = @(Get-ChildItem src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis -File -Filter '*-setup.exe')
+          if ($installers.Count -ne 1 -or $installers[0].Name -cne $name) {
+            throw 'Expected exactly one NSIS installer for this version.'
+          }
+          New-Item staging -ItemType Directory | Out-Null
+          Copy-Item -LiteralPath $installers[0].FullName -Destination staging
+          "installer=$name" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        id: upload
+        with:
+          name: unsigned-installer
+          path: staging/${{ steps.stage.outputs.installer }}
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    needs: [build, verify]
+    runs-on: windows-2022
+    timeout-minutes: 20
+    environment: release-signing
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      INSTALLER_NAME: ${{ needs.build.outputs.installer }}
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: signing
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          exclude-environment-credential: true
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
+          files: ${{ github.workspace }}/signing/${{ env.INSTALLER_NAME }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify Authenticode and hash the signed installer
+        shell: pwsh
+        env:
+          EXPECTED_SUBJECT: ${{ vars.RELEASE_SIGNER_SUBJECT }}
+        run: |
+          $path = Join-Path signing $env:INSTALLER_NAME
+          $signature = Get-AuthenticodeSignature -LiteralPath $path
+          if ([string]::IsNullOrWhiteSpace($env:EXPECTED_SUBJECT) -or
+              $signature.Status -ne 'Valid' -or
+              $signature.SignerCertificate.Subject -cne $env:EXPECTED_SUBJECT -or
+              $null -eq $signature.TimeStamperCertificate) {
+            throw 'Expected a valid, timestamped Authenticode signature from the configured publisher.'
+          }
+          $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$path.sha256" -Encoding ascii -Value "$hash  $env:INSTALLER_NAME"
+      - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        with:
+          subject-path: signing/${{ env.INSTALLER_NAME }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        id: upload
+        with:
+          name: signed-installer
+          path: |
+            signing/${{ env.INSTALLER_NAME }}
+            signing/${{ env.INSTALLER_NAME }}.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    needs: [build, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release-publish
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          path: release
+      - name: Verify provenance and prepare a draft release
+        shell: bash
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
+          INSTALLER_NAME: ${{ needs.build.outputs.installer }}
+        run: |
+          sha256sum --check --strict "$INSTALLER_NAME.sha256"
+          gh attestation verify "$INSTALLER_NAME" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"
+          current_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$current_commit" != "$RELEASE_COMMIT" ]]; then
+            echo "Release tag no longer points to the built commit." >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "$INSTALLER_NAME" "$INSTALLER_NAME.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Frost ${GITHUB_REF_NAME#v}"

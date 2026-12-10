@@ -70,6 +70,35 @@ npm run tauri -- build --bundles nsis -- --locked
 
 ---
 
+## Выпуск подписанного установщика
+
+Workflow [Prepare signed Windows release](.github/workflows/release.yml) запускается по тегу
+`vMAJOR.MINOR.PATCH` на коммите из `main`. Версия тега должна совпадать с версиями в
+`package.json`, `src-tauri/Cargo.toml` и `src-tauri/tauri.conf.json`. Workflow собирает NSIS,
+запускает Windows CI со сценариями WebView2 и после их успеха подписывает установщик через
+Azure Artifact Signing. Workflow проверяет издателя и метку времени.
+Затем GitHub аттестует подписанный файл. После проверки аттестации и привязки тега к собранному
+коммиту workflow создаёт черновик
+GitHub Release с установщиком и SHA-256. Владелец публикует черновик после приёмки.
+
+Перед первым запуском настройте в GitHub правила для тегов `v*` и два окружения
+`release-signing` и `release-publish`. Ограничьте оба окружения релизными тегами и включите
+обязательное одобрение. Для `release-signing` настройте Azure OIDC с субъектом
+`repo:evgen8246/Frost:environment:release-signing` и ролью подписанта на уровне нужного
+профиля сертификата. В переменных этого окружения задайте `AZURE_CLIENT_ID`,
+`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`,
+`AZURE_CERTIFICATE_PROFILE` и `RELEASE_SIGNER_SUBJECT`. Последняя переменная содержит точное
+значение `SignerCertificate.Subject` ожидаемого Authenticode-сертификата.
+
+Проверка происхождения скачанного установщика в GitHub CLI:
+
+```powershell
+gh attestation verify <путь-к-установщику.exe> --repo evgen8246/Frost --signer-workflow evgen8246/Frost/.github/workflows/release.yml --source-ref refs/tags/<тег>
+```
+
+Подпись относится к установщику NSIS. Для вложенного `frost.exe` нужна отдельная подпись
+до упаковки.
+
 ## Проверки
 
 ```powershell

@@ -31,7 +31,7 @@ import { type WindowAction, runWindowAction } from './windowActions'
 import { availableTransferToggle, formatBytes, type Torrent } from './transfers'
 import { TransferRow } from './TransferRow'
 import { TransferInspector } from './TransferInspector'
-import { AddTorrentDialog } from './AddTorrentDialog'
+import { AddTorrentDialog, MagnetConsentDialog } from './AddTorrentDialog'
 import { QueueSettingsDialog } from './QueueSettingsDialog'
 import { droppedTorrent, type Details, type Preview, type TorrentSource } from './torrentPreview'
 import { subscribeToTray } from './trayEvents'
@@ -106,6 +106,7 @@ export function App() {
   const [error, setError] = useState('')
   const [libraryError, setLibraryError] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [magnetConsent, setMagnetConsent] = useState<{ answer: (allowed: boolean) => void } | null>(null)
   const [bulkBusy, setBulkBusy] = useState(false)
   const [draft, setDraft] = useState<{ source: TorrentSource; preview: Preview } | null>(null)
   const [details, setDetails] = useState<Details | null>(null)
@@ -304,6 +305,11 @@ export function App() {
     setError('')
     try {
       const source = await pick()
+      if (source?.kind === 'magnet') {
+        const allowed = await new Promise<boolean>(answer => setMagnetConsent({ answer }))
+        setMagnetConsent(null)
+        if (!allowed) return
+      }
       if (source) {
         const preview = await invoke<Preview>('inspect_torrent', { source: source.value })
         setDraft({ source, preview })
@@ -1033,6 +1039,7 @@ export function App() {
           actionHostRef={setInspectorActions}
         />
 
+        {magnetConsent && <MagnetConsentDialog onAnswer={magnetConsent.answer} />}
         {details && <AddTorrentDialog key={details.torrent.id} details={details} onClose={() => setDetails(null)} />}
         {draft && (
           <AddTorrentDialog
