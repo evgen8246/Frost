@@ -122,6 +122,7 @@ pub struct Session {
     reqwest_client: reqwest::Client,
     udp_tracker_client: UdpTrackerClient,
     disable_trackers: bool,
+    public_trackers_only: bool,
 
     // Lifecycle management
     cancellation_token: CancellationToken,
@@ -437,6 +438,9 @@ pub struct SessionOptions {
     /// Disable tracker communication
     pub disable_trackers: bool,
 
+    /// Limit trackers to public network destinations.
+    pub public_trackers_only: bool,
+
     /// Enable fastresume, to restore state quickly after restart.
     pub fastresume: bool,
 
@@ -501,6 +505,7 @@ impl Default for SessionOptions {
             dht: Some(DhtSessionConfig::default()),
             bind_device_name: None,
             disable_trackers: false,
+            public_trackers_only: false,
             fastresume: false,
             persistence: None,
             peer_id: None,
@@ -737,6 +742,11 @@ impl Session {
                     b
                 };
 
+                let builder = if opts.public_trackers_only {
+                    tracker_comms::restrict_tracker_client(builder)
+                } else {
+                    builder
+                };
                 builder
                     .user_agent(&client_name_and_version)
                     .build()
@@ -823,6 +833,7 @@ impl Session {
                 ipv4_only: opts.ipv4_only,
                 trackers: opts.trackers,
                 disable_trackers: opts.disable_trackers,
+                public_trackers_only: opts.public_trackers_only,
                 peer_limit: opts.peer_limit,
                 client_name_and_version,
                 mse_mode: opts.mse_mode,
@@ -1635,6 +1646,7 @@ impl Session {
             self.announce_port().unwrap_or(4240),
             self.reqwest_client.clone(),
             self.udp_tracker_client.clone(),
+            self.public_trackers_only,
         );
 
         let initial_peers_rx = if initial_peers.is_empty() {

@@ -172,3 +172,40 @@ export function AddTorrentDialog(
     </dialog>
   )
 }
+
+export function MagnetConsentDialog({ onAnswer }: { onAnswer: (allowed: boolean) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const { t } = useLocale()
+
+  useEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    return () => element.close()
+  }, [])
+
+  return (
+    <dialog
+      ref={dialog}
+      className="add-dialog"
+      aria-labelledby="magnet-consent-title"
+      aria-describedby="magnet-consent-description"
+      onCancel={event => {
+        event.preventDefault()
+        onAnswer(false)
+      }}
+    >
+      <h2 id="magnet-consent-title">{t('Предпросмотр magnet')}</h2>
+      <p id="magnet-consent-description">
+        {t('Для получения списка файлов Frost может связаться с трекерами, DHT и пирами. Они могут увидеть ваш IP-адрес.')}
+      </p>
+      <div className="dialog-actions">
+        <button className="secondary" type="button" autoFocus onClick={() => onAnswer(false)}>
+          {t('Отмена')}
+        </button>
+        <button className="add" type="button" onClick={() => onAnswer(true)}>
+          {t('Получить метаданные')}
+        </button>
+      </div>
+    </dialog>
+  )
+}

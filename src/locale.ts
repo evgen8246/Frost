@@ -28,6 +28,10 @@ const english: Record<string, string> = {
   'Добавить': 'Add',
   'Magnet-ссылка': 'Magnet link',
   'Открыть magnet': 'Open magnet',
+  'Предпросмотр magnet': 'Magnet preview',
+  'Получить метаданные': 'Fetch metadata',
+  'Для получения списка файлов Frost может связаться с трекерами, DHT и пирами. Они могут увидеть ваш IP-адрес.':
+    'To fetch the file list, Frost may contact trackers, DHT nodes, and peers. They may see your IP address.',
   'Открываю…': 'Opening…',
   'Открыть': 'Open',
   'Поиск по названию': 'Search by name',
