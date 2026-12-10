@@ -26,7 +26,6 @@ jobs:
       - run: node --test tests/integration/swarm.test.mjs tests/integration/webdriver.test.mjs
       - run: npm run build
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml -p librqbit-tracker-comms
       - run: cargo build --locked --features custom-protocol --manifest-path src-tauri/Cargo.toml
       - name: Build diagnostic application
         run: cargo build --locked --features custom-protocol,qa-controls --manifest-path src-tauri/Cargo.toml

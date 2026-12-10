@@ -8,8 +8,6 @@ The source is the official [librqbit 9.1.0 package](https://crates.io/crates/lib
 - Deleting a torrent commits the session change before removing the engine entry or its downloaded files. A failed JSON write restores the persistence entry so the operation can be retried.
 - The separately vendored [librqbit-core 9.1.0](https://crates.io/crates/librqbit-core/9.1.0) preserves valid UTF-8 filename bytes during decoding and collision checks, including a leading BOM. The library uses the validated raw components for disk paths, so previously created filenames keep the same meaning. The official core archive SHA-256 is "af3d5c9eec46a17b87123cee6280126056590143dd1bda7743681297e27737eb" and its Apache 2.0 license is included.
 
-- Frost enables public-only tracker destinations in normal builds. The separately vendored [librqbit-tracker-comms 9.1.0](https://crates.io/crates/librqbit-tracker-comms/9.1.0) rejects nonpublic IPs at HTTP(S) and UDP DNS resolution and disables HTTP redirects and proxies in this mode. The official tracker archive SHA-256 is `3753f7f7a0dd00cf9fb088d2ba203c7e4df93028f922b5da5ac42e14cdf9b2e7`.
-
 Before replacing this copy with a published version, run the local MSE and restart scenarios on Windows. The MSE scenario uses aria2c as an independent seed.
 
 ```powershell

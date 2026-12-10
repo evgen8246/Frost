@@ -32,4 +32,3 @@ strip = true
 
 [patch.crates-io]
 librqbit-core = { version = "=9.1.0", path = "vendor/librqbit-core" }
-librqbit-tracker-comms = { version = "=9.1.0", path = "vendor/librqbit-tracker-comms" }

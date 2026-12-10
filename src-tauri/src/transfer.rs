@@ -90,7 +90,6 @@ impl Library {
                     ..Default::default()
                 }),
                 disable_local_service_discovery: true,
-                public_trackers_only: !cfg!(test) && !qa,
                 mse_mode: MseMode::Enabled,
                 ratelimits: limits,
                 fastresume: true,
