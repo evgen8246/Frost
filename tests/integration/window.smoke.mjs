@@ -583,7 +583,11 @@ async function verifyMagnetAndDrop() {
 
     await clickButton('Открыть magnet')
     await waitUntil(consentOpen, 'magnet asks again after cancellation')
-    await clickButton('Получить метаданные')
+    const confirm = await command('POST', path + '/element', {
+      using: 'xpath',
+      value: '//dialog[@open and @aria-labelledby="magnet-consent-title"]//button[normalize-space(.)="Получить метаданные"]',
+    })
+    await command('POST', path + '/element/' + confirm['element-6066-11e4-a52e-4f735466cecf'] + '/click', {})
     await waitUntil(async () => await title() === swarm.name, 'confirmed magnet opened its preview')
     assert.equal(swarm.counters.metadata, 1)
     const rows = () => execute('return document.querySelectorAll(".transfer").length')
