@@ -14,6 +14,7 @@ export interface Settings {
 }
 
 export interface QueueFields {
+  downloadDir?: string
   maxActiveDownloads: string
   downloadLimitKib: string
   uploadLimitKib: string
@@ -40,12 +41,13 @@ export async function saveQueueSettings(current: Settings, fields: QueueFields, 
     downloadLimitBps: bytesPerSecond(fields.downloadLimitKib),
     uploadLimitBps: bytesPerSecond(fields.uploadLimitKib),
   }
+  const downloadDir = fields.downloadDir ?? current.downloadDir
   const autostart = fields.autostart ?? current.autostart
   const notifications = fields.notifications ?? current.notifications
-  if (maxActiveDownloads !== current.maxActiveDownloads || appearance.language !== current.language || appearance.opacity !== current.opacity
+  if (downloadDir !== current.downloadDir || maxActiveDownloads !== current.maxActiveDownloads || appearance.language !== current.language || appearance.opacity !== current.opacity
       || autostart !== current.autostart || notifications !== current.notifications) {
     await invoke('save_settings', { settings: {
-      ...current, ...speeds, maxActiveDownloads, language: appearance.language, opacity: appearance.opacity, autostart, notifications,
+      ...current, ...speeds, downloadDir, maxActiveDownloads, language: appearance.language, opacity: appearance.opacity, autostart, notifications,
     } })
   } else if (speeds.downloadLimitBps !== current.downloadLimitBps || speeds.uploadLimitBps !== current.uploadLimitBps) {
     await invoke('set_speed_limits', speeds)

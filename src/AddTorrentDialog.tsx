@@ -6,6 +6,18 @@ import { selectedFiles, type Details, type Preview, type TorrentSource } from '.
 import { formatBytes } from './transfers'
 import type { FrostTag } from './uiPrefs'
 
+import type { Settings } from './queueSettings'
+
+const lastDownloadFolderKey = 'frost.lastDownloadFolder'
+
+function readLastDownloadFolder() {
+  try {
+    return localStorage.getItem(lastDownloadFolderKey)
+  } catch {
+    return null
+  }
+}
+
 export function AddTorrentDialog(
   props: ({ source: TorrentSource; preview: Preview } | { details: Details }) & {
     tags?: readonly FrostTag[]
@@ -23,7 +35,9 @@ export function AddTorrentDialog(
   const dialog = useRef<HTMLDialogElement>(null)
   const { language, t } = useLocale()
   const [indices, setIndices] = useState(files.filter(file => file.selected).map(file => file.index))
-  const [downloadDir, setDownloadDir] = useState<string | null>(null)
+  const [downloadDir, setDownloadDir] = useState<string | null>(() => details ? null : readLastDownloadFolder())
+  const [defaultDir, setDefaultDir] = useState<string | null>(null)
+  const destination = downloadDir ?? defaultDir
   const [tagId, setTagId] = useState<string | null>(initialTagId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -36,11 +50,20 @@ export function AddTorrentDialog(
     return () => element.close()
   }, [])
 
+  useEffect(() => {
+    if (details) return
+    let active = true
+    void invoke<Settings>('get_settings').then(settings => {
+      if (active) setDefaultDir(settings.downloadDir)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [details])
+
   async function chooseFolder() {
     setBusy(true)
     setError('')
     try {
-      const directory = await open({ directory: true, multiple: false })
+      const directory = await open({ directory: true, multiple: false, defaultPath: destination ?? undefined })
       if (directory) setDownloadDir(directory)
     } catch {
       setError('Не удалось выбрать папку.')
@@ -58,10 +81,17 @@ export function AddTorrentDialog(
         const fromMagnet = props.source.kind === 'magnet'
         await invoke(fromMagnet ? 'add_magnet' : 'add_torrent', {
           [fromMagnet ? 'magnet' : 'path']: props.source.value,
-          downloadDir,
+          downloadDir: destination,
           selectedFiles: chosenFiles,
           expectedId: props.preview.id,
         })
+        if (destination) {
+          try {
+            localStorage.setItem(lastDownloadFolderKey, destination)
+          } catch {
+            // The torrent is already added, even if preferences cannot be written.
+          }
+        }
         if (onTagAssigned && tagId) {
           onTagAssigned(props.preview.id, tagId)
         }
@@ -92,10 +122,15 @@ export function AddTorrentDialog(
       <div className="destination">
         <div>
           <strong>{t('Папка назначения')}</strong>
-          <div title={details?.downloadDir ?? downloadDir ?? undefined}>
-            {details?.downloadDir ?? downloadDir ?? t('По умолчанию · Загрузки / Frost')}
+          <div title={details?.downloadDir ?? destination ?? undefined}>
+            {details?.downloadDir ?? destination ?? t('По умолчанию · Загрузки / Frost')}
           </div>
         </div>
+        {!details && downloadDir && defaultDir && downloadDir !== defaultDir && (
+          <button className="secondary" type="button" disabled={busy} onClick={() => setDownloadDir(null)}>
+            {t('По умолчанию')}
+          </button>
+        )}
         {!details && (
           <button className="secondary" type="button" disabled={busy} onClick={() => void chooseFolder()}>
             {t('Выбрать папку')}
