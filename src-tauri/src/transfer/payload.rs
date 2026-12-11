@@ -41,19 +41,16 @@ impl Payload {
                 .is_some_and(|suffix| {
                     !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
                 });
-        let new_name = {
-            let base_name = match name.rsplit_once('-') {
-                Some((base, suffix))
-                    if !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()) =>
-                {
-                    base
-                }
-                _ => name,
-            };
-            base_name
-                .strip_suffix(&format!("-{id}"))
-                .is_some_and(|label| super::valid_component(label))
+        let id_suffix = format!("-{id}");
+        let matches_label = |base: &str| {
+            base.strip_suffix(id_suffix.as_str()).is_some_and(valid_component)
         };
+        let new_name = matches_label(name)
+            || name.rsplit_once('-').is_some_and(|(base, suffix)| {
+                !suffix.is_empty()
+                    && suffix.bytes().all(|byte| byte.is_ascii_digit())
+                    && matches_label(base)
+            });
         if !root.is_absolute()
             || root
                 .components()

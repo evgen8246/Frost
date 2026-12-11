@@ -812,7 +812,7 @@ fn output_folder_name(torrent_name: &str, hash: &str) -> String {
         label.push_str("torrent");
     }
     if !valid_component(&label) {
-        label.push('_');
+        label.insert(0, '_');
     }
 
     format!("{label}-{hash}")
