@@ -1,5 +1,4 @@
-import { useReducer } from 'react'
-import { applySnapshot, initialTransferState, type TransferSnapshot } from './transferSnapshot'
+import { useTransferSnapshot } from './useTransferSnapshot'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { invoke } from '@tauri-apps/api/core'
@@ -92,7 +91,6 @@ export function App() {
   const language = appearance.language
   const t = useCallback((text: string) => translate(language, text), [language])
   const [error, setError] = useState('')
-  const [libraryError, setLibraryError] = useState(false)
   const [adding, setAdding] = useState(false)
   const [magnetConsent, setMagnetConsent] = useState<{ answer: (allowed: boolean) => void } | null>(null)
   const [bulkBusy, setBulkBusy] = useState(false)
@@ -111,15 +109,14 @@ export function App() {
   const searchInputRef = useRef<HTMLInputElement>(null)
   const toastCounter = useRef(1)
 
-  const [{ torrents, stats, globalDownHistory, globalUpHistory, torrentHistories }, updateTransfers] =
-    useReducer(applySnapshot, undefined, initialTransferState)
-
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<LibraryFilter>('all')
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [sort, setSort] = useState<LibrarySort>('queue')
   const [ascending, setAscending] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const { torrents, stats, globalDownHistory, globalUpHistory, torrentHistories, libraryError } =
+    useTransferSnapshot(firstId => setSelectedId(current => current ?? firstId))
   const [inspectorActions, setInspectorActions] = useState<HTMLDivElement | null>(null)
 
   const [tagComposerOpen, setTagComposerOpen] = useState(false)
@@ -240,23 +237,6 @@ export function App() {
     return () => {
       active = false
       void unlisten.then(fn => fn()).catch(() => {})
-    }
-  }, [])
-
-  useEffect(() => {
-    let active = true
-    const subscription = listen<TransferSnapshot>('frost://snapshot', ({ payload }) => {
-      if (!active) return
-      updateTransfers(payload)
-      const firstId = payload.torrents[0]?.id
-      if (firstId) setSelectedId(current => current ?? firstId)
-
-    }).catch(() => {
-      if (active) setLibraryError(true)
-    })
-    return () => {
-      active = false
-      void subscription.then(unlisten => unlisten?.())
     }
   }, [])
 
