@@ -1,3 +1,11 @@
+mod magnet;
+mod metadata;
+mod paths;
+#[cfg(test)]
+use magnet::magnet_url;
+use magnet::{resolve_magnet, MagnetMetadata};
+use metadata::{inspect_bytes, read_source, selected_indices};
+use paths::{is_regular_directory, open_folder_in_shell, reserve_output, valid_component};
 mod stats;
 pub use stats::Stats;
 use stats::snapshot;
@@ -6,31 +14,20 @@ mod payload;
 pub mod queue;
 use librqbit::{
     dht::Id20,
-    torrent_from_bytes, AddTorrent, AddTorrentOptions, AddTorrentResponse, ByteBuf, ManagedTorrent,
-    DhtSessionConfig, ListenerOptions, Magnet, MseMode, Session, SessionOptions,
-    SessionPersistenceConfig, TorrentMetaV1Info, TorrentStatsState,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, ManagedTorrent,
+    DhtSessionConfig, ListenerOptions, MseMode, Session, SessionOptions,
+    SessionPersistenceConfig, TorrentStatsState,
 };
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
-    fs::{File, Metadata},
-    io,
+    fs::File,
     net::SocketAddr,
-    path::{Component, Path, PathBuf},
+    path::PathBuf,
     sync::Arc,
-    time::Duration,
 };
 use tauri::{Emitter, State, Url};
-use tokio::{fs, io::AsyncReadExt, sync::Mutex};
-
-const MAX_METADATA: u64 = 16 * 1024 * 1024;
-const MAGNET_TIMEOUT: Duration = Duration::from_secs(25);
-
-#[derive(Clone)]
-struct MagnetMetadata {
-    bytes: Vec<u8>,
-    peers: Option<Vec<SocketAddr>>,
-}
+use tokio::{fs, sync::Mutex};
 
 pub struct Library {
     session: Arc<Session>,
@@ -280,64 +277,6 @@ pub async fn inspect_torrent(library: State<'_, Library>, source: String) -> Res
     inspect_bytes(&bytes)
 }
 
-fn magnet_url(source: &str) -> Result<Url, String> {
-    let source = source.trim();
-    if source.len() > 16_384 {
-        return Err("Magnet-ссылка слишком длинная.".into());
-    }
-    let mut url = Url::parse(source).map_err(|_| "Некорректная magnet-ссылка.")?;
-    if url.scheme() != "magnet" {
-        return Err("Введите magnet-ссылку.".into());
-    }
-    // Frost applies file selection after inspecting metadata. Do not let a query
-    // parameter expand arbitrary index ranges inside the engine's parser.
-    let params: Vec<_> = url.query_pairs().filter(|(key, _)| key != "so").into_iter()
-        .map(|(key, value)| (key.into_owned(), value.into_owned())).collect();
-    url.query_pairs_mut().clear().extend_pairs(params);
-    let magnet = Magnet::parse(url.as_str()).map_err(|_| "Не удалось прочитать magnet-ссылку.")?;
-    if magnet.as_id20().is_none() {
-        return Err("Magnet-ссылка должна содержать идентификатор BitTorrent v1.".into());
-    }
-    Ok(url)
-}
-
-async fn resolve_magnet(library: &Library, source: &str) -> Result<MagnetMetadata, String> {
-    let url = magnet_url(source)?;
-    if library.session.get_dht().is_none() && !url.query_pairs().any(|(key, value)|
-        key == "tr" && Url::parse(&value).is_ok_and(|tracker|
-            matches!(tracker.scheme(), "http" | "https" | "udp") && tracker.has_host()))
-    {
-        return Err("DHT недоступна. Используйте magnet-ссылку с трекером HTTP, HTTPS или UDP.".into());
-    }
-    let mut cache = library.magnet_preview.lock().await;
-    if let Some((cached_url, metadata)) = cache.as_ref() {
-        if *cached_url == url {
-            return Ok(metadata.clone());
-        }
-    }
-    let task = library.session.add_torrent(
-        AddTorrent::from_url(url.as_str()),
-        Some(AddTorrentOptions { list_only: true, ..Default::default() }),
-    );
-    let response = tokio::time::timeout(MAGNET_TIMEOUT, task).await
-        .map_err(|_| "Не удалось получить метаданные за 25 секунд. Попробуйте ещё раз.")?
-        .map_err(|error| format!("Не удалось получить метаданные. {error:#}"))?;
-    let metadata = match response {
-        AddTorrentResponse::ListOnly(data) => MagnetMetadata {
-            bytes: data.torrent_bytes.to_vec(),
-            peers: (!data.info.info().private).then_some(data.seen_peers),
-        },
-        AddTorrentResponse::AlreadyManaged(..) => return Err("Этот торрент уже есть в библиотеке.".into()),
-        AddTorrentResponse::Added(..) => return Err("Не удалось получить предпросмотр.".into()),
-    };
-    if metadata.bytes.len() as u64 > MAX_METADATA {
-        return Err("Метаданные торрента превышают 16 МиБ.".into());
-    }
-    inspect_bytes(&metadata.bytes)?;
-    *cache = Some((url, metadata.clone()));
-    Ok(metadata)
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TorrentFile {
@@ -471,107 +410,6 @@ pub async fn open_download_folder(
     receive.await.map_err(message)?
 }
 
-fn open_folder_in_shell(path: &Path) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use std::path::Prefix;
-    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-
-    // Explorer expects DOS or UNC syntax for ordinary-length paths.
-    let mut components = path.components();
-    let mut shell_path = match components.next() {
-        Some(Component::Prefix(prefix)) => match prefix.kind() {
-            Prefix::VerbatimDisk(letter) => Some(PathBuf::from(format!("{}:\\", char::from(letter)))),
-            Prefix::VerbatimUNC(server, share) => {
-                let mut unc = std::ffi::OsString::from(r"\\");
-                unc.push(server);
-                unc.push(r"\");
-                unc.push(share);
-                Some(PathBuf::from(unc))
-            }
-            _ => None,
-        },
-        _ => None,
-    };
-    let parts = components.filter(|part| *part != Component::RootDir);
-    if !parts.clone().all(|part| matches!(part, Component::Normal(name)
-        if name.to_str().is_some_and(valid_component)))
-    {
-        shell_path = None;
-    }
-    if let Some(shell_path) = &mut shell_path {
-        for part in parts {
-            shell_path.push(part);
-        }
-    }
-    let path = shell_path
-        .as_deref()
-        .filter(|path| path.as_os_str().encode_wide().count() < 260)
-        .unwrap_or(path);
-    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let open: Vec<u16> = "open\0".encode_utf16().collect();
-    // SAFETY: the validated directory path is NUL-terminated and lives through the call.
-    let result = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            open.as_ptr(),
-            path.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    if result as isize <= 32 {
-        return Err(format!("Не удалось открыть папку загрузки. Код Windows: {}.", result as isize));
-    }
-    Ok(())
-}
-
-async fn read_source(path: PathBuf) -> Result<Vec<u8>, String> {
-    if !path.is_absolute() || !path.extension().and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("torrent"))
-    {
-        return Err("Выберите локальный файл .torrent.".into());
-    }
-
-    let file = fs::File::open(path).await.map_err(message)?;
-    if !file.metadata().await.map_err(message)?.is_file() {
-        return Err("Источник должен быть обычным файлом.".into());
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_METADATA + 1).read_to_end(&mut bytes).await.map_err(message)?;
-    if bytes.len() as u64 > MAX_METADATA {
-        return Err("Файл .torrent превышает 16 МиБ.".into());
-    }
-    Ok(bytes)
-}
-
-fn inspect_bytes(bytes: &[u8]) -> Result<Preview, String> {
-    let metainfo = torrent_from_bytes(bytes)
-        .map_err(|error| format!("Не удалось прочитать .torrent. {error}"))?;
-    let id = metainfo.info_hash.as_string();
-    let name = metainfo.info.data.name.as_ref()
-        .and_then(|name| std::str::from_utf8(name.as_ref()).ok())
-        .filter(|name| !name.is_empty())
-        .unwrap_or(&id)
-        .to_owned();
-    let files = validated_files(metainfo.info.data)?;
-    Ok(Preview { id, name, files })
-}
-
-fn selected_indices(files: &[TorrentFile], selection: Option<Vec<usize>>) -> Result<Vec<usize>, String> {
-    let available: HashSet<_> = files.iter().map(|file| file.index).collect();
-    let mut selection = selection.unwrap_or_else(|| files.iter().map(|file| file.index).collect());
-    if selection.is_empty() {
-        return Err("Выберите хотя бы один файл.".into());
-    }
-    if selection.iter().any(|index| !available.contains(index)) {
-        return Err("Выбор содержит файл, которого нет в торренте.".into());
-    }
-    selection.sort_unstable();
-    selection.dedup();
-    Ok(selection)
-}
-
 #[tauri::command]
 pub async fn add_torrent(
     library: State<'_, Library>,
@@ -650,120 +488,6 @@ async fn add_bytes(
             Err(format!("Не удалось добавить торрент. {error:#}"))
         }
     }
-}
-
-async fn reserve_output(root: &Path, torrent_name: &str, hash: &str) -> io::Result<PathBuf> {
-    if !root.is_absolute() || root.components().any(|part| part == Component::ParentDir) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Выберите существующую папку загрузки."));
-    }
-    if !is_regular_directory(&fs::symlink_metadata(root).await?) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Папка загрузки должна быть обычным каталогом."));
-    }
-    let root = fs::canonicalize(root).await?;
-    let folder_name = output_folder_name(torrent_name, hash);
-    for index in 0..10_000 {
-        let dir = if index == 0 {
-            root.join(&folder_name)
-        } else {
-            root.join(format!("{folder_name}-{index}"))
-        };
-        match fs::create_dir(&dir).await {
-            Ok(()) => return Ok(dir),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Err(io::Error::new(io::ErrorKind::AlreadyExists, "Не удалось выделить папку загрузки."))
-}
-
-fn output_folder_name(torrent_name: &str, hash: &str) -> String {
-    const MAX_LABEL_UTF16_UNITS: usize = 120;
-
-    let mut label = String::new();
-    let mut units = 0;
-    for character in torrent_name.chars() {
-        let safe = if character.is_control() || "<>:\"/\\|?*".contains(character) {
-            '_'
-        } else {
-            character
-        };
-        let next_units = safe.len_utf16();
-        if units + next_units > MAX_LABEL_UTF16_UNITS {
-            break;
-        }
-        label.push(safe);
-        units += next_units;
-    }
-    while label.ends_with([' ', '.']) {
-        label.pop();
-    }
-    if label.is_empty() {
-        label.push_str("torrent");
-    }
-    if !valid_component(&label) {
-        label.insert(0, '_');
-    }
-
-    format!("{label}-{hash}")
-}
-
-fn is_regular_directory(metadata: &Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const REPARSE_POINT: u32 = 0x400;
-        if metadata.file_attributes() & REPARSE_POINT != 0 {
-            return false;
-        }
-    }
-    metadata.is_dir()
-}
-
-fn validated_files(info: TorrentMetaV1Info<ByteBuf<'_>>) -> Result<Vec<TorrentFile>, String> {
-    let info = info.validate().map_err(message)?;
-    let mut files = HashSet::new();
-    let mut folders = HashSet::new();
-    let mut preview = Vec::new();
-    for (index, entry) in info.iter_file_details().enumerate() {
-        let parts = entry.filename.iter_components_bytes()
-            .map(std::str::from_utf8).collect::<Result<Vec<_>, _>>().map_err(message)?;
-        if entry.attrs().symlink || entry.symlink_path.is_some()
-            || parts.is_empty() || parts.iter().any(|part| !valid_component(part))
-        {
-            return Err("Торрент содержит недопустимый путь.".into());
-        }
-        let relative_path = parts.join("/");
-        let path = relative_path.to_uppercase();
-        if folders.contains(&path) || !files.insert(path.clone()) {
-            return Err("Торрент содержит конфликтующие пути.".into());
-        }
-        for (offset, _) in path.match_indices('/') {
-            let folder = &path[..offset];
-            if files.contains(folder) {
-                return Err("Торрент содержит конфликтующие пути.".into());
-            }
-            folders.insert(folder.to_owned());
-        }
-        if !entry.attrs().padding {
-            preview.push(TorrentFile { index, path: relative_path, size_bytes: entry.len, downloaded_bytes: 0, selected: true });
-        }
-    }
-    if preview.is_empty() { return Err("Торрент не содержит файлов.".into()); }
-    Ok(preview)
-}
-
-fn valid_component(name: &str) -> bool {
-    if name.is_empty() || name.ends_with([' ', '.'])
-        || name.chars().any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
-    {
-        return false;
-    }
-    let stem = name.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
-    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
-        return false;
-    }
-    !stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"))
-        .is_some_and(|port| matches!(port, "1"|"2"|"3"|"4"|"5"|"6"|"7"|"8"|"9"|"¹"|"²"|"³"))
 }
 
 #[cfg(test)]

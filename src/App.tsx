@@ -1,12 +1,12 @@
+import { useTorrentIntake } from './useTorrentIntake'
 import { useToasts } from './useToasts'
-import { initialTheme, useWindowAppearance, type Theme } from './useWindowAppearance'
+import { useWindowAppearance } from './useWindowAppearance'
+import { useClientSettings } from './useClientSettings'
 import { useWindowChrome } from './useWindowChrome'
 import { useBulkTransferToggle } from './useBulkTransferToggle'
 import { useTransferSnapshot } from './useTransferSnapshot'
-import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { open } from '@tauri-apps/plugin-dialog'
 import {
   ArrowDown,
   ArrowUp,
@@ -30,27 +30,21 @@ import {
   Sun,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { availableTransferToggle, formatBytes } from './transfers'
 import { TransferRow } from './TransferRow'
 import { TransferInspector } from './TransferInspector'
 import { AddTorrentDialog, MagnetConsentDialog } from './AddTorrentDialog'
 import { QueueSettingsDialog } from './QueueSettingsDialog'
-import { droppedTorrent, type Details, type Preview, type TorrentSource } from './torrentPreview'
-import { subscribeToTray } from './trayEvents'
+import type { Details } from './torrentPreview'
 import { libraryCounts, selectedTorrent, visibleTorrents, type LibraryFilter, type LibrarySort } from './library'
-import { defaultAppearance, LanguageContext, translate, type Appearance } from './locale'
-import { type Settings } from './queueSettings'
-import { nextPendingSource, subscribeToSources } from './pendingSources'
-import { Sparkline } from './Sparkline'
+import { LanguageContext, translate } from './locale'
+import { useTagEditor } from './useTagEditor'
+import { TransferTrafficPanel } from './TransferTrafficPanel'
 import { SnowCanvas } from './SnowCanvas'
 import {
   assignTorrentTag,
-  createTag,
-  deleteTag,
   loadUiPrefs,
-  renameTag,
-  restoreDeletedTag,
   saveUiPrefs,
   type UiPrefs,
 } from './uiPrefs'
@@ -64,26 +58,20 @@ const filters = [
 ] as const
 
 export function App() {
-  const [appearance, setAppearance] = useState<Appearance>(defaultAppearance)
-  const [theme, setTheme] = useState<Theme>(initialTheme)
   const [uiPrefs, setUiPrefs] = useState<UiPrefs>(() => loadUiPrefs())
-  const [settingsSnapshot, setSettingsSnapshot] = useState<Settings | null>(null)
+  const [error, setError] = useState('')
+  const { appearance, setAppearance, theme, selectTheme, settingsSnapshot, refreshSettingsSnapshot } =
+    useClientSettings(setError)
   const language = appearance.language
   const t = useCallback((text: string) => translate(language, text), [language])
-  const [error, setError] = useState('')
-  const [adding, setAdding] = useState(false)
-  const [magnetConsent, setMagnetConsent] = useState<{ answer: (allowed: boolean) => void } | null>(null)
-  const [draft, setDraft] = useState<{ source: TorrentSource; preview: Preview } | null>(null)
   const [details, setDetails] = useState<Details | null>(null)
   const [showMagnet, setShowMagnet] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const { adding, magnetConsent, draft, setDraft, dragging, prepareSource, chooseTorrent } =
+    useTorrentIntake({ details, error, showSettings, setError, setShowSettings })
   const [magnet, setMagnet] = useState('')
-  const [dragging, setDragging] = useState(false)
-  const [pendingSources, setPendingSources] = useState<string[]>([])
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false)
   const { toasts, pushToast, dismissToast } = useToasts()
-  const opening = useRef(false)
-  const themeTouched = useRef(false)
   const shellRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
@@ -97,11 +85,6 @@ export function App() {
     useTransferSnapshot(firstId => setSelectedId(current => current ?? firstId))
   const { bulkBusy, togglePauseAll } = useBulkTransferToggle(torrents, setError)
   const [inspectorActions, setInspectorActions] = useState<HTMLDivElement | null>(null)
-
-  const [tagComposerOpen, setTagComposerOpen] = useState(false)
-  const [tagInput, setTagInput] = useState('')
-  const [editingTagId, setEditingTagId] = useState<string | null>(null)
-  const [editingTagName, setEditingTagName] = useState('')
 
   const effectiveTagFilter = uiPrefs.hideTags ? null : tagFilter
   const visible = visibleTorrents(torrents, search, filter, sort, ascending, {
@@ -119,108 +102,16 @@ export function App() {
     })
   }, [])
 
-  useEffect(() => subscribeToSources(batch => setPendingSources(current => [...current, ...batch]), setError), [])
-
-  useEffect(() => {
-    const source = nextPendingSource(pendingSources, error)
-    if (!source || opening.current || adding || draft || showSettings || document.querySelector('dialog[open]')) return
-    setPendingSources(current => current.slice(1))
-    void prepareSource(async () => source)
-  })
-
-  const refreshSettingsSnapshot = useCallback(async () => {
-    try {
-      const settings = await invoke<Settings>('get_settings')
-      setSettingsSnapshot(settings)
-      setAppearance({ language: settings.language, opacity: settings.opacity })
-      if (!themeTouched.current && (settings.theme === 'light' || settings.theme === 'dark')) {
-        setTheme(settings.theme)
-      }
-    } catch {
-      setError('Не удалось загрузить настройки.')
-    }
-  }, [])
-
-  useEffect(() => {
-    void refreshSettingsSnapshot()
-  }, [refreshSettingsSnapshot])
+  const {
+    tagComposerOpen, setTagComposerOpen, tagInput, setTagInput, editingTagId,
+    setEditingTagId, editingTagName, setEditingTagName, submitNewTag,
+    commitRenameTag, handleDeleteTag,
+  } = useTagEditor({ uiPrefs, updateUiPrefs, language, t, pushToast, onDeleted: id => {
+    setTagFilter(current => current === id ? null : current)
+  } })
 
   useWindowAppearance(appearance, theme, uiPrefs, mobileInspectorOpen)
   const control = useWindowChrome(setError)
-
-  function selectTheme(next: Theme) {
-    themeTouched.current = true
-    setTheme(next)
-    void invoke('set_theme', { theme: next }).catch(() => {
-      setError('Не удалось сохранить тему оформления.')
-    })
-  }
-
-  async function prepareSource(pick: () => Promise<TorrentSource | null>) {
-    if (opening.current || draft || details || document.querySelector('dialog[open]')) return
-    opening.current = true
-    setAdding(true)
-    setError('')
-    try {
-      const source = await pick()
-      if (source?.kind === 'magnet') {
-        const allowed = await new Promise<boolean>(answer => setMagnetConsent({ answer }))
-        setMagnetConsent(null)
-        if (!allowed) return
-      }
-      if (source) {
-        const preview = await invoke<Preview>('inspect_torrent', { source: source.value })
-        setDraft({ source, preview })
-      }
-    } catch (cause) {
-      setError(typeof cause === 'string' ? cause : 'Не удалось добавить торрент.')
-    } finally {
-      opening.current = false
-      setAdding(false)
-    }
-  }
-
-  function chooseTorrent() {
-    return prepareSource(async () => {
-      const path = await open({ multiple: false, filters: [{ name: 'BitTorrent', extensions: ['torrent'] }] })
-      return path ? { kind: 'file', value: path } : null
-    })
-  }
-
-  const onTrayAdd = useEffectEvent(() => {
-    if (!document.querySelector('dialog[open]')) void chooseTorrent()
-  })
-  const onTraySettings = useEffectEvent(() => {
-    if (!opening.current && !document.querySelector('dialog[open]')) setShowSettings(true)
-  })
-  useEffect(() => subscribeToTray(onTrayAdd, onTraySettings, setError), [])
-
-  const onDrop = useEffectEvent((paths: string[]) => {
-    if (opening.current || document.querySelector('dialog[open]')) return
-    const file = droppedTorrent(paths)
-    if (file) void prepareSource(async () => ({ kind: 'file', value: file }))
-    else setError('Перетащите файл .torrent.')
-  })
-
-  useEffect(() => {
-    let active = true
-    let stopListening: (() => void) | undefined
-    void getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (!active) return
-      if (payload.type === 'enter') setDragging(Boolean(droppedTorrent(payload.paths)))
-      if (payload.type === 'leave' || payload.type === 'drop') setDragging(false)
-      if (payload.type === 'drop') onDrop(payload.paths)
-    }).then(unlisten => {
-      if (active) stopListening = unlisten
-      else unlisten()
-    }).catch(() => {
-      if (active) setError('Перетаскивание файлов недоступно.')
-    })
-    return () => {
-      active = false
-      stopListening?.()
-    }
-  }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -278,48 +169,6 @@ export function App() {
     }
   }
 
-  function submitNewTag() {
-    const result = createTag(uiPrefs.tags, tagInput)
-    if ('error' in result) {
-      if (result.error === 'duplicate') {
-        pushToast(
-          language === 'en' ? `Tag "${result.normalized}" already exists` : `Метка «${result.normalized}» уже есть`,
-        )
-      }
-      return
-    }
-    updateUiPrefs(prev => ({ ...prev, tags: result.tags }))
-    setTagInput('')
-    setTagComposerOpen(false)
-  }
-
-  function commitRenameTag(id: string) {
-    if (editingTagId !== id) return
-    const result = renameTag(uiPrefs.tags, id, editingTagName)
-    setEditingTagId(null)
-    if ('error' in result) {
-      if (result.error === 'duplicate') {
-        pushToast(
-          language === 'en' ? `Tag "${result.normalized}" already exists` : `Метка «${result.normalized}» уже есть`,
-        )
-      }
-      return
-    }
-    updateUiPrefs(prev => ({ ...prev, tags: result.tags }))
-  }
-
-  function handleDeleteTag(id: string) {
-    const deleted = deleteTag(uiPrefs, id)
-    if (!deleted) return
-    updateUiPrefs(deleted.prefs)
-    if (tagFilter === id) setTagFilter(null)
-    pushToast(
-      language === 'en' ? `Tag "${deleted.removed.name}" deleted` : `Метка «${deleted.removed.name}» удалена`,
-      t('Отменить'),
-      () => updateUiPrefs(prev => restoreDeletedTag(prev, deleted.removed, deleted.index, deleted.affectedTorrentIds)),
-    )
-  }
-
   function handleColumnSort(nextSort: LibrarySort) {
     if (sort !== nextSort) {
       setSort(nextSort)
@@ -338,22 +187,6 @@ export function App() {
     : t(filter === 'all' ? 'Все торренты' : filters.find(entry => entry[0] === filter)?.[1] ?? 'Все торренты')
 
   const hasPausable = torrents.some(torrent => availableTransferToggle(torrent.status) === 'pause')
-  const limitsActive = Boolean(
-    settingsSnapshot && (settingsSnapshot.downloadLimitBps > 0 || settingsSnapshot.uploadLimitBps > 0),
-  )
-  const limitSummary = settingsSnapshot && limitsActive
-    ? [
-        settingsSnapshot.downloadLimitBps > 0
-          ? `↓ ${Math.round(settingsSnapshot.downloadLimitBps / 1024)}`
-          : null,
-        settingsSnapshot.uploadLimitBps > 0
-          ? `↑ ${Math.round(settingsSnapshot.uploadLimitBps / 1024)}`
-          : null,
-      ]
-        .filter(Boolean)
-        .join(' · ') + ` ${t('КиБ/с')}`
-    : t('не задан')
-
   const selectedHistory = selected ? torrentHistories[selected.id] : undefined
 
   return (
@@ -609,47 +442,14 @@ export function App() {
 
           <div className="grow" />
 
-          {stats && (
-            <section className="tr session-speeds" id="trBox" aria-label={t('Общая статистика')}>
-              <div>
-                <span>{t('Приём')}</span>
-                <b>↓ {formatBytes(stats.downloadBps, language)}/{t('с')}</b>
-              </div>
-              <div>
-                <span>{t('Отдача')}</span>
-                <b>↑ {formatBytes(stats.uploadBps, language)}/{t('с')}</b>
-              </div>
-              {uiPrefs.liveChart && (
-                <Sparkline
-                  width={180}
-                  height={38}
-                  series={[
-                    { values: globalDownHistory, color: 'var(--a)' },
-                    { values: globalUpHistory, color: '#30d158' },
-                  ]}
-                />
-              )}
-            </section>
-          )}
-
-          <div className="tr" id="limBox">
-            <div className="lim">
-              <span id="limL">
-                {t('Лимит')}
-                <b>{limitSummary}</b>
-              </span>
-              <button
-                type="button"
-                className="sw"
-                id="limSw"
-                role="switch"
-                aria-checked={limitsActive}
-                aria-label={t('Ограничить скорость')}
-                title={t('Ограничить скорость')}
-                onClick={() => void toggleSpeedLimitSwitch()}
-              />
-            </div>
-          </div>
+          <TransferTrafficPanel
+            stats={stats}
+            downloadHistory={globalDownHistory}
+            uploadHistory={globalUpHistory}
+            liveChart={uiPrefs.liveChart}
+            settings={settingsSnapshot}
+            onToggleLimit={toggleSpeedLimitSwitch}
+          />
         </aside>
 
         <main className="library-main">
