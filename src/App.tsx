@@ -1,5 +1,8 @@
+import { useToasts } from './useToasts'
+import { initialTheme, useWindowAppearance, type Theme } from './useWindowAppearance'
+import { useWindowChrome } from './useWindowChrome'
+import { useBulkTransferToggle } from './useBulkTransferToggle'
 import { useTransferSnapshot } from './useTransferSnapshot'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -28,7 +31,6 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { type WindowAction, runWindowAction } from './windowActions'
 import { availableTransferToggle, formatBytes } from './transfers'
 import { TransferRow } from './TransferRow'
 import { TransferInspector } from './TransferInspector'
@@ -42,26 +44,16 @@ import { type Settings } from './queueSettings'
 import { nextPendingSource, subscribeToSources } from './pendingSources'
 import { Sparkline } from './Sparkline'
 import { SnowCanvas } from './SnowCanvas'
-import { attachLiquidGlassPointerTracking } from './liquidGlass'
 import {
-  ACCENTS,
   assignTorrentTag,
   createTag,
   deleteTag,
-  hexToRgbTuple,
   loadUiPrefs,
   renameTag,
   restoreDeletedTag,
   saveUiPrefs,
   type UiPrefs,
 } from './uiPrefs'
-
-interface ToastItem {
-  id: number
-  message: string
-  actionLabel?: string
-  onAction?: () => void
-}
 
 const filters = [
   ['all', 'Все', Layers],
@@ -70,18 +62,6 @@ const filters = [
   ['completed', 'Завершены', Check],
   ['paused', 'На паузе', Pause],
 ] as const
-
-type Theme = 'light' | 'dark'
-const themeKey = 'frost-theme'
-
-function initialTheme(): Theme {
-  try {
-    if (localStorage.getItem(themeKey) === 'light') return 'light'
-  } catch {
-    // The window can still use the default theme if storage is unavailable.
-  }
-  return 'dark'
-}
 
 export function App() {
   const [appearance, setAppearance] = useState<Appearance>(defaultAppearance)
@@ -93,7 +73,6 @@ export function App() {
   const [error, setError] = useState('')
   const [adding, setAdding] = useState(false)
   const [magnetConsent, setMagnetConsent] = useState<{ answer: (allowed: boolean) => void } | null>(null)
-  const [bulkBusy, setBulkBusy] = useState(false)
   const [draft, setDraft] = useState<{ source: TorrentSource; preview: Preview } | null>(null)
   const [details, setDetails] = useState<Details | null>(null)
   const [showMagnet, setShowMagnet] = useState(false)
@@ -102,12 +81,11 @@ export function App() {
   const [dragging, setDragging] = useState(false)
   const [pendingSources, setPendingSources] = useState<string[]>([])
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false)
-  const [toasts, setToasts] = useState<ToastItem[]>([])
+  const { toasts, pushToast, dismissToast } = useToasts()
   const opening = useRef(false)
   const themeTouched = useRef(false)
   const shellRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
-  const toastCounter = useRef(1)
 
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<LibraryFilter>('all')
@@ -117,6 +95,7 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const { torrents, stats, globalDownHistory, globalUpHistory, torrentHistories, libraryError } =
     useTransferSnapshot(firstId => setSelectedId(current => current ?? firstId))
+  const { bulkBusy, togglePauseAll } = useBulkTransferToggle(torrents, setError)
   const [inspectorActions, setInspectorActions] = useState<HTMLDivElement | null>(null)
 
   const [tagComposerOpen, setTagComposerOpen] = useState(false)
@@ -131,14 +110,6 @@ export function App() {
   })
   const selected = selectedTorrent(visible, selectedId)
   const counts = libraryCounts(torrents)
-
-  const pushToast = useCallback((message: string, actionLabel?: string, onAction?: () => void) => {
-    const id = toastCounter.current++
-    setToasts(current => [...current.slice(-2), { id, message, actionLabel, onAction }])
-    window.setTimeout(() => {
-      setToasts(current => current.filter(item => item.id !== id))
-    }, 5500)
-  }, [])
 
   const updateUiPrefs = useCallback((updater: UiPrefs | ((current: UiPrefs) => UiPrefs)) => {
     setUiPrefs(current => {
@@ -174,71 +145,8 @@ export function App() {
     void refreshSettingsSnapshot()
   }, [refreshSettingsSnapshot])
 
-  useEffect(() => {
-    document.documentElement.lang = language
-    document.documentElement.style.setProperty('--frost-opacity', String(appearance.opacity))
-  }, [language, appearance.opacity])
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    try {
-      localStorage.setItem(themeKey, theme)
-    } catch {
-      // A theme change still applies to the open window.
-    }
-  }, [theme])
-
-  useEffect(() => {
-    const [a1, a2] = ACCENTS[uiPrefs.accent] ?? ACCENTS[0]
-    const root = document.documentElement
-    const glass = theme === 'light' ? uiPrefs.glassLight : uiPrefs.glassDark
-    root.style.setProperty('--a', uiPrefs.glassOnly ? glass.accent1 : a1)
-    root.style.setProperty('--a2', uiPrefs.glassOnly ? glass.accent2 : a2)
-
-    if (uiPrefs.glassOnly) {
-      root.style.setProperty('--glass-blur', `${glass.blur}px`)
-      root.style.setProperty('--glass-win-bg', `rgba(${hexToRgbTuple(glass.winTint)}, ${(glass.winOpacity / 100).toFixed(2)})`)
-      root.style.setProperty('--glass-panel-bg', `rgba(${hexToRgbTuple(glass.panelTint)}, ${(glass.panelOpacity / 100).toFixed(2)})`)
-      root.style.setProperty('--glass-border', `rgba(255, 255, 255, ${(glass.borderOpacity / 100).toFixed(2)})`)
-      root.style.setProperty('--glass-panel-border', `rgba(255, 255, 255, ${Math.min(1, glass.borderOpacity / 100 + 0.04).toFixed(2)})`)
-      root.style.setProperty('--glass-radius', `${glass.radius}px`)
-      root.style.setProperty('--glass-grain', `${(glass.grain / 100).toFixed(3)}`)
-    } else {
-      for (const prop of ['--glass-blur', '--glass-win-bg', '--glass-panel-bg', '--glass-border', '--glass-panel-border', '--glass-radius', '--glass-grain']) {
-        root.style.removeProperty(prop)
-      }
-    }
-
-    const body = document.body
-    body.classList.toggle('compact', uiPrefs.compact)
-    body.classList.toggle('rail', uiPrefs.rail)
-    body.classList.toggle('no-snow', !uiPrefs.snow)
-    body.classList.toggle('glass-only', uiPrefs.glassOnly)
-    body.classList.toggle('no-tags', uiPrefs.hideTags)
-    body.classList.toggle('no-itags', uiPrefs.hideInspectorTags)
-    body.classList.toggle('no-tr', uiPrefs.hideTraffic)
-    body.classList.toggle('no-lim', uiPrefs.hideLimit)
-    body.classList.toggle('insp-open', mobileInspectorOpen)
-  }, [uiPrefs, mobileInspectorOpen, theme])
-
-  useEffect(() => attachLiquidGlassPointerTracking(document), [])
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return
-    let active = true
-    const appWindow = getCurrentWindow()
-    const syncMaximized = () => {
-      void appWindow.isMaximized().then(maximized => {
-        if (active) document.documentElement.dataset.maximized = String(maximized)
-      }).catch(() => {})
-    }
-    syncMaximized()
-    const unlisten = appWindow.onResized(syncMaximized)
-    return () => {
-      active = false
-      void unlisten.then(fn => fn()).catch(() => {})
-    }
-  }, [])
+  useWindowAppearance(appearance, theme, uiPrefs, mobileInspectorOpen)
+  const control = useWindowChrome(setError)
 
   function selectTheme(next: Theme) {
     themeTouched.current = true
@@ -334,33 +242,6 @@ export function App() {
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [updateUiPrefs])
-
-  async function control(action: WindowAction) {
-    setError('')
-    const message = await runWindowAction(getCurrentWindow(), action)
-    if (message) setError(message)
-  }
-
-  async function togglePauseAll() {
-    if (bulkBusy || torrents.length === 0) return
-    const pausable = torrents.filter(torrent => availableTransferToggle(torrent.status) === 'pause')
-    const resumable = torrents.filter(torrent => availableTransferToggle(torrent.status) === 'resume')
-    const pauseMode = pausable.length > 0
-    const batch = pauseMode ? pausable : resumable
-    if (batch.length === 0) return
-
-    setBulkBusy(true)
-    setError('')
-    try {
-      await Promise.all(
-        batch.map(torrent => invoke(pauseMode ? 'pause_torrent' : 'resume_torrent', { id: torrent.id })),
-      )
-    } catch (cause) {
-      setError(typeof cause === 'string' ? cause : 'Не удалось выполнить действие.')
-    } finally {
-      setBulkBusy(false)
-    }
-  }
 
   async function toggleSpeedLimitSwitch() {
     if (!settingsSnapshot) return
@@ -1032,7 +913,7 @@ export function App() {
                 type="button"
                 onClick={() => {
                   item.onAction?.()
-                  setToasts(current => current.filter(candidate => candidate.id !== item.id))
+                  dismissToast(item.id)
                 }}
               >
                 {item.actionLabel}

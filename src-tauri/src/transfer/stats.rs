@@ -84,6 +84,21 @@ impl Library {
     }
 }
 
+#[derive(Clone, Serialize)]
+pub(crate) struct Snapshot {
+    torrents: Vec<Torrent>,
+    stats: Stats,
+}
+
+impl Library {
+    pub(crate) fn try_snapshot(&self) -> Option<Snapshot> {
+        let _guard = self.mutations.try_lock().ok()?;
+        let torrents = self.rows();
+        let active_downloads = torrents.iter().filter(|row| row.status == "downloading").count();
+        Some(Snapshot { torrents, stats: self.stats(active_downloads) })
+    }
+}
+
 #[cfg(test)]
 mod stats_tests {
     use super::{bytes_per_second, transfer_estimates};

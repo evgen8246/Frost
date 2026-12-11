@@ -197,21 +197,6 @@ pub fn get_session_stats(library: State<'_, Library>) -> Stats {
     library.stats(library.active_downloads())
 }
 
-#[derive(Clone, Serialize)]
-pub(crate) struct Snapshot {
-    torrents: Vec<Torrent>,
-    stats: Stats,
-}
-
-impl Library {
-    pub(crate) fn try_snapshot(&self) -> Option<Snapshot> {
-        let _guard = self.mutations.try_lock().ok()?;
-        let torrents = self.rows();
-        let active_downloads = torrents.iter().filter(|row| row.status == "downloading").count();
-        Some(Snapshot { torrents, stats: self.stats(active_downloads) })
-    }
-}
-
 impl Library {
 fn rows(&self) -> Vec<Torrent> {
     let mut torrents: Vec<_> = self.session.with_torrents(|entries| {
