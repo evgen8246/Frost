@@ -204,11 +204,18 @@ async function verifyMse() {
         rows.some(row => row.id === arguments[0] && row.status === 'seeding'));
     `, swarm.id), 'MSE-only download completed')
     assert.ok(swarm.announces() > 0)
-    assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, swarm.name)), swarm.payload)
+    assert.deepEqual(await readFile(join(await torrentOutput(swarm.id), swarm.name)), swarm.payload)
     console.log('MSE-only seed supplied the complete payload and verified bytes match.')
   } finally {
     await swarm.close()
   }
+}
+
+async function torrentOutput(id) {
+  const details = await execute(
+    'return window.__TAURI_INTERNALS__.invoke("get_torrent_details", { id: arguments[0] })', id,
+  )
+  return details.downloadDir
 }
 
 async function verifyDownload() {
@@ -218,7 +225,7 @@ async function verifyDownload() {
   const invalid = join(resolve(profile), 'invalid.torrent')
   const unsafe = join(resolve(profile), 'unsafe.torrent')
   const destination = join(resolve(profile), 'selected downloads')
-  const existing = join(destination, swarm.id)
+  const existing = join(destination, `${swarm.name}-${swarm.id}`)
   const selectedFiles = [0, 1]
   const selectedBytes = selectedFiles.reduce((sum, index) => sum + swarm.files[index].bytes.length, 0)
   try {
@@ -317,7 +324,7 @@ async function verifyDownload() {
     }, 'restart kept the paused entry and automatically completed the previously active download')
     assert.equal(active.counters.blocks, 2, 'active transfer kept its valid piece across tray exit')
     for (const file of active.files) {
-      assert.deepEqual(await readFile(join(resolve(profile), 'downloads', active.id, file.name)), file.bytes)
+      assert.deepEqual(await readFile(join(await torrentOutput(active.id), file.name)), file.bytes)
     }
     await execute('return window.__TAURI_INTERNALS__.invoke("remove_torrent", {id: arguments[0], deleteFiles: false})', active.id)
     await waitUntil(() => execute('return document.querySelectorAll(".transfer").length === 1'), 'restored active torrent was removed')
@@ -344,7 +351,7 @@ async function verifyDownload() {
     const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
     for (const index of selectedFiles) {
       const file = swarm.files[index]
-      const downloaded = await readFile(join(destination, swarm.id + '-1', file.name))
+      const downloaded = await readFile(join(existing + '-1', file.name))
       assert.equal(sha256(downloaded), sha256(file.bytes), file.name)
     }
     assert.equal(swarm.counters.pieceRequests[2], 0, 'restart did not change the saved file selection')
@@ -396,7 +403,7 @@ async function verifyBackground() {
       return rows.length >= expectedTorrentCount && rows.every(row => row.status === 'seeding')
     }, 'every torrent finished or resumed seeding while hidden')
     assert.equal((await tray()).visible, false)
-    const output = join(resolve(profile), 'downloads', swarm.id)
+    const output = await torrentOutput(swarm.id)
     for (const file of swarm.files) assert.deepEqual(await readFile(join(output, file.name)), file.bytes)
     await tray('open')
     await waitUntil(async () => (await tray()).visible, 'tray restored the window')
@@ -412,8 +419,8 @@ async function verifyBackground() {
 async function verifyRecheckAndRemoval() {
   const swarm = await startSwarm()
   const metadata = join(resolve(profile), swarm.name + '.torrent')
-  const output = join(resolve(profile), 'downloads', swarm.id)
-  const sentinel = join(output, 'user-note.txt')
+  let output
+  const sentinel = () => join(output, 'user-note.txt')
   const dialog = 'dialog[open][aria-label="Удалить скачанные файлы?"]'
   const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
   const diskHash = async file => sha256(await readFile(join(output, file.name)))
@@ -422,10 +429,11 @@ async function verifyRecheckAndRemoval() {
     await writeFile(metadata, swarm.torrent)
     const torrent = await execute('return window.__TAURI_INTERNALS__.invoke("add_torrent", { path: arguments[0] })', metadata)
     assert.equal(torrent.id, swarm.id)
+    output = await torrentOutput(swarm.id)
     await waitUntil(async () => await status() === 'Раздаётся', 'both files reached completion before recheck')
     await selectTorrent(swarm.id)
     for (const file of swarm.files) assert.equal(await diskHash(file), sha256(file.bytes))
-    await writeFile(sentinel, 'unrelated user data')
+    await writeFile(sentinel(), 'unrelated user data')
     const damaged = swarm.files[1]
     const handle = await open(join(output, damaged.name), 'r+')
     try {
@@ -447,13 +455,13 @@ async function verifyRecheckAndRemoval() {
     await waitUntil(() => execute('return !document.querySelector(arguments[0])', dialog), 'cancel closed confirmation')
     assert.equal(await status(), 'Раздаётся')
     for (const file of swarm.files) assert.equal(await diskHash(file), sha256(file.bytes))
-    assert.equal(await readFile(sentinel, 'utf8'), 'unrelated user data')
+    assert.equal(await readFile(sentinel(), 'utf8'), 'unrelated user data')
 
     await clickButton('Удалить торрент и файлы')
     await clickButton('Удалить с диска')
     await waitUntil(() => execute('return document.querySelectorAll(".transfer").length === 0'), 'confirmed removal cleared the library')
     for (const file of swarm.files) await assert.rejects(readFile(join(output, file.name)), { code: 'ENOENT' })
-    assert.equal(await readFile(sentinel, 'utf8'), 'unrelated user data')
+    assert.equal(await readFile(sentinel(), 'utf8'), 'unrelated user data')
     console.log('Recheck fetched one damaged piece and restored SHA-256. Cancel preserved both files; confirmation removed both and kept the unrelated file.')
   } finally {
     await swarm.close()
@@ -486,7 +494,7 @@ async function verifySelection() {
       await execute('return document.querySelector(".transfer-status")?.textContent') === 'Раздаётся',
     'selected files reached completion')
     await selectTorrent(swarm.id)
-    const output = join(folder, swarm.id)
+    const output = await torrentOutput(swarm.id)
     const downloaded = await readFile(join(output, 'second.bin'))
     const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
     assert.equal(sha256(downloaded), sha256(swarm.files[1].bytes))
@@ -597,7 +605,7 @@ async function verifyMagnetAndDrop() {
     await waitUntil(() => execute('return Array.from(document.querySelectorAll(".transfer")).find(row => row.dataset.torrentId === arguments[0])?.querySelector("progress").value === 100', swarm.id), 'magnet download completed')
     assert.equal(swarm.counters.metadata, 1, 'adding reused the metadata from the preview')
     assert.equal(swarm.counters.blocks, 1)
-    assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, 'second.bin')), swarm.files[1].bytes)
+    assert.deepEqual(await readFile(join(await torrentOutput(swarm.id), 'second.bin')), swarm.files[1].bytes)
     console.log('The Tauri drop event opened selection. Magnet metadata came from the seed and only the selected file was transferred.')
   } finally {
     await swarm.close()
@@ -625,7 +633,7 @@ async function verifySingleTracker(protocol) {
     assert.ok(swarm.counters.announces > 0, `M09: Frost announced via ${protocol}`)
     console.log('M09: payload received; verifying files from the ' + protocol + ' tracker.')
     for (const file of swarm.files) {
-      assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, file.name)), file.bytes)
+      assert.deepEqual(await readFile(join(await torrentOutput(swarm.id), file.name)), file.bytes)
     }
     console.log(`M09: ${protocol} tracker supplied the peer and downloaded contents match.`)
   } finally {
@@ -768,7 +776,7 @@ async function verifyQueue() {
     assert.equal((await invoke('get_session_stats')).activeDownloads, 0)
     for (const swarm of swarms) {
       for (const file of swarm.files) {
-        assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, file.name)), file.bytes)
+        assert.deepEqual(await readFile(join(await torrentOutput(swarm.id), file.name)), file.bytes)
       }
     }
     console.log('M10/M12: overlapping transfers, FIFO promotion and downloaded contents verified.')
@@ -959,7 +967,7 @@ async function verifyPeerOutage() {
       'Q08: download resumed after the seed came back', 90_000)
     assert.equal(swarm.counters.blocks, 2, 'Frost reused the first verified piece')
     for (const file of swarm.files) {
-      assert.deepEqual(await readFile(join(resolve(profile), 'downloads', swarm.id, file.name)), file.bytes)
+      assert.deepEqual(await readFile(join(await torrentOutput(swarm.id), file.name)), file.bytes)
     }
     console.log('Q08: Frost recovered on its own after a seed outage and both payloads match.')
   } finally {
@@ -1006,7 +1014,7 @@ async function verifyFullDisk(reserve) {
     await waitUntil(async () => (await snapshot())?.status === 'seeding',
       'Q08: the download completed after freeing space and retrying')
     for (const file of swarm.files) {
-      assert.deepEqual(await readFile(join(downloadDir, swarm.id, file.name)), file.bytes)
+      assert.deepEqual(await readFile(join(await torrentOutput(swarm.id), file.name)), file.bytes)
     }
     console.log('Q08: the full-volume error was reported and retry after freeing space verified every payload.')
   } finally {
@@ -1056,7 +1064,7 @@ try {
         assert.ok(dht.queries.matched > 0)
         assert.equal(dht.swarm.counters.announces, 0)
         for (const file of dht.swarm.files) {
-          assert.deepEqual(await readFile(join(resolve(profile), 'downloads', dht.swarm.id, file.name)), file.bytes)
+          assert.deepEqual(await readFile(join(await torrentOutput(dht.swarm.id), file.name)), file.bytes)
         }
         console.log('M09: trackerless magnet found its peer via DHT and payloads match.')
       } finally {
