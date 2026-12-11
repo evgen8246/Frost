@@ -1,5 +1,6 @@
 mod stats;
-use stats::{bytes_per_second, snapshot};
+pub use stats::Stats;
+use stats::snapshot;
 mod actions;
 mod payload;
 pub mod queue;
@@ -191,16 +192,6 @@ pub fn list_torrents(library: State<'_, Library>) -> Vec<Torrent> {
     library.rows()
 }
 
-#[derive(Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Stats {
-    download_bps: u64,
-    upload_bps: u64,
-    downloaded_bytes: u64,
-    uploaded_bytes: u64,
-    active_downloads: usize,
-}
-
 #[tauri::command]
 pub fn get_session_stats(library: State<'_, Library>) -> Stats {
     library.stats(library.active_downloads())
@@ -218,17 +209,6 @@ impl Library {
         let torrents = self.rows();
         let active_downloads = torrents.iter().filter(|row| row.status == "downloading").count();
         Some(Snapshot { torrents, stats: self.stats(active_downloads) })
-    }
-
-    fn stats(&self, active_downloads: usize) -> Stats {
-        let snapshot = self.session.stats_snapshot();
-        Stats {
-            download_bps: bytes_per_second(snapshot.download_speed.mbps),
-            upload_bps: bytes_per_second(snapshot.upload_speed.mbps),
-            downloaded_bytes: snapshot.counters.fetched_bytes,
-            uploaded_bytes: snapshot.counters.uploaded_bytes,
-            active_downloads,
-        }
     }
 }
 

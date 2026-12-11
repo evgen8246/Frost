@@ -1,4 +1,5 @@
-use super::Torrent;
+use super::{Library, Torrent};
+use serde::Serialize;
 use librqbit::{ManagedTorrent, TorrentStatsState};
 
 fn transfer_estimates(
@@ -56,8 +57,31 @@ pub(super) fn snapshot(handle: &ManagedTorrent) -> Torrent {
     }
 }
 
-pub(super) fn bytes_per_second(mib_per_second: f64) -> u64 {
+fn bytes_per_second(mib_per_second: f64) -> u64 {
     (mib_per_second * 1_048_576.0) as u64
+}
+
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stats {
+    download_bps: u64,
+    upload_bps: u64,
+    downloaded_bytes: u64,
+    uploaded_bytes: u64,
+    active_downloads: usize,
+}
+
+impl Library {
+    pub(super) fn stats(&self, active_downloads: usize) -> Stats {
+        let snapshot = self.session.stats_snapshot();
+        Stats {
+            download_bps: bytes_per_second(snapshot.download_speed.mbps),
+            upload_bps: bytes_per_second(snapshot.upload_speed.mbps),
+            downloaded_bytes: snapshot.counters.fetched_bytes,
+            uploaded_bytes: snapshot.counters.uploaded_bytes,
+            active_downloads,
+        }
+    }
 }
 
 #[cfg(test)]
