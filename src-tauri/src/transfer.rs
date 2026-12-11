@@ -727,7 +727,9 @@ async fn add_bytes(
         || library.state.join(format!("{}.recheck", preview.id)).try_exists().map_err(message)? {
         return Err("Этот торрент уже есть в библиотеке.".into());
     }
-    let dir = reserve_output(&root, &preview.id).await.map_err(message)?;
+    let dir = reserve_output(&root, &preview.name, &preview.id)
+        .await
+        .map_err(message)?;
     let Some(output_folder) = dir.to_str() else {
         let _ = fs::remove_dir(&dir).await;
         return Err("Не удалось прочитать путь к папке загрузки.".into());
@@ -761,7 +763,7 @@ async fn add_bytes(
     }
 }
 
-async fn reserve_output(root: &Path, hash: &str) -> io::Result<PathBuf> {
+async fn reserve_output(root: &Path, torrent_name: &str, hash: &str) -> io::Result<PathBuf> {
     if !root.is_absolute() || root.components().any(|part| part == Component::ParentDir) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "Выберите существующую папку загрузки."));
     }
@@ -769,8 +771,13 @@ async fn reserve_output(root: &Path, hash: &str) -> io::Result<PathBuf> {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "Папка загрузки должна быть обычным каталогом."));
     }
     let root = fs::canonicalize(root).await?;
+    let folder_name = output_folder_name(torrent_name, hash);
     for index in 0..10_000 {
-        let dir = if index == 0 { root.join(hash) } else { root.join(format!("{hash}-{index}")) };
+        let dir = if index == 0 {
+            root.join(&folder_name)
+        } else {
+            root.join(format!("{folder_name}-{index}"))
+        };
         match fs::create_dir(&dir).await {
             Ok(()) => return Ok(dir),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -778,6 +785,37 @@ async fn reserve_output(root: &Path, hash: &str) -> io::Result<PathBuf> {
         }
     }
     Err(io::Error::new(io::ErrorKind::AlreadyExists, "Не удалось выделить папку загрузки."))
+}
+
+fn output_folder_name(torrent_name: &str, hash: &str) -> String {
+    const MAX_LABEL_UTF16_UNITS: usize = 120;
+
+    let mut label = String::new();
+    let mut units = 0;
+    for character in torrent_name.chars() {
+        let safe = if character.is_control() || "<>:\"/\\|?*".contains(character) {
+            '_'
+        } else {
+            character
+        };
+        let next_units = safe.len_utf16();
+        if units + next_units > MAX_LABEL_UTF16_UNITS {
+            break;
+        }
+        label.push(safe);
+        units += next_units;
+    }
+    while label.ends_with([' ', '.']) {
+        label.pop();
+    }
+    if label.is_empty() {
+        label.push_str("torrent");
+    }
+    if !valid_component(&label) {
+        label.insert(0, '_');
+    }
+
+    format!("{label}-{hash}")
 }
 
 fn is_regular_directory(metadata: &Metadata) -> bool {

@@ -1,3 +1,4 @@
+import { open } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
 import { Check, ChevronDown, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -60,6 +61,20 @@ export function QueueSettingsDialog({
       element.close()
     }
   }, [])
+
+  async function chooseDownloadFolder() {
+    setError('')
+    try {
+      const directory = await open({
+        directory: true,
+        multiple: false,
+        defaultPath: fields.downloadDir ?? settings?.downloadDir,
+      })
+      if (directory) setFields(current => ({ ...current, downloadDir: directory }))
+    } catch {
+      setError('Не удалось выбрать папку.')
+    }
+  }
 
   async function save() {
     if (!settings || saving) return
@@ -361,6 +376,17 @@ export function QueueSettingsDialog({
 
         <fieldset disabled={!settings || saving}>
           <legend>{t('Загрузки')}</legend>
+          <div className="destination">
+            <div>
+              <strong>{t('Папка загрузок по умолчанию')}</strong>
+              <div title={fields.downloadDir ?? settings?.downloadDir}>
+                {fields.downloadDir ?? settings?.downloadDir}
+              </div>
+            </div>
+            <button className="secondary" type="button" onClick={() => void chooseDownloadFolder()}>
+              {t('Выбрать папку')}
+            </button>
+          </div>
           <div className="row2">
             <label htmlFor="max-active-downloads">{t('Одновременных загрузок')}</label>
             <div className="step">

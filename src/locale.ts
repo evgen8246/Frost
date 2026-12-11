@@ -72,6 +72,8 @@ const english: Record<string, string> = {
   'Добавить торрент': 'Add torrent',
   'Папка назначения': 'Destination folder',
   'По умолчанию · Загрузки / Frost': 'Default · Downloads / Frost',
+  'По умолчанию': 'Use default',
+  'Папка загрузок по умолчанию': 'Default download folder',
   'Выбрать папку': 'Choose folder',
   'Файлы': 'Files',
   'Выбрано': 'Selected',
