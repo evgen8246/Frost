@@ -34,15 +34,31 @@ impl Payload {
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or_default();
+        let legacy_name = name == id
+            || name
+                .strip_prefix(id)
+                .and_then(|suffix| suffix.strip_prefix('-'))
+                .is_some_and(|suffix| {
+                    !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+                });
+        let new_name = {
+            let base_name = match name.rsplit_once('-') {
+                Some((base, suffix))
+                    if !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()) =>
+                {
+                    base
+                }
+                _ => name,
+            };
+            base_name
+                .strip_suffix(&format!("-{id}"))
+                .is_some_and(|label| super::valid_component(label))
+        };
         if !root.is_absolute()
             || root
                 .components()
                 .any(|p| matches!(p, std::path::Component::ParentDir))
-            || !(name == id
-                || name
-                    .strip_prefix(id)
-                    .and_then(|s| s.strip_prefix('-'))
-                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())))
+            || !(legacy_name || new_name)
         {
             return Err("Некорректная папка торрента.".into());
         }
