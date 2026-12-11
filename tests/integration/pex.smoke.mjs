@@ -60,7 +60,7 @@ try {
   assert.ok(swarm.counters.seedConnections > 0, 'M09: Frost connected to the peer learned through PEX')
   assert.ok(swarm.counters.pieceRequests > 0, 'M09: Frost requested payload from the PEX-discovered seed')
   for (const file of swarm.files) {
-    const downloaded = await readFile(join(resolve(profile), 'downloads', swarm.id, file.name))
+    const downloaded = await readFile(join((await invoke('get_torrent_details', { id: swarm.id })).downloadDir, file.name))
     assert.equal(createHash('sha256').update(downloaded).digest('hex'),
       createHash('sha256').update(file.bytes).digest('hex'), file.name)
   }
