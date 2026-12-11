@@ -1,3 +1,5 @@
+import { useReducer } from 'react'
+import { applySnapshot, initialTransferState, type TransferSnapshot } from './transferSnapshot'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { invoke } from '@tauri-apps/api/core'
@@ -28,7 +30,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { type WindowAction, runWindowAction } from './windowActions'
-import { availableTransferToggle, formatBytes, type Torrent } from './transfers'
+import { availableTransferToggle, formatBytes } from './transfers'
 import { TransferRow } from './TransferRow'
 import { TransferInspector } from './TransferInspector'
 import { AddTorrentDialog, MagnetConsentDialog } from './AddTorrentDialog'
@@ -55,14 +57,6 @@ import {
   type UiPrefs,
 } from './uiPrefs'
 
-type SessionStats = {
-  downloadBps: number
-  uploadBps: number
-  downloadedBytes: number
-  uploadedBytes: number
-  activeDownloads: number
-}
-
 interface ToastItem {
   id: number
   message: string
@@ -88,12 +82,6 @@ function initialTheme(): Theme {
     // The window can still use the default theme if storage is unavailable.
   }
   return 'dark'
-}
-
-function appendSample(series: number[], value: number, limit: number) {
-  const next = series.length >= limit ? series.slice(series.length - limit + 1) : [...series]
-  next.push(value)
-  return next
 }
 
 export function App() {
@@ -123,13 +111,8 @@ export function App() {
   const searchInputRef = useRef<HTMLInputElement>(null)
   const toastCounter = useRef(1)
 
-  const [{ torrents, stats }, setSnapshot] = useState<{ torrents: Torrent[]; stats: SessionStats | null }>({
-    torrents: [],
-    stats: null,
-  })
-  const [globalDownHistory, setGlobalDownHistory] = useState<number[]>(() => Array(30).fill(0))
-  const [globalUpHistory, setGlobalUpHistory] = useState<number[]>(() => Array(30).fill(0))
-  const [torrentHistories, setTorrentHistories] = useState<Record<string, { down: number[]; up: number[] }>>({})
+  const [{ torrents, stats, globalDownHistory, globalUpHistory, torrentHistories }, updateTransfers] =
+    useReducer(applySnapshot, undefined, initialTransferState)
 
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<LibraryFilter>('all')
@@ -262,25 +245,12 @@ export function App() {
 
   useEffect(() => {
     let active = true
-    const subscription = listen<{ torrents: Torrent[]; stats: SessionStats }>('frost://snapshot', ({ payload }) => {
+    const subscription = listen<TransferSnapshot>('frost://snapshot', ({ payload }) => {
       if (!active) return
-      setSnapshot(payload)
+      updateTransfers(payload)
       const firstId = payload.torrents[0]?.id
       if (firstId) setSelectedId(current => current ?? firstId)
 
-      setGlobalDownHistory(prev => appendSample(prev, payload.stats.downloadBps, 60))
-      setGlobalUpHistory(prev => appendSample(prev, payload.stats.uploadBps, 60))
-      setTorrentHistories(prev => {
-        const next: Record<string, { down: number[]; up: number[] }> = {}
-        for (const torrent of payload.torrents) {
-          const existing = prev[torrent.id] ?? { down: [torrent.downloadBps], up: [torrent.uploadBps] }
-          next[torrent.id] = {
-            down: appendSample(existing.down, torrent.downloadBps, 40),
-            up: appendSample(existing.up, torrent.uploadBps, 40),
-          }
-        }
-        return next
-      })
     }).catch(() => {
       if (active) setLibraryError(true)
     })
