@@ -1,11 +1,10 @@
+mod tray;
+
 use crate::transfer::Library;
-use serde::Serialize;
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, ExitRequestApi, Manager, PhysicalPosition,
-};
+use tauri::{AppHandle, Emitter, ExitRequestApi, Manager};
+use tray::tooltip;
 
 use tauri_plugin_dialog::DialogExt;
 
@@ -157,101 +156,6 @@ pub fn qa_process_id() -> Result<u32, String> {
     }
 }
 
-const TRAY_MENU_WIDTH: f64 = 228.0;
-const TRAY_MENU_HEIGHT: f64 = 240.0;
-
-#[derive(Clone, Serialize)]
-struct TraySyncPayload {
-    language: String,
-    theme: String,
-    opacity: f64,
-}
-
-fn tray_sync_payload(language: &str, theme: &str, opacity: f64) -> TraySyncPayload {
-    TraySyncPayload {
-        language: language.to_owned(),
-        theme: theme.to_owned(),
-        opacity,
-    }
-}
-
-fn tray_popup_position(
-    cursor_x: i32,
-    cursor_y: i32,
-    popup_w: i32,
-    popup_h: i32,
-    work_x: i32,
-    work_y: i32,
-    work_w: i32,
-    work_h: i32,
-) -> (i32, i32) {
-    let margin = 6;
-    let min_x = work_x + margin;
-    let max_x = (work_x + work_w - popup_w - margin).max(min_x);
-    let min_y = work_y + margin;
-    let max_y = (work_y + work_h - popup_h - margin).max(min_y);
-    let x = (cursor_x - popup_w / 2).clamp(min_x, max_x);
-    let y = (cursor_y - popup_h - 10).clamp(min_y, max_y);
-    (x, y)
-}
-
-fn toggle_tray_menu(app: &AppHandle, cursor: PhysicalPosition<f64>) {
-    let Some(tray_win) = app.get_webview_window("tray") else {
-        return;
-    };
-    if tray_win.is_visible().unwrap_or(false) {
-        let _ = tray_win.hide();
-        return;
-    }
-    let cx = cursor.x.round() as i32;
-    let cy = cursor.y.round() as i32;
-    let monitor = tray_win
-        .available_monitors()
-        .ok()
-        .and_then(|list| {
-            list.into_iter().find(|m| {
-                let p = m.position();
-                let s = m.size();
-                cx >= p.x && cx < p.x + s.width as i32 && cy >= p.y && cy < p.y + s.height as i32
-            })
-        })
-        .or_else(|| tray_win.primary_monitor().ok().flatten());
-    if let Some(m) = monitor {
-        let scale = m.scale_factor();
-        let area = m.work_area();
-        let pw = (TRAY_MENU_WIDTH * scale).round() as i32;
-        let ph = (TRAY_MENU_HEIGHT * scale).round() as i32;
-        let (x, y) = tray_popup_position(
-            cx,
-            cy,
-            pw,
-            ph,
-            area.position.x,
-            area.position.y,
-            area.size.width as i32,
-            area.size.height as i32,
-        );
-        let _ = tray_win.set_position(PhysicalPosition::new(x, y));
-    }
-    let settings = app.state::<Library>().settings();
-    let _ = app.emit_to(
-        "tray",
-        "frost://tray-sync",
-        tray_sync_payload(&settings.language, &settings.theme, settings.opacity),
-    );
-    let _ = tray_win.show();
-    let _ = tray_win.set_focus();
-}
-
-fn tooltip(english: bool, count: usize) -> String {
-    let label = if english {
-        "Active downloads"
-    } else {
-        "Активные загрузки"
-    };
-    format!("Frost · {label}: {count}")
-}
-
 fn system_transparency_enabled() -> bool {
     winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
         .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
@@ -319,53 +223,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .ok_or(tauri::Error::WindowNotFound)?;
     let mut acrylic = wants_acrylic(initial.opacity, system_transparency_enabled());
     set_backdrop(&window, acrylic)?;
-    let tray_window = tauri::WebviewWindowBuilder::new(
-        app,
-        "tray",
-        tauri::WebviewUrl::App("index.html?view=tray".into()),
-    )
-    .title("Frost Tray")
-    .inner_size(TRAY_MENU_WIDTH, TRAY_MENU_HEIGHT)
-    .resizable(false)
-    .decorations(false)
-    .transparent(true)
-    .shadow(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .visible(false)
-    .build()?;
-    set_backdrop(&tray_window, false)?;
-    let tray = TrayIconBuilder::with_id("frost")
-        .icon(
-            app.default_window_icon()
-                .ok_or(tauri::Error::AssetNotFound("icon.ico".into()))?
-                .clone(),
-        )
-        .tooltip("Frost")
-        .show_menu_on_left_click(false)
-        .on_tray_icon_event(|tray, event| match event {
-            TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } => {
-                let app = tray.app_handle();
-                if let Some(tray_win) = app.get_webview_window("tray") {
-                    let _ = tray_win.hide();
-                }
-                report(app, show_window(app.clone()));
-            }
-            TrayIconEvent::Click {
-                button: MouseButton::Right,
-                button_state: MouseButtonState::Up,
-                position,
-                ..
-            } => {
-                toggle_tray_menu(tray.app_handle(), position);
-            }
-            _ => {}
-        })
-        .build(app)?;
+    let tray = tray::install(app)?;
     let app = app.clone();
     let snapshots = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -411,11 +269,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                 settings.opacity,
             );
             if appearance != previous_appearance {
-                let _ = app.emit_to(
-                    "tray",
-                    "frost://tray-sync",
-                    tray_sync_payload(&settings.language, &settings.theme, settings.opacity),
-                );
+                tray::sync(&app, &settings);
                 previous_appearance = appearance;
             }
             let count = library.active_downloads();
@@ -449,7 +303,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{qa_process_id, tooltip, tray_popup_position, wants_acrylic, ShutdownState};
+    use super::{qa_process_id, tooltip, tray::tray_popup_position, wants_acrylic, ShutdownState};
 
     #[test]
     fn process_id_is_only_exposed_in_a_qa_build() {
