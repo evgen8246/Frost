@@ -184,7 +184,11 @@ g.__TAURI_INTERNALS__ = {
         return { ...mockSettings }
       case 'get_appearance':
         return { language: mockSettings.language, opacity: mockSettings.opacity }
-      case 'set_settings': {
+      case 'set_speed_limits':
+        mockSettings.downloadLimitBps = Number(args.downloadLimitBps)
+        mockSettings.uploadLimitBps = Number(args.uploadLimitBps)
+        return null
+      case 'save_settings': {
         const next = (args.settings as typeof mockSettings | undefined) ?? mockSettings
         mockSettings = { ...mockSettings, ...next }
         return { ...mockSettings }

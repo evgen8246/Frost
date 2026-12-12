@@ -93,7 +93,7 @@ export function QueueSettingsDialog({
     setSaving(true)
     setError('')
     try {
-      await saveQueueSettings(settings, fields, appearance)
+      await saveQueueSettings(settings, fields, { ...appearance, theme })
       onAppearance(appearance)
       onClose()
     } catch (cause) {

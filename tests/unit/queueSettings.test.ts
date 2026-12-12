@@ -6,7 +6,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 beforeEach(() => vi.resetAllMocks())
 
 const settings: Settings = {
-  downloadDir: 'D:/Torrents', language: 'ru', opacity: 0.9, autostart: true, notifications: false,
+  downloadDir: 'D:/Torrents', theme: 'dark', language: 'ru', opacity: 0.9, autostart: true, notifications: false,
   maxActiveDownloads: 3, downloadLimitBps: 0, uploadLimitBps: 65_536,
 }
 const fields = { maxActiveDownloads: '3', downloadLimitKib: '0', uploadLimitKib: '64' }
@@ -82,4 +82,18 @@ it('requires configuration when no limits have been saved', () => {
     downloadLimitBps: null,
     uploadLimitBps: null,
   })).toBeNull()
+})
+
+it('keeps the previewed theme when saving language and limits in the same dialog', async () => {
+  await saveQueueSettings(settings, { ...fields, downloadLimitKib: '32' }, {
+    theme: 'light', language: 'en', opacity: settings.opacity,
+  })
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('save_settings', {
+    settings: { ...settings, theme: 'light', language: 'en', downloadLimitBps: 32768 },
+  })
+})
+
+it('does not repeat the live theme write when other preferences are unchanged', async () => {
+  await saveQueueSettings(settings, fields, { language: 'ru', opacity: settings.opacity, theme: 'light' })
+  expect(invoke).not.toHaveBeenCalled()
 })

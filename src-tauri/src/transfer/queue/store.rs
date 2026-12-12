@@ -1,13 +1,19 @@
 use super::{Entry, Settings};
 use crate::transfer::{is_regular_directory, message};
 use rusqlite::{params, Connection, OptionalExtension};
-use std::path::Path;
+use std::{
+    fs::File,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
 
 /// Bump together with a migration step in `migrate`.
 const SCHEMA_VERSION: i64 = 1;
 
 pub(in crate::transfer) struct Store {
     db: Connection,
+    // Preserve the original SQLite value until its recovery copy is durable.
+    pending_backup: Option<(PathBuf, String)>,
     pub settings: Settings,
     pub entries: Vec<Entry>,
     /// Recoverable problems found while opening the profile, to show to the user.
@@ -40,6 +46,30 @@ fn write_settings(db: &Connection, settings: &Settings) -> Result<(), String> {
     Ok(())
 }
 
+fn backup_settings(state: &Path, value: &str) -> io::Result<PathBuf> {
+    let mut path = state.join("settings.invalid.json");
+    let mut file = match File::create_new(&path) {
+        Ok(file) => file,
+        Err(error)
+            if error.kind() == io::ErrorKind::AlreadyExists
+                && path
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_file()) =>
+        {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(io::Error::other)?
+                .as_nanos();
+            path = state.join(format!("settings.invalid-{stamp}.json"));
+            File::create_new(&path)?
+        }
+        Err(error) => return Err(error),
+    };
+    file.write_all(value.as_bytes())?;
+    file.sync_all()?;
+    Ok(path)
+}
+
 impl Store {
     pub fn open(state: &Path, output: &Path) -> Result<Self, String> {
         let db = Connection::open(state.join("frost.sqlite3")).map_err(message)?;
@@ -53,19 +83,24 @@ impl Store {
             .optional()
             .map_err(message)?;
         let mut warnings = Vec::new();
+        let mut pending_backup = None;
         let settings = match saved {
             Some(value) => match Settings::from_saved(&value, output) {
                 Ok(settings) => settings,
                 Err(error) => {
-                    // Keep the unreadable text next to the profile and start from defaults
-                    // instead of refusing to launch.
-                    let backup = state.join("settings.invalid.json");
-                    let _ = std::fs::write(&backup, &value);
                     let defaults = Settings::defaults(output);
-                    write_settings(&db, &defaults)?;
+                    let recovery = match backup_settings(state, &value) {
+                        Ok(backup) => {
+                            write_settings(&db, &defaults)?;
+                            format!("Старые настройки сохранены в {}.", backup.display())
+                        }
+                        Err(cause) => {
+                            pending_backup = Some((state.to_owned(), value));
+                            format!("Не удалось создать резервную копию ({cause}). Исходные настройки оставлены в базе.")
+                        }
+                    };
                     warnings.push(format!(
-                        "Не удалось прочитать сохранённые настройки ({error}). Frost вернул значения по умолчанию. Старые настройки сохранены в {}.",
-                        backup.display()
+                        "Не удалось прочитать сохранённые настройки ({error}). Frost использует значения по умолчанию. {recovery}"
                     ));
                     defaults
                 }
@@ -88,6 +123,7 @@ impl Store {
         };
         Ok(Self {
             db,
+            pending_backup,
             settings,
             entries,
             warnings,
@@ -101,6 +137,12 @@ impl Store {
                 .is_ok_and(|m| is_regular_directory(&m))
         {
             return Err("Выберите существующий каталог загрузки.".into());
+        }
+        if let Some((state, original)) = &self.pending_backup {
+            backup_settings(state, original).map_err(|error| {
+                format!("Настройки не изменены. Не удалось создать резервную копию ({error}).")
+            })?;
+            self.pending_backup = None;
         }
         write_settings(&self.db, &settings)?;
         self.settings = settings;
@@ -205,6 +247,51 @@ mod tests {
         drop(store);
         // The defaults were persisted, so the next start is quiet.
         assert!(Store::open(&state, &output).unwrap().warnings.is_empty());
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn backup_failure_keeps_original_until_save_can_retry() {
+        let state = temp_profile("backup-failure");
+        let output = state.join("downloads");
+        let path = state.join("settings.invalid.json");
+        std::fs::create_dir(&path).unwrap();
+        Store::open(&state, &output)
+            .unwrap()
+            .db
+            .execute("INSERT INTO settings(id,value) VALUES (1,'broken')", [])
+            .unwrap();
+        let mut store = Store::open(&state, &output).unwrap();
+        assert!(store.warnings[0].contains("оставлены в базе"));
+        let mut settings = store.settings.clone();
+        settings.theme = "light".into();
+        assert!(store.save_settings(settings.clone()).is_err());
+        let saved: String = store
+            .db
+            .query_row("SELECT value FROM settings WHERE id=1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(saved, "broken");
+        assert_eq!(store.settings.theme, "dark");
+        std::fs::remove_dir(&path).unwrap();
+        store.save_settings(settings).unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "broken");
+        drop(store);
+        assert_eq!(
+            Store::open(&state, &output).unwrap().settings.theme,
+            "light"
+        );
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn repeated_recovery_preserves_previous_backups() {
+        let state = temp_profile("backup-repeat");
+        let first = backup_settings(&state, "one").unwrap();
+        let second = backup_settings(&state, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(first).unwrap(), "one");
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "two");
         std::fs::remove_dir_all(state).unwrap();
     }
 
