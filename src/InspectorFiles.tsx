@@ -1,23 +1,35 @@
 import { invoke } from '@tauri-apps/api/core'
 import { Pause, Play } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createSelectionWriter } from './fileSelection'
 import { createFileRefresh } from './fileRefresh'
 import { useLocale } from './locale'
-import type { Details } from './torrentPreview'
+import { setFileSelected, type Details } from './torrentPreview'
 import { fileProgressPercent, formatBytes, type Torrent } from './transfers'
 
 interface Props {
   torrent: Torrent
   detailsOpen: boolean
+  onToast: (message: string) => void
   onError: (message: string) => void
 }
 
-export function InspectorFiles({ torrent, detailsOpen, onError }: Props) {
+export function InspectorFiles({ torrent, detailsOpen, onError, onToast }: Props) {
   const { language, t } = useLocale()
   const { id, downloadedBytes, status } = torrent
   const [details, setDetails] = useState<Details | null>()
   const [updatingFiles, setUpdatingFiles] = useState(false)
+  const writer = useRef<ReturnType<typeof createSelectionWriter> | null>(null)
   const refresh = useRef<(() => Promise<void>) | null>(null)
+
+  useLayoutEffect(() => {
+    const selection = createSelectionWriter(id)
+    writer.current = selection
+    return () => {
+      selection.dispose()
+      writer.current = null
+    }
+  }, [id])
 
   useEffect(() => {
     if (detailsOpen || updatingFiles) return
@@ -42,24 +54,21 @@ export function InspectorFiles({ torrent, detailsOpen, onError }: Props) {
 
   async function toggleFileSelection(fileIndex: number, nextSelected: boolean) {
     if (!details || updatingFiles) return
-    const currentSelected = selected.map(f => f.index)
-    const nextIndices = nextSelected
-      ? Array.from(new Set([...currentSelected, fileIndex]))
-      : currentSelected.filter(index => index !== fileIndex)
-    if (nextIndices.length === 0) return
+    const indices = setFileSelected(selected.map(file => file.index), fileIndex, nextSelected)
+    if (!indices.size) return
 
     setUpdatingFiles(true)
     onError('')
     try {
-      await invoke('set_file_priority', { id: torrent.id, selectedFiles: nextIndices })
+      const saved = await writer.current?.save([...indices], onError, message => {
+        onToast(`${torrent.name} — ${t(message)}`)
+      })
+      if (!saved) return
       // Keep the next click consistent while the effect refreshes progress.
-      const indices = new Set(nextIndices)
       setDetails({
         ...details,
         files: details.files.map(file => ({ ...file, selected: indices.has(file.index) })),
       })
-    } catch (cause) {
-      onError(typeof cause === 'string' ? cause : 'Не удалось изменить выбор файлов.')
     } finally {
       setUpdatingFiles(false)
     }

@@ -15,7 +15,13 @@ export function droppedTorrent(paths: string[]) {
   return paths.find(path => /\.torrent$/i.test(path))
 }
 
-export function selectedFiles(files: TorrentFile[], indices: readonly number[]) {
-  const selection = new Set(indices)
-  return files.filter(file => selection.has(file.index))
+export function selectedFiles(files: readonly TorrentFile[], indices: ReadonlySet<number>) {
+  return files.filter(file => indices.has(file.index))
+}
+
+export function setFileSelected(current: Iterable<number>, index: number, selected: boolean) {
+  const next = new Set(current)
+  if (selected) next.add(index)
+  else next.delete(index)
+  return next
 }

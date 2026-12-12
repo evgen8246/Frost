@@ -1,8 +1,9 @@
+import { saveFileSelection } from './fileSelection'
 import { useLocale } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useRef, useState } from 'react'
-import { selectedFiles, type Details, type Preview, type TorrentSource } from './torrentPreview'
+import { selectedFiles, setFileSelected, type Details, type Preview, type TorrentSource } from './torrentPreview'
 import { formatBytes } from './transfers'
 import type { FrostTag } from './uiPrefs'
 
@@ -34,7 +35,7 @@ export function AddTorrentDialog(
   const submitLabel = details ? 'Сохранить' : 'Скачать'
   const dialog = useRef<HTMLDialogElement>(null)
   const { language, t } = useLocale()
-  const [indices, setIndices] = useState(files.filter(file => file.selected).map(file => file.index))
+  const [indices, setIndices] = useState(() => new Set(files.filter(file => file.selected).map(file => file.index)))
   const [downloadDir, setDownloadDir] = useState<string | null>(() => details ? null : readLastDownloadFolder())
   const [defaultDir, setDefaultDir] = useState<string | null>(null)
   const destination = downloadDir ?? defaultDir
@@ -96,7 +97,7 @@ export function AddTorrentDialog(
           onTagAssigned(props.preview.id, tagId)
         }
       } else {
-        await invoke('set_file_priority', { id: props.details.torrent.id, selectedFiles: chosenFiles })
+        await saveFileSelection(props.details.torrent.id, chosenFiles)
       }
       onClose()
     } catch (cause) {
@@ -173,10 +174,10 @@ export function AddTorrentDialog(
             <label className="file-option" key={file.index}>
               <input
                 type="checkbox"
-                checked={indices.includes(file.index)}
+                checked={indices.has(file.index)}
                 onChange={event => {
                   const checked = event.currentTarget.checked
-                  setIndices(current => checked ? [...current, file.index] : current.filter(index => index !== file.index))
+                  setIndices(current => setFileSelected(current, file.index, checked))
                 }}
               />
               <span title={file.path}>{file.path}</span>

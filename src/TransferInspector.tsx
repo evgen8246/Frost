@@ -179,7 +179,7 @@ export function TransferInspector({
             </div>
           )}
 
-          <InspectorFiles key={torrent.id} torrent={torrent} detailsOpen={detailsOpen} onError={onError} />
+          <InspectorFiles key={torrent.id} torrent={torrent} detailsOpen={detailsOpen} onError={onError} onToast={onToast} />
         </div>
       ) : (
         <p className="inspector-placeholder inspector-empty">{t('Выберите торрент, чтобы увидеть подробности')}</p>
