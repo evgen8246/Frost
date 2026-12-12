@@ -1,25 +1,13 @@
+import { LibraryToolbar } from './LibraryToolbar'
+import { nextSpeedLimits } from './queueSettings'
 import { useTorrentIntake } from './useTorrentIntake'
 import { useToasts } from './useToasts'
 import { useWindowAppearance } from './useWindowAppearance'
 import { useClientSettings } from './useClientSettings'
-import { useBulkTransferToggle } from './useBulkTransferToggle'
 import { useTransferSnapshot } from './useTransferSnapshot'
 import { invoke } from '@tauri-apps/api/core'
-import {
-  ArrowDown,
-  ArrowUp,
-  Inbox,
-  Magnet,
-  Moon,
-  Pause,
-  Play,
-  Plus,
-  Search,
-  Settings as SettingsIcon,
-  Sun,
-} from 'lucide-react'
+import { ArrowDown, ArrowUp, Inbox } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { formatBytes } from './transfers'
 import { TransferRow } from './TransferRow'
 import { TransferInspector } from './TransferInspector'
 import { AddTorrentDialog, MagnetConsentDialog } from './AddTorrentDialog'
@@ -46,11 +34,9 @@ export function App() {
   const language = appearance.language
   const t = useCallback((text: string) => translate(language, text), [language])
   const [details, setDetails] = useState<Details | null>(null)
-  const [showMagnet, setShowMagnet] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const { adding, magnetConsent, draft, setDraft, dragging, prepareSource, chooseTorrent } =
     useTorrentIntake({ details, error, showSettings, setError, setShowSettings })
-  const [magnet, setMagnet] = useState('')
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false)
   const { toasts, pushToast, dismissToast } = useToasts()
   const shellRef = useRef<HTMLDivElement>(null)
@@ -64,7 +50,6 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const { torrents, stats, globalDownHistory, globalUpHistory, torrentHistories, libraryError } =
     useTransferSnapshot(firstId => setSelectedId(current => current ?? firstId))
-  const { hasPausable, bulkBusy, togglePauseAll } = useBulkTransferToggle(torrents, setError)
   const [inspectorActions, setInspectorActions] = useState<HTMLDivElement | null>(null)
 
   const effectiveTagFilter = uiPrefs.hideTags ? null : tagFilter
@@ -106,33 +91,16 @@ export function App() {
 
   async function toggleSpeedLimitSwitch() {
     if (!settingsSnapshot) return
-    const dlActive = settingsSnapshot.downloadLimitBps > 0
-    const ulActive = settingsSnapshot.uploadLimitBps > 0
-    const isLimited = dlActive || ulActive
-    if (isLimited) {
-      const remembered = {
-        downloadLimitBps: dlActive ? settingsSnapshot.downloadLimitBps : null,
-        uploadLimitBps: ulActive ? settingsSnapshot.uploadLimitBps : null,
-      }
-      try {
-        await invoke('set_speed_limits', { downloadLimitBps: 0, uploadLimitBps: 0 })
-        updateUiPrefs(prev => ({ ...prev, lastLimits: remembered }))
-        await refreshSettingsSnapshot()
-      } catch (cause) {
-        setError(typeof cause === 'string' ? cause : 'Не удалось выполнить действие.')
-      }
-      return
-    }
-
-    const restoreDl = uiPrefs.lastLimits.downloadLimitBps ?? 0
-    const restoreUl = uiPrefs.lastLimits.uploadLimitBps ?? 0
-    if (restoreDl <= 0 && restoreUl <= 0) {
+    const next = nextSpeedLimits(settingsSnapshot, uiPrefs.lastLimits)
+    if (!next) {
       pushToast(t('Укажите ненулевой лимит скорости в настройках'))
       setShowSettings(true)
       return
     }
     try {
-      await invoke('set_speed_limits', { downloadLimitBps: restoreDl, uploadLimitBps: restoreUl })
+      await invoke('set_speed_limits', next.limits)
+      const remembered = next.remembered
+      if (remembered) updateUiPrefs(prev => ({ ...prev, lastLimits: remembered }))
       await refreshSettingsSnapshot()
     } catch (cause) {
       setError(typeof cause === 'string' ? cause : 'Не удалось выполнить действие.')
@@ -213,116 +181,21 @@ export function App() {
         </LibrarySidebar>
 
         <main className="library-main">
-          <header className="tb library-heading library-toolbar">
-            <div className="ttl">
-              <h1>{headingLabel}</h1>
-              <small className="library-subtitle">
-                {torrents.length} · {stats?.activeDownloads ?? 0} {t('Активные').toLowerCase()} · ↓ {formatBytes(stats?.downloadBps ?? 0, language)}/{t('с')}
-              </small>
-            </div>
-
-            <label className="chip sr search-field" id="srch">
-              <Search size={14} aria-hidden="true" />
-              <input
-                ref={searchInputRef}
-                id="library-search"
-                type="search"
-                aria-label={t('Поиск по названию')}
-                placeholder={t('Поиск')}
-                value={search}
-                onChange={event => setSearch(event.currentTarget.value)}
-              />
-              <kbd>/</kbd>
-            </label>
-
-            <button
-              type="button"
-              className="chip"
-              id="all"
-              disabled={bulkBusy || torrents.length === 0}
-              title={t('Поставить на паузу или продолжить все')}
-              onClick={() => void togglePauseAll()}
-            >
-              {hasPausable ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
-              <span className="hide">{t(hasPausable ? 'Пауза всё' : 'Продолжить всё')}</span>
-            </button>
-
-            <div className="theme-toggle" role="group" aria-label={t('Тема оформления')}>
-              <button
-                type="button"
-                id="themeBtn"
-                className="tgl"
-                role="switch"
-                aria-checked={theme === 'dark'}
-                aria-label={theme === 'dark' ? t('Светлая тема') : t('Тёмная тема')}
-                title={t('Светлая / тёмная тема')}
-                onClick={() => selectTheme(theme === 'dark' ? 'light' : 'dark')}
-              >
-                <i>{theme === 'dark' ? <Moon size={15} aria-hidden="true" /> : <Sun size={15} aria-hidden="true" />}</i>
-              </button>
-            </div>
-
-            <button
-              id="queue-settings"
-              className="chip icon-button"
-              type="button"
-              disabled={adding}
-              aria-label={t('Настройки')}
-              title={t('Настройки')}
-              onClick={() => setShowSettings(true)}
-            >
-              <SettingsIcon size={15} aria-hidden="true" />
-            </button>
-
-            <div className="add-controls source-actions">
-              <button
-                className="chip icon-button"
-                type="button"
-                aria-label={t('Добавить magnet')}
-                title={t('Добавить magnet')}
-                aria-expanded={showMagnet}
-                disabled={adding}
-                onClick={() => setShowMagnet(open => !open)}
-              >
-                <Magnet size={15} aria-hidden="true" />
-              </button>
-              <button
-                className="chip go add"
-                type="button"
-                disabled={adding}
-                onClick={() => void chooseTorrent()}
-              >
-                <Plus size={15} aria-hidden="true" />
-                <span>{t('Добавить')}</span>
-              </button>
-            </div>
-          </header>
-
-          {showMagnet && (
-            <form
-              className="magnet-form"
-              style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 18px 0' }}
-              onSubmit={event => {
-                event.preventDefault()
-                const value = magnet.trim()
-                if (value) void prepareSource(async () => ({ kind: 'magnet', value }))
-              }}
-            >
-              <label htmlFor="magnet-source" className="hint">{t('Magnet-ссылка')}</label>
-              <input
-                id="magnet-source"
-                className="tin"
-                style={{ flex: '1 1 140px', minWidth: 140, margin: 0 }}
-                value={magnet}
-                placeholder="magnet:?xt=urn:btih:…"
-                disabled={adding}
-                onChange={event => setMagnet(event.currentTarget.value)}
-              />
-              <button className="chip" type="submit" aria-label={t('Открыть magnet')} disabled={adding || !magnet.trim()}>
-                {t(adding ? 'Открываю…' : 'Открыть')}
-              </button>
-            </form>
-          )}
+          <LibraryToolbar
+            headingLabel={headingLabel}
+            torrents={torrents}
+            stats={stats}
+            searchInputRef={searchInputRef}
+            search={search}
+            setSearch={setSearch}
+            theme={theme}
+            selectTheme={selectTheme}
+            adding={adding}
+            chooseTorrent={chooseTorrent}
+            addMagnet={value => void prepareSource(async () => ({ kind: 'magnet', value }))}
+            openSettings={() => setShowSettings(true)}
+            onError={setError}
+          />
 
           {visible.length > 0 && (
             <div className="cols library-columns">

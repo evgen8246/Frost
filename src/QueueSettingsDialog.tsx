@@ -1,10 +1,22 @@
+import { GlassCustomizer } from './GlassCustomizer'
 import { open } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
 import { Check, ChevronDown, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { saveQueueSettings, type QueueFields, type Settings } from './queueSettings'
 import { defaultAppearance, useLocale, type Appearance, type Language } from './locale'
-import { ACCENTS, defaultGlassStyle, type GlassStyle, type UiPrefs } from './uiPrefs'
+import { ACCENTS, type UiPrefs } from './uiPrefs'
+
+const preferenceLabels = {
+  compact: 'Компактный список',
+  liveChart: 'Визуализация графика загрузки',
+  snow: 'Анимация снега',
+  hideTags: 'Скрыть блок «Метки»',
+  hideInspectorTags: 'Скрыть блок «Метки в подробной информации»',
+  hideTraffic: 'Скрыть блок «Приём / Отдача»',
+  hideLimit: 'Скрыть переключатель ограничения скорости',
+}
+type PreferenceKey = keyof typeof preferenceLabels
 
 export function QueueSettingsDialog({
   theme,
@@ -103,32 +115,27 @@ export function QueueSettingsDialog({
     onClose()
   }
 
-  function togglePref(key: 'compact' | 'liveChart' | 'snow' | 'hideTags' | 'hideInspectorTags' | 'hideTraffic' | 'hideLimit') {
-    const nextValue = !uiPrefs[key]
-    onUiPrefs({ ...uiPrefs, [key]: nextValue })
+  function preferenceSwitch(key: PreferenceKey) {
+    const label = t(preferenceLabels[key])
+    return (
+      <div className="row2">
+        <span>{label}</span>
+        <button
+          type="button"
+          className="sw"
+          role="switch"
+          aria-checked={uiPrefs[key]}
+          aria-label={label}
+          onClick={() => onUiPrefs({ ...uiPrefs, [key]: !uiPrefs[key] })}
+        />
+      </div>
+    )
   }
 
   function toggleGlassOnly() {
     const nextValue = !uiPrefs.glassOnly
     onUiPrefs({ ...uiPrefs, glassOnly: nextValue })
     previewAppearance({ ...appearance, opacity: nextValue ? 0.70 : 1 })
-  }
-
-  const glassKey = theme === 'light' ? 'glassLight' : 'glassDark'
-  const glass = uiPrefs[glassKey]
-
-  function updateGlass<K extends keyof GlassStyle>(key: K, value: GlassStyle[K]) {
-    onUiPrefs({
-      ...uiPrefs,
-      [glassKey]: { ...glass, [key]: value },
-    })
-  }
-
-  function resetGlass() {
-    onUiPrefs({
-      ...uiPrefs,
-      [glassKey]: defaultGlassStyle(theme),
-    })
   }
 
   const maxActiveNum = Math.max(1, Number.parseInt(fields.maxActiveDownloads || '1', 10) || 1)
@@ -254,41 +261,11 @@ export function QueueSettingsDialog({
             </div>
           </div>
 
-          <div className="row2">
-            <span>{t('Компактный список')}</span>
-            <button
-              type="button"
-              className="sw"
-              role="switch"
-              aria-checked={uiPrefs.compact}
-              aria-label={t('Компактный список')}
-              onClick={() => togglePref('compact')}
-            />
-          </div>
+          {preferenceSwitch('compact')}
 
-          <div className="row2">
-            <span>{t('Визуализация графика загрузки')}</span>
-            <button
-              type="button"
-              className="sw"
-              role="switch"
-              aria-checked={uiPrefs.liveChart}
-              aria-label={t('Визуализация графика загрузки')}
-              onClick={() => togglePref('liveChart')}
-            />
-          </div>
+          {preferenceSwitch('liveChart')}
 
-          <div className="row2">
-            <span>{t('Анимация снега')}</span>
-            <button
-              type="button"
-              className="sw"
-              role="switch"
-              aria-checked={uiPrefs.snow}
-              aria-label={t('Анимация снега')}
-              onClick={() => togglePref('snow')}
-            />
-          </div>
+          {preferenceSwitch('snow')}
 
           <div className="row2">
             <span>{t('Frosted Glass')}</span>
@@ -303,75 +280,15 @@ export function QueueSettingsDialog({
             />
           </div>
 
-          {uiPrefs.glassOnly && (
-            <div className="glass-customizer">
-              <div className="gc-row">
-                <div className="gc-head"><span>{t('Непрозрачность окна')}</span><b>{glass.winOpacity}%</b></div>
-                <input type="range" min={0} max={100} step={1} value={glass.winOpacity} onChange={e => updateGlass('winOpacity', e.currentTarget.valueAsNumber)} />
-              </div>
-              <div className="gc-row">
-                <div className="gc-head"><span>{t('Матовость (зернистость)')}</span><b>{glass.grain}%</b></div>
-                <input type="range" min={0} max={15} step={0.2} value={glass.grain} onChange={e => updateGlass('grain', e.currentTarget.valueAsNumber)} />
-              </div>
-              <div className="gc-colors">
-                <label className="gc-color"><span>{t('Фон окна')}</span><input type="color" value={glass.winTint} onChange={e => updateGlass('winTint', e.currentTarget.value)} /></label>
-                <label className="gc-color"><span>{t('Панели')}</span><input type="color" value={glass.panelTint} onChange={e => updateGlass('panelTint', e.currentTarget.value)} /></label>
-                <label className="gc-color"><span>{t('Акцент 1')}</span><input type="color" value={glass.accent1} onChange={e => updateGlass('accent1', e.currentTarget.value)} /></label>
-                <label className="gc-color"><span>{t('Акцент 2')}</span><input type="color" value={glass.accent2} onChange={e => updateGlass('accent2', e.currentTarget.value)} /></label>
-              </div>
-              <button type="button" className="secondary gc-reset" onClick={resetGlass}>
-                {t('Сбросить')}
-              </button>
-            </div>
-          )}
+          {uiPrefs.glassOnly && <GlassCustomizer theme={theme} uiPrefs={uiPrefs} onUiPrefs={onUiPrefs} />}
         </fieldset>
 
         <fieldset disabled={!settings || saving}>
           <legend>{t('Боковое меню')}</legend>
-          <div className="row2">
-            <span>{t('Скрыть блок «Метки»')}</span>
-            <button
-              type="button"
-              className="sw"
-              role="switch"
-              aria-checked={uiPrefs.hideTags}
-              aria-label={t('Скрыть блок «Метки»')}
-              onClick={() => togglePref('hideTags')}
-            />
-          </div>
-          <div className="row2">
-            <span>{t('Скрыть блок «Метки в подробной информации»')}</span>
-            <button
-              type="button"
-              className="sw"
-              role="switch"
-              aria-checked={uiPrefs.hideInspectorTags}
-              aria-label={t('Скрыть блок «Метки в подробной информации»')}
-              onClick={() => togglePref('hideInspectorTags')}
-            />
-          </div>
-          <div className="row2">
-            <span>{t('Скрыть блок «Приём / Отдача»')}</span>
-            <button
-              type="button"
-              className="sw"
-              role="switch"
-              aria-checked={uiPrefs.hideTraffic}
-              aria-label={t('Скрыть блок «Приём / Отдача»')}
-              onClick={() => togglePref('hideTraffic')}
-            />
-          </div>
-          <div className="row2">
-            <span>{t('Скрыть переключатель ограничения скорости')}</span>
-            <button
-              type="button"
-              className="sw"
-              role="switch"
-              aria-checked={uiPrefs.hideLimit}
-              aria-label={t('Скрыть переключатель ограничения скорости')}
-              onClick={() => togglePref('hideLimit')}
-            />
-          </div>
+          {preferenceSwitch('hideTags')}
+          {preferenceSwitch('hideInspectorTags')}
+          {preferenceSwitch('hideTraffic')}
+          {preferenceSwitch('hideLimit')}
         </fieldset>
 
         <fieldset disabled={!settings || saving}>

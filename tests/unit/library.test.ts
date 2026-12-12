@@ -1,3 +1,4 @@
+import { applySnapshot, initialTransferState } from '../../src/transferSnapshot'
 import { describe, expect, it } from 'vitest'
 import { libraryCounts, selectedTorrent, visibleTorrents } from '../../src/library'
 import { adjacentQueuePosition, queueLength, type Torrent } from '../../src/transfers'
@@ -69,5 +70,35 @@ describe('library view', () => {
       row('Fast', 2, { etaSeconds: 30 }),
     ]
     expect(ids(visibleTorrents(withEta, '', 'all', 'etaSeconds', true))).toEqual(['Fast', 'Slow', 'Unknown'])
+  })
+})
+
+describe('transfer chart history', () => {
+  function sample(speed: number) {
+    return {
+      torrents: [row('file', 0, { downloadBps: speed, uploadBps: speed * 2 })],
+      stats: {
+        downloadBps: speed * 3, uploadBps: speed * 4,
+        downloadedBytes: 0, uploadedBytes: 0, activeDownloads: 1,
+      },
+    }
+  }
+
+  it('keeps bounded, independent session and torrent samples without changing previous state', () => {
+    const first = applySnapshot(initialTransferState(), sample(1))
+    let state = first
+    for (let i = 2; i <= 70; i++) state = applySnapshot(state, sample(i))
+    expect(first.torrentHistories.file.down).toEqual([1, 1])
+    expect(state.torrentHistories.file.down).toEqual(Array.from({ length: 40 }, (_, i) => i + 31))
+    expect(state.torrentHistories.file.up.at(-1)).toBe(140)
+    expect(state.globalDownHistory).toEqual(Array.from({ length: 60 }, (_, i) => (i + 11) * 3))
+    expect(state.globalUpHistory.at(-1)).toBe(280)
+  })
+
+  it('drops removed torrents and starts a fresh chart on re-add', () => {
+    const first = applySnapshot(initialTransferState(), sample(50))
+    const empty = applySnapshot(first, { ...sample(0), torrents: [] })
+    expect(empty.torrentHistories).toEqual({})
+    expect(applySnapshot(empty, sample(0)).torrentHistories.file.down).toEqual([0, 0])
   })
 })
