@@ -29,7 +29,7 @@ export function LibraryToolbar({
   const { t, language } = useLocale()
   const [showMagnet, setShowMagnet] = useState(false)
   const [magnet, setMagnet] = useState('')
-  const { hasPausable, bulkBusy, togglePauseAll } = useBulkTransferToggle(torrents, onError)
+  const { hasPausable, bulkDisabled, togglePauseAll } = useBulkTransferToggle(torrents, onError)
 
   return (
     <>
@@ -59,7 +59,7 @@ export function LibraryToolbar({
           type="button"
           className="chip"
           id="all"
-          disabled={bulkBusy || torrents.length === 0}
+          disabled={bulkDisabled}
           title={t('Поставить на паузу или продолжить все')}
           onClick={() => void togglePauseAll()}
         >

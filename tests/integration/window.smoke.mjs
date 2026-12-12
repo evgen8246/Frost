@@ -261,6 +261,8 @@ async function verifyDownload() {
     await waitUntil(async () => await status() === 'Пауза', 'paused status became visible')
     const pauseAgain = 'return window.__TAURI_INTERNALS__.invoke("pause_torrent", { id: arguments[0] }).then(() => true)'
     assert.equal(await execute(pauseAgain, swarm.id), true)
+    const pauseBatch = 'return window.__TAURI_INTERNALS__.invoke("set_torrents_paused", { ids: [arguments[0]], pause: true }).then(() => true)'
+    assert.equal(await execute(pauseBatch, swarm.id), true)
     const blocksAtPause = swarm.counters.blocks
     await waitUntil(() => swarm.connectedPeers() === 0, 'pause disconnected the seed')
     swarm.releaseSecondPiece()

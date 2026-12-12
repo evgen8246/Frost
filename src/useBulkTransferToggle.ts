@@ -2,23 +2,27 @@ import { invoke } from '@tauri-apps/api/core'
 import { useState } from 'react'
 import { availableTransferToggle, type Torrent } from './transfers'
 
+type TransferTarget = Pick<Torrent, 'id' | 'status'>
+
+export async function toggleTransfers(torrents: readonly TransferTarget[], pause: boolean) {
+  const action = pause ? 'pause' : 'resume'
+  const ids = torrents
+    .filter(torrent => availableTransferToggle(torrent.status) === action)
+    .map(torrent => torrent.id)
+  if (ids.length) await invoke('set_torrents_paused', { ids, pause })
+}
+
 export function useBulkTransferToggle(torrents: Torrent[], setError: (message: string) => void) {
   const [bulkBusy, setBulkBusy] = useState(false)
-
   const hasPausable = torrents.some(torrent => availableTransferToggle(torrent.status) === 'pause')
+  const canToggle = hasPausable || torrents.some(torrent => availableTransferToggle(torrent.status) === 'resume')
 
   async function togglePauseAll() {
-    if (bulkBusy || torrents.length === 0) return
-    const action = hasPausable ? 'pause' : 'resume'
-    const batch = torrents.filter(torrent => availableTransferToggle(torrent.status) === action)
-    if (batch.length === 0) return
-
+    if (bulkBusy || !canToggle) return
     setBulkBusy(true)
     setError('')
     try {
-      await Promise.all(
-        batch.map(torrent => invoke(hasPausable ? 'pause_torrent' : 'resume_torrent', { id: torrent.id })),
-      )
+      await toggleTransfers(torrents, hasPausable)
     } catch (cause) {
       setError(typeof cause === 'string' ? cause : 'Не удалось выполнить действие.')
     } finally {
@@ -26,5 +30,5 @@ export function useBulkTransferToggle(torrents: Torrent[], setError: (message: s
     }
   }
 
-  return { hasPausable, bulkBusy, togglePauseAll }
+  return { hasPausable, bulkDisabled: bulkBusy || !canToggle, togglePauseAll }
 }

@@ -116,12 +116,21 @@ fn rows(&self) -> Vec<Torrent> {
 
 #[tauri::command]
 pub async fn pause_torrent(library: State<'_, Library>, id: String) -> Result<(), String> {
-    library.set_paused(Some(&id), true).await
+    library.set_paused(Some(&[id]), true).await
 }
 
 #[tauri::command]
 pub async fn resume_torrent(library: State<'_, Library>, id: String) -> Result<(), String> {
-    library.set_paused(Some(&id), false).await
+    library.set_paused(Some(&[id]), false).await
+}
+
+#[tauri::command]
+pub async fn set_torrents_paused(
+    library: State<'_, Library>,
+    ids: Vec<String>,
+    pause: bool,
+) -> Result<(), String> {
+    library.set_paused(Some(&ids), pause).await
 }
 
 #[tauri::command]
@@ -363,7 +372,7 @@ mod tests {
                 .unwrap();
             let handle = library.torrent_handle(&torrent.id).unwrap();
             handle.wait_until_initialized().await.unwrap();
-            library.set_paused(Some(&torrent.id), true).await.unwrap();
+            library.set_paused(Some(std::slice::from_ref(&torrent.id)), true).await.unwrap();
 
             assert!(library.set_selection(&torrent.id, vec![]).await.is_err());
             assert!(library.set_selection(&torrent.id, vec![2]).await.is_err());
@@ -451,6 +460,18 @@ mod tests {
                 ids.push(super::parse_id(&transfer.id).unwrap());
             }
             for id in &ids { library.session.get((*id).into()).unwrap().wait_until_initialized().await.unwrap(); }
+            let first = ids[0].as_string();
+            let second = ids[1].as_string();
+            library.set_paused(Some(&[first.clone(), first.to_uppercase()]), true).await.unwrap();
+            assert_eq!(library.active_downloads(), 1);
+            library.set_paused(Some(&[]), true).await.unwrap();
+            assert!(library.set_paused(Some(&[second.clone(), "invalid".into()]), true).await.is_err());
+            assert_eq!(library.active_downloads(), 1);
+            let result = library.set_paused(Some(&[second.clone(), "0".repeat(40)]), true).await;
+            assert_eq!(result.unwrap_err(), "Торрент не найден.");
+            assert_eq!(library.active_downloads(), 0);
+            library.set_paused(Some(&[first, second]), false).await.unwrap();
+            assert_eq!(library.active_downloads(), 2);
             for pause in [true, true, false, false] {
                 library.set_all_paused(pause).await.unwrap();
                 assert_eq!(library.active_downloads(), if pause { 0 } else { 2 });

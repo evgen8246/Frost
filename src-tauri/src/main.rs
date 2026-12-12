@@ -142,6 +142,7 @@ fn main() {
             transfer::open_download_folder,
             transfer::pause_torrent,
             transfer::resume_torrent,
+            transfer::set_torrents_paused,
             transfer::recheck_torrent,
             transfer::remove_torrent
         ])

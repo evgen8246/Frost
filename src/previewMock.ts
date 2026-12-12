@@ -212,14 +212,22 @@ g.__TAURI_INTERNALS__ = {
         }
         return null
       }
-      case 'pause_torrent': {
-        const t = mockTorrents.find(item => item.id === args.id)
-        if (t) { t.status = 'paused'; t.downloadBps = 0; t.uploadBps = 0 }
-        return null
-      }
-      case 'resume_torrent': {
-        const t = mockTorrents.find(item => item.id === args.id)
-        if (t) { t.status = t.downloadedBytes >= t.totalBytes ? 'seeding' : 'downloading' }
+      case 'pause_torrent':
+      case 'resume_torrent':
+      case 'set_torrents_paused': {
+        const bulk = cmd === 'set_torrents_paused'
+        const ids = new Set(bulk ? args.ids as string[] : [String(args.id)])
+        const pause = bulk ? args.pause : cmd === 'pause_torrent'
+        for (const t of mockTorrents) {
+          if (!ids.has(t.id)) continue
+          if (pause) {
+            t.status = 'paused'
+            t.downloadBps = 0
+            t.uploadBps = 0
+          } else {
+            t.status = t.downloadedBytes >= t.totalBytes ? 'seeding' : 'downloading'
+          }
+        }
         return null
       }
       case 'consume_pending_sources':

@@ -299,7 +299,7 @@ mod tests {
             let hash = parse_id(&added.id).unwrap();
             let handle = library.session.get(hash.into()).unwrap();
             handle.wait_until_initialized().await.unwrap();
-            library.set_paused(Some(&added.id), true).await.unwrap();
+            library.set_paused(Some(std::slice::from_ref(&added.id)), true).await.unwrap();
             let folder = output(&library, &handle).unwrap();
             std::fs::write(folder.join("abc"), b"abc").unwrap();
             library.recheck(&added.id).await.unwrap();
@@ -437,7 +437,7 @@ mod tests {
             let added = add_bytes(&library, bytes.to_vec(), None, None, None, None).await.unwrap();
             let hash = parse_id(&added.id).unwrap();
             library.session.get(hash.into()).unwrap().wait_until_initialized().await.unwrap();
-            library.set_paused(Some(&added.id), true).await.unwrap();
+            library.set_paused(Some(std::slice::from_ref(&added.id)), true).await.unwrap();
             let file = library.details(&added.id).unwrap().download_dir.join("abc");
             std::fs::write(&file, b"abc").unwrap();
 

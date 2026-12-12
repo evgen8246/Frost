@@ -1,7 +1,7 @@
 use super::in_queue;
 use crate::transfer::{message, parse_id, Library, Torrent};
 use librqbit::TorrentStatsState;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 impl Library {
     pub(in crate::transfer) fn queue_snapshot(&self, torrents: &mut [Torrent]) {
@@ -86,27 +86,40 @@ impl Library {
 
     pub(in crate::transfer) async fn set_paused(
         &self,
-        id: Option<&str>,
+        ids: Option<&[String]>,
         pause: bool,
     ) -> Result<(), String> {
+        // Only the tray targets the entire library. A toolbar snapshot may be empty or stale.
+        let mut targets = match ids {
+            Some([]) => return Ok(()),
+            Some(ids) => Some(
+                ids.iter()
+                    .map(|id| parse_id(id).map(|hash| hash.as_string()))
+                    .collect::<Result<HashSet<_>, _>>()?,
+            ),
+            None => None,
+        };
         let _guard = self.mutations.lock().await;
-        let target = id.map(parse_id).transpose()?.map(|hash| hash.as_string());
         {
             let mut store = self.store.lock().unwrap();
             let mut entries = store.entries.clone();
-            if target
-                .as_ref()
-                .is_some_and(|id| !entries.iter().any(|e| &e.id == id))
-            {
-                return Err("Торрент не найден.".into());
-            }
+            let mut matched = false;
             for entry in &mut entries {
-                if target.as_ref().is_none_or(|id| *id == entry.id) {
+                if targets.as_mut().is_none_or(|ids| ids.remove(&entry.id)) {
+                    matched = true;
                     entry.paused = pause;
                 }
             }
+            if targets.is_some() && !matched {
+                return Err("Торрент не найден.".into());
+            }
             store.replace(entries)?;
         }
-        self.schedule_locked().await
+        self.schedule_locked().await?;
+        // As with individual requests, keep successful changes if another row disappeared.
+        if targets.is_some_and(|ids| !ids.is_empty()) {
+            return Err("Торрент не найден.".into());
+        }
+        Ok(())
     }
 }
