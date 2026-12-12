@@ -1,5 +1,5 @@
 import { useLocale } from './locale'
-import { availableTransferToggle, formatBytes, formatEta, progressPercent, statusText, transferRequest, type Torrent } from './transfers'
+import { availableTransferToggle, formatBytes, formatEta, progressPercent, transferDisplayStatus, statusText, transferRequest, type Torrent } from './transfers'
 import { invoke } from '@tauri-apps/api/core'
 import { FileArchive, FolderOpen, Pause, Play, ShieldCheck, Trash2 } from 'lucide-react'
 import { useState } from 'react'
@@ -12,14 +12,6 @@ const actions = {
 
 function showConfirmation(element: HTMLDialogElement | null) {
   if (element && !element.open) element.showModal()
-}
-
-function designStatus(status: Torrent['status'], percent: number) {
-  if (status === 'seeding') return 'seed'
-  if (status === 'paused' && percent >= 100) return 'done'
-  if (status === 'paused') return 'paused'
-  if (status === 'error') return 'error'
-  return 'down'
 }
 
 export function TransferRow({
@@ -51,7 +43,7 @@ export function TransferRow({
   const size = formatBytes(torrent.totalBytes, language)
   const speed = rate > 0 ? `${direction} ${formatBytes(rate, language)}/${t('с')}` : '—'
   const eta = formatEta(torrent.etaSeconds, language)
-  const st = designStatus(torrent.status, percent)
+  const st = transferDisplayStatus(torrent.status, percent)
   const isRunning = torrent.status === 'downloading'
 
   async function run(request: { command: string; args: Record<string, unknown> }) {

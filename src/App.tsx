@@ -35,7 +35,7 @@ export function App() {
   const t = useCallback((text: string) => translate(language, text), [language])
   const [details, setDetails] = useState<Details | null>(null)
   const [showSettings, setShowSettings] = useState(false)
-  const { adding, magnetConsent, draft, setDraft, dragging, prepareSource, chooseTorrent } =
+  const { adding, magnetConsent, draft, closeDraft, dragging, addMagnet, chooseTorrent } =
     useTorrentIntake({ details, error, showSettings, setError, setShowSettings })
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false)
   const { toasts, pushToast, dismissToast } = useToasts()
@@ -192,7 +192,7 @@ export function App() {
             selectTheme={selectTheme}
             adding={adding}
             chooseTorrent={chooseTorrent}
-            addMagnet={value => void prepareSource(async () => ({ kind: 'magnet', value }))}
+            addMagnet={addMagnet}
             openSettings={() => setShowSettings(true)}
             onError={setError}
           />
@@ -306,7 +306,7 @@ export function App() {
             tags={uiPrefs.tags}
             hideTags={uiPrefs.hideTags}
             onTagAssigned={setTorrentTag}
-            onClose={() => setDraft(null)}
+            onClose={closeDraft}
           />
         )}
         {showSettings && (

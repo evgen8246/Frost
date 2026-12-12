@@ -2,16 +2,8 @@ import { InspectorFiles } from './InspectorFiles'
 import { X } from 'lucide-react'
 import { useLocale } from './locale'
 import { Sparkline } from './Sparkline'
-import { formatBytes, formatEta, progressPercent, statusText, type Torrent } from './transfers'
+import { formatBytes, formatEta, progressPercent, transferDisplayStatus, statusText, type Torrent } from './transfers'
 import type { FrostTag } from './uiPrefs'
-
-function inspectorStatus(torrent: Torrent, percent: number) {
-  if (torrent.status === 'seeding') return 'seed'
-  if (torrent.status === 'paused' && percent >= 100) return 'done'
-  if (torrent.status === 'paused') return 'paused'
-  if (torrent.status === 'error') return 'error'
-  return 'down'
-}
 
 export function TransferInspector({
   torrent,
@@ -58,7 +50,7 @@ export function TransferInspector({
   }
 
   const percent = torrent ? progressPercent(torrent) : 0
-  const st = torrent ? inspectorStatus(torrent, percent) : 'down'
+  const st = torrent ? transferDisplayStatus(torrent.status, percent) : 'down'
 
   const metrics = torrent
     ? [

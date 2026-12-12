@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adjacentQueuePosition, availableTransferToggle, fileProgressPercent, queueLength, formatBytes, formatEta, progressPercent, transferRequest } from '../../src/transfers'
+import { adjacentQueuePosition, availableTransferToggle, fileProgressPercent, queueLength, formatBytes, formatEta, progressPercent, transferDisplayStatus, transferRequest } from '../../src/transfers'
 
 describe('transfer display', () => {
   it('distinguishes an unknown ETA from zero and displays hours', () => {
@@ -77,4 +77,12 @@ describe('transfer display', () => {
     expect(adjacentQueuePosition(1, 'down', queueLength(rows))).toBeNull()
     expect(adjacentQueuePosition(1, 'up', queueLength(rows))).toBe(0)
   })
+})
+
+it('uses the same completion and pause states in the list and inspector', () => {
+  expect(transferDisplayStatus('paused', 99)).toBe('paused')
+  expect(transferDisplayStatus('paused', 100)).toBe('done')
+  expect(transferDisplayStatus('seeding', 100)).toBe('seed')
+  expect(transferDisplayStatus('error', 100)).toBe('error')
+  expect(transferDisplayStatus('downloading', 50)).toBe('down')
 })

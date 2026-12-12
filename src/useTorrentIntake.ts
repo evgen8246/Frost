@@ -1,9 +1,9 @@
-import { invoke } from '@tauri-apps/api/core'
+import { inspectSource, type TorrentDraft } from './inspectSource'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { nextPendingSource, subscribeToSources } from './pendingSources'
-import { droppedTorrent, type Details, type Preview, type TorrentSource } from './torrentPreview'
+import { droppedTorrent, type Details, type TorrentSource } from './torrentPreview'
 import { subscribeToTray } from './trayEvents'
 
 interface TorrentIntakeOptions {
@@ -17,7 +17,7 @@ interface TorrentIntakeOptions {
 export function useTorrentIntake({ details, error, showSettings, setError, setShowSettings }: TorrentIntakeOptions) {
   const [adding, setAdding] = useState(false)
   const [magnetConsent, setMagnetConsent] = useState<{ answer: (allowed: boolean) => void } | null>(null)
-  const [draft, setDraft] = useState<{ source: TorrentSource; preview: Preview } | null>(null)
+  const [draft, setDraft] = useState<TorrentDraft | null>(null)
   const [dragging, setDragging] = useState(false)
   const [pendingSources, setPendingSources] = useState<string[]>([])
   const opening = useRef(false)
@@ -26,33 +26,41 @@ export function useTorrentIntake({ details, error, showSettings, setError, setSh
 
   useEffect(() => {
     const source = nextPendingSource(pendingSources, error)
-    if (!source || opening.current || adding || draft || showSettings || document.querySelector('dialog[open]')) return
-    setPendingSources(current => current.slice(1))
-    void prepareSource(async () => source)
+    if (!source) return
+    void prepareSource(() => {
+      setPendingSources(current => current.slice(1))
+      return source
+    })
   })
 
-  async function prepareSource(pick: () => Promise<TorrentSource | null>) {
-    if (opening.current || draft || details || document.querySelector('dialog[open]')) return
+  function intakeBlocked() {
+    return opening.current || adding || !!draft || !!details || showSettings || !!document.querySelector('dialog[open]')
+  }
+
+  async function confirmMagnet() {
+    const allowed = await new Promise<boolean>(answer => setMagnetConsent({ answer }))
+    setMagnetConsent(null)
+    return allowed
+  }
+
+  async function prepareSource(pick: () => TorrentSource | null | Promise<TorrentSource | null>) {
+    if (intakeBlocked()) return
     opening.current = true
     setAdding(true)
     setError('')
     try {
       const source = await pick()
-      if (source?.kind === 'magnet') {
-        const allowed = await new Promise<boolean>(answer => setMagnetConsent({ answer }))
-        setMagnetConsent(null)
-        if (!allowed) return
-      }
-      if (source) {
-        const preview = await invoke<Preview>('inspect_torrent', { source: source.value })
-        setDraft({ source, preview })
-      }
+      if (source) setDraft(await inspectSource(source, confirmMagnet))
     } catch (cause) {
       setError(typeof cause === 'string' ? cause : 'Не удалось добавить торрент.')
     } finally {
       opening.current = false
       setAdding(false)
     }
+  }
+
+  function addMagnet(value: string) {
+    void prepareSource(() => ({ kind: 'magnet', value }))
   }
 
   function chooseTorrent() {
@@ -63,17 +71,17 @@ export function useTorrentIntake({ details, error, showSettings, setError, setSh
   }
 
   const onTrayAdd = useEffectEvent(() => {
-    if (!document.querySelector('dialog[open]')) void chooseTorrent()
+    void chooseTorrent()
   })
   const onTraySettings = useEffectEvent(() => {
-    if (!opening.current && !document.querySelector('dialog[open]')) setShowSettings(true)
+    if (!intakeBlocked()) setShowSettings(true)
   })
   useEffect(() => subscribeToTray(onTrayAdd, onTraySettings, setError), [])
 
   const onDrop = useEffectEvent((paths: string[]) => {
-    if (opening.current || document.querySelector('dialog[open]')) return
+    if (intakeBlocked()) return
     const file = droppedTorrent(paths)
-    if (file) void prepareSource(async () => ({ kind: 'file', value: file }))
+    if (file) void prepareSource(() => ({ kind: 'file', value: file }))
     else setError('Перетащите файл .torrent.')
   })
 
@@ -97,5 +105,5 @@ export function useTorrentIntake({ details, error, showSettings, setError, setSh
     }
   }, [])
 
-  return { adding, magnetConsent, draft, setDraft, dragging, prepareSource, chooseTorrent }
+  return { adding, magnetConsent, draft, closeDraft: () => setDraft(null), dragging, addMagnet, chooseTorrent }
 }
