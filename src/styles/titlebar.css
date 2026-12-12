@@ -1,0 +1,150 @@
+/* ---- Window Titlebar + Snow ---- */
+.wbar.titlebar {
+  grid-column: 1 / -1;
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 32px;
+  margin: -10px -10px 6px;
+  padding: 0 4px 0 6px;
+  user-select: none;
+}
+
+.wbar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  z-index: 2;
+}
+
+.wc.window-controls {
+  display: flex;
+  position: relative;
+  z-index: 2;
+  gap: 4px;
+  padding: 4px 4px 0 0;
+}
+
+.snowcap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 44px;
+  pointer-events: none;
+  z-index: 1;
+  filter: drop-shadow(0 4px 8px rgba(95, 165, 240, .32));
+}
+
+:root[data-theme="dark"] .snowcap {
+  filter: drop-shadow(0 5px 11px rgba(125, 195, 255, .36));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .snowcap {
+    filter: drop-shadow(0 5px 11px rgba(125, 195, 255, .36));
+  }
+}
+
+.wb {
+  width: 34px;
+  height: 26px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  opacity: .78;
+  transition: background .15s, opacity .15s, color .15s;
+}
+
+.wb svg {
+  width: 11px;
+  height: 11px;
+}
+
+.wb:hover {
+  background: rgba(127, 127, 140, .2);
+  opacity: 1;
+}
+
+.wb.wx {
+  border-radius: 9px 14px 9px 9px;
+}
+
+.wb.wx:hover {
+  background: #e81123;
+  color: #fff;
+}
+
+.wb.wsnow {
+  width: 30px;
+  height: 26px;
+  margin-top: 2px;
+  border-radius: 14px 9px 9px 9px;
+  opacity: .6;
+}
+
+.wb.wsnow svg {
+  width: 13px;
+  height: 13px;
+}
+
+.wb.wsnow[aria-pressed="true"] {
+  opacity: .98;
+  color: var(--a);
+}
+
+.snowc {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+}
+
+body.no-snow .snowc,
+body.no-snow .snowcap {
+  display: none;
+}
+
+/* Snow accumulation on major blocks */
+:where(.side, .insp, #trBox, #limBox, .chart) {
+  position: relative;
+}
+
+#trBox,
+#limBox,
+.chart {
+  overflow: hidden;
+}
+
+:where(.side, .insp, #trBox, #limBox, .chart)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 12px;
+  pointer-events: none;
+  z-index: 4;
+  border-radius: 15px 15px 0 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 16' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fff' stop-opacity='.96'/%3E%3Cstop offset='58%25' stop-color='%23eef7ff' stop-opacity='.82'/%3E%3Cstop offset='100%25' stop-color='%23b5daff' stop-opacity='.25'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 0H400V4C375 6 355 13 324 12C294 11 278 4 246 5C216 6 200 15 168 14C138 13 122 5 94 6C64 7 46 14 22 12C10 11 4 6 0 7Z' fill='url(%23g)'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  filter: drop-shadow(0 2px 4px rgba(120, 185, 255, .3));
+  transform-origin: top;
+  transform: scaleY(var(--snow-acc, .32));
+  opacity: clamp(0, calc(var(--snow-acc, .32) * 1.35), .95);
+  transition: transform .9s ease-out, opacity .45s ease;
+}
+
+:where(#trBox, #limBox, .chart)::after {
+  height: 8px;
+  border-radius: 11px 11px 0 0;
+}
+
+body.no-snow :where(.side, .insp, #trBox, #limBox, .chart)::after {
+  opacity: 0;
+  transform: scaleY(0);
+}

@@ -1,0 +1,244 @@
+.cols,
+.cells {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 74px 96px 74px 30px;
+  gap: 12px;
+  align-items: center;
+}
+
+.cols {
+  padding: 10px 26px 6px 76px;
+  font-size: 11px;
+}
+
+.th {
+  font-weight: 600;
+  color: var(--sub);
+  text-align: right;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  justify-self: end;
+  gap: 3px;
+  padding: 4px 9px;
+  margin: -4px -9px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+}
+
+.th:first-child {
+  justify-content: flex-start;
+  justify-self: start;
+}
+
+.th.on {
+  color: var(--text);
+}
+
+.list {
+  flex: 1;
+  overflow: auto;
+  padding: 2px 12px 12px;
+  min-height: 0;
+}
+
+.transfer-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.transfer.row {
+  --tc: var(--a);
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  transition: background-color .2s ease, border-color .2s ease, box-shadow .24s ease;
+  user-select: none;
+}
+
+.transfer-row-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+}
+
+.transfer.row.on,
+.transfer.row:has(.transfer-select[aria-pressed="true"]) {
+  background: var(--sel);
+  border-color: var(--edge);
+  box-shadow: inset 0 1px 0 var(--hi), 0 8px 24px rgba(0, 0, 0, .12);
+}
+
+.transfer-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+
+.ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--tc);
+  background: color-mix(in srgb, var(--tc) 16%, transparent);
+}
+
+.cells {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.nm {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.nm b {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.transfer-status {
+  font-size: 11px;
+  color: var(--sub);
+}
+
+.c {
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.c.sp {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.trk {
+  display: block;
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.trk.big {
+  height: 8px;
+  border-radius: 4px;
+}
+
+.trk progress {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.bar {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--a), var(--a2));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--a) 55%, transparent);
+  transition: width .7s cubic-bezier(.2, .8, .2, 1);
+}
+
+.run .bar {
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, .22) 25%, transparent 25%, transparent 50%, rgba(255, 255, 255, .22) 50%, rgba(255, 255, 255, .22) 75%, transparent 75%),
+    linear-gradient(90deg, var(--a), var(--a2));
+  background-size: 16px 16px, 100% 100%;
+  animation: stripes .8s linear infinite;
+}
+
+[data-st="seed"] .bar,
+[data-st="done"] .bar {
+  background: linear-gradient(90deg, #30d158, #66e0a3);
+  box-shadow: 0 0 8px rgba(48, 209, 88, .45);
+}
+
+[data-st="paused"] .bar {
+  background: rgba(127, 127, 140, .5);
+  box-shadow: none;
+}
+
+[data-st="error"] .bar {
+  background: var(--error);
+  box-shadow: none;
+}
+
+@keyframes stripes {
+  to {
+    background-position: 16px 0, 0 0;
+  }
+}
+
+.qa {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  opacity: 0;
+  transition: opacity .15s, transform .15s;
+}
+
+.transfer.row:hover .qa,
+.transfer.row.on .qa,
+.qa:focus-visible {
+  opacity: 1;
+}
+
+body.compact .transfer-row-inner {
+  padding: 6px 12px;
+}
+
+body.compact .transfer-status,
+body.compact .transfer .trk {
+  display: none;
+}
+
+body.compact .ico {
+  width: 28px;
+  height: 28px;
+}
+
+.empty {
+  text-align: center;
+  color: var(--sub);
+  padding: 56px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.empty h2 {
+  font-size: 16px;
+  color: var(--text);
+}

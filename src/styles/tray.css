@@ -1,0 +1,167 @@
+/* ---- Liquid Glass Tray Popup ---- */
+.tray-shell {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  border-radius: 16px;
+  border: 1px solid var(--edge);
+  background: color-mix(in srgb, var(--win) calc(var(--frost-opacity, 1) * 100%), transparent);
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--hi);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  user-select: none;
+}
+
+.tray-item {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.tray-item svg {
+  color: var(--sub);
+  flex: none;
+}
+
+.tray-item:hover {
+  transform: perspective(420px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateX(2px);
+  background-color: var(--lg-fill);
+  border-color: var(--lg-bd);
+  box-shadow: inset 1px 1.5px 1px var(--lg-rim), inset -1px -1px 1px var(--lg-rim2), 0 6px 18px rgba(0, 0, 0, .14);
+}
+
+.tray-item:hover svg {
+  color: var(--a);
+}
+
+.tray-item.danger:hover,
+.tray-item.danger:hover svg {
+  color: var(--error);
+}
+
+.tray-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+  flex: none;
+}
+
+.fb:hover {
+  transform: perspective(420px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateX(2px);
+  background-color: var(--lg-fill);
+  border-color: var(--lg-bd);
+  backdrop-filter: blur(22px) saturate(210%);
+  -webkit-backdrop-filter: blur(22px) saturate(210%);
+  box-shadow: inset 1px 1.5px 1px var(--lg-rim), inset -1px -1px 1px var(--lg-rim2), 0 6px 18px rgba(0, 0, 0, .1);
+}
+
+.tadd:hover,
+.qa:hover,
+.rb:hover,
+.step button:hover {
+  transform: perspective(240px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  scale: 1.12;
+  background-color: var(--lg-fill);
+  border-color: var(--lg-bd);
+  box-shadow: inset 1px 1px 1px var(--lg-rim), inset -1px -1px 1px var(--lg-rim2), 0 6px 16px rgba(0, 0, 0, .14);
+}
+
+.tgs button:hover {
+  transform: perspective(360px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-1px);
+  background-color: var(--lg-fill);
+  border-color: var(--lg-bd);
+  scale: 1.04;
+  box-shadow: inset 1px 1px 1px var(--lg-rim), inset -1px -1px 1px var(--lg-rim2), 0 6px 16px rgba(0, 0, 0, .12);
+}
+
+.sw:hover,
+.tgl:hover {
+  transform: perspective(320px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  scale: 1.05;
+  border-color: var(--lg-bd);
+  box-shadow: inset 1px 1.5px 1px var(--lg-rim), inset -1px -1px 1px var(--lg-rim2), var(--lg-sh);
+}
+
+button.chip:hover,
+.acts button:hover,
+.ih [data-act="copy"]:hover,
+.dialog-actions button:hover {
+  transform: perspective(420px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-1px);
+  scale: 1.03;
+  background-color: var(--lg-fill);
+  border-color: var(--lg-bd);
+  backdrop-filter: blur(22px) saturate(215%) brightness(1.06);
+  -webkit-backdrop-filter: blur(22px) saturate(215%) brightness(1.06);
+  box-shadow: inset 1px 1.5px 1px var(--lg-rim), inset -1px -1px 1px var(--lg-rim2), inset 0 0 12px rgba(255, 255, 255, .12), var(--lg-sh);
+}
+
+button.go:hover,
+.dialog-actions .add:hover {
+  background-image:
+    radial-gradient(92px circle at var(--gx, 50%) var(--gy, 50%), rgba(255, 255, 255, .38), transparent 70%),
+    linear-gradient(calc(155deg + var(--nx, 0) * 26deg), rgba(255, 255, 255, .28), transparent 48%, rgba(255, 255, 255, .12)),
+    linear-gradient(135deg, color-mix(in srgb, var(--a) 82%, transparent), color-mix(in srgb, var(--a2) 82%, transparent));
+  border-color: rgba(255, 255, 255, .68);
+  box-shadow: inset 1px 1.5px 1px rgba(255, 255, 255, .82), inset -1px -1px 1px rgba(255, 255, 255, .32), var(--lg-sh);
+}
+
+.th:hover {
+  transform: perspective(360px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-1px);
+  color: var(--text);
+  background-color: var(--lg-fill);
+  border-color: var(--lg-bd);
+  box-shadow: inset 1px 1px 1px var(--lg-rim), inset -1px -1px 1px var(--lg-rim2);
+}
+
+.transfer.row::before,
+.fl::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(150px circle at var(--gx, 50%) var(--gy, 50%), rgba(255, 255, 255, .95), rgba(255, 255, 255, .32) 45%, transparent 75%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  transition: opacity .2s ease;
+  z-index: 2;
+}
+
+.transfer.row:hover::before,
+.fl:hover::before {
+  opacity: 1;
+}
+
+.transfer.row:hover {
+  z-index: 2;
+  background-color: var(--lg-fill);
+  border-color: var(--lg-bd);
+  backdrop-filter: blur(22px) saturate(210%) brightness(1.04);
+  -webkit-backdrop-filter: blur(22px) saturate(210%) brightness(1.04);
+  background-image: linear-gradient(165deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, .02) 48%, rgba(255, 255, 255, .1) 100%);
+  box-shadow: inset 1px 1.5px 1px var(--lg-rim), inset -1px -1px 1px var(--lg-rim2), var(--lg-sh);
+}
+
+.fl:hover {
+  z-index: 2;
+  background-color: var(--lg-fill);
+  border-color: var(--lg-bd);
+  box-shadow: inset 1px 1px 1px var(--lg-rim), inset -1px -1px 1px var(--lg-rim2), 0 8px 20px rgba(0, 0, 0, .14);
+}
