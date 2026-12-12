@@ -2,44 +2,33 @@ import { useTorrentIntake } from './useTorrentIntake'
 import { useToasts } from './useToasts'
 import { useWindowAppearance } from './useWindowAppearance'
 import { useClientSettings } from './useClientSettings'
-import { useWindowChrome } from './useWindowChrome'
 import { useBulkTransferToggle } from './useBulkTransferToggle'
 import { useTransferSnapshot } from './useTransferSnapshot'
 import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
 import {
   ArrowDown,
   ArrowUp,
-  Check,
-  ChevronLeft,
-  ChevronRight,
   Inbox,
-  Layers,
   Magnet,
-  Minus,
   Moon,
-  MountainSnow,
   Pause,
-  Pencil,
   Play,
   Plus,
   Search,
   Settings as SettingsIcon,
-  Snowflake,
-  Square,
   Sun,
-  X,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { availableTransferToggle, formatBytes } from './transfers'
+import { formatBytes } from './transfers'
 import { TransferRow } from './TransferRow'
 import { TransferInspector } from './TransferInspector'
 import { AddTorrentDialog, MagnetConsentDialog } from './AddTorrentDialog'
 import { QueueSettingsDialog } from './QueueSettingsDialog'
 import type { Details } from './torrentPreview'
-import { libraryCounts, selectedTorrent, visibleTorrents, type LibraryFilter, type LibrarySort } from './library'
+import { selectedTorrent, visibleTorrents, type LibraryFilter, type LibrarySort } from './library'
 import { LanguageContext, translate } from './locale'
-import { useTagEditor } from './useTagEditor'
+import { LibrarySidebar, filters } from './LibrarySidebar'
+import { WindowTitleBar } from './WindowTitleBar'
 import { TransferTrafficPanel } from './TransferTrafficPanel'
 import { SnowCanvas } from './SnowCanvas'
 import {
@@ -48,14 +37,6 @@ import {
   saveUiPrefs,
   type UiPrefs,
 } from './uiPrefs'
-
-const filters = [
-  ['all', 'Все', Layers],
-  ['downloading', 'Загружаются', ArrowDown],
-  ['seeding', 'Раздаются', ArrowUp],
-  ['completed', 'Завершены', Check],
-  ['paused', 'На паузе', Pause],
-] as const
 
 export function App() {
   const [uiPrefs, setUiPrefs] = useState<UiPrefs>(() => loadUiPrefs())
@@ -83,7 +64,7 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const { torrents, stats, globalDownHistory, globalUpHistory, torrentHistories, libraryError } =
     useTransferSnapshot(firstId => setSelectedId(current => current ?? firstId))
-  const { bulkBusy, togglePauseAll } = useBulkTransferToggle(torrents, setError)
+  const { hasPausable, bulkBusy, togglePauseAll } = useBulkTransferToggle(torrents, setError)
   const [inspectorActions, setInspectorActions] = useState<HTMLDivElement | null>(null)
 
   const effectiveTagFilter = uiPrefs.hideTags ? null : tagFilter
@@ -92,7 +73,6 @@ export function App() {
     torrentTags: uiPrefs.torrentTags,
   })
   const selected = selectedTorrent(visible, selectedId)
-  const counts = libraryCounts(torrents)
 
   const updateUiPrefs = useCallback((updater: UiPrefs | ((current: UiPrefs) => UiPrefs)) => {
     setUiPrefs(current => {
@@ -102,17 +82,7 @@ export function App() {
     })
   }, [])
 
-  const {
-    tagComposerOpen, setTagComposerOpen, tagInput, setTagInput, editingTagId,
-    setEditingTagId, editingTagName, setEditingTagName, submitNewTag,
-    commitRenameTag, handleDeleteTag,
-  } = useTagEditor({ uiPrefs, updateUiPrefs, language, t, pushToast, onDeleted: id => {
-    setTagFilter(current => current === id ? null : current)
-  } })
-
   useWindowAppearance(appearance, theme, uiPrefs, mobileInspectorOpen)
-  const control = useWindowChrome(setError)
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
@@ -169,6 +139,13 @@ export function App() {
     }
   }
 
+  function setTorrentTag(torrentId: string, tagId: string | null) {
+    updateUiPrefs(prev => ({
+      ...prev,
+      torrentTags: assignTorrentTag(prev.torrentTags, torrentId, tagId),
+    }))
+  }
+
   function handleColumnSort(nextSort: LibrarySort) {
     if (sort !== nextSort) {
       setSort(nextSort)
@@ -186,7 +163,6 @@ export function App() {
     ? activeTag.name
     : t(filter === 'all' ? 'Все торренты' : filters.find(entry => entry[0] === filter)?.[1] ?? 'Все торренты')
 
-  const hasPausable = torrents.some(torrent => availableTransferToggle(torrent.status) === 'pause')
   const selectedHistory = selected ? torrentHistories[selected.id] : undefined
 
   return (
@@ -210,238 +186,22 @@ export function App() {
       <div className="shell win" id="win" ref={shellRef}>
         <SnowCanvas enabled={uiPrefs.snow} dark={theme === 'dark'} containerRef={shellRef} />
 
-        <header className="wbar titlebar" data-tauri-drag-region>
-          <svg className="snowcap" viewBox="0 0 1200 52" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#fff" />
-                <stop offset="52%" stopColor="#f2f8ff" stopOpacity=".95" />
-                <stop offset="100%" stopColor="#b8dcff" stopOpacity=".76" />
-              </linearGradient>
-              <linearGradient id="sgb" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#dff0ff" stopOpacity=".72" />
-                <stop offset="100%" stopColor="#87c4ff" stopOpacity=".32" />
-              </linearGradient>
-              <linearGradient id="sg2" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#fff" />
-                <stop offset="100%" stopColor="#fff" stopOpacity=".14" />
-              </linearGradient>
-            </defs>
-            <path
-              d="M0 0H1200V8C1150 11 1110 6 1060 9C1028 11 1014 20 994 20C974 20 972 38 960 38C948 38 946 18 924 17C898 16 882 11 846 13C818 15 814 46 798 46C782 46 778 19 750 18C720 17 704 32 686 32C668 32 658 14 628 13C594 12 586 28 570 28C554 28 546 13 518 14C488 15 478 48 462 48C446 48 440 20 416 19C396 18 394 35 382 35C370 35 362 14 334 13C300 12 284 22 262 22C240 22 228 12 204 14C178 16 170 43 154 43C138 43 132 19 110 20C94 21 94 34 82 34C70 34 64 16 42 16C22 16 12 19 0 21Z"
-              fill="url(#sgb)"
-            />
-            <path
-              d="M0 0H1200V6C1150 9 1110 4 1060 7C1028 9 1014 16 994 16C974 16 972 34 960 34C948 34 946 15 924 14C898 13 882 8 846 10C818 12 814 42 798 42C782 42 778 15 750 14C720 13 704 28 686 28C668 28 658 11 628 10C594 9 586 24 570 24C554 24 546 10 518 11C488 12 478 44 462 44C446 44 440 16 416 15C396 14 394 31 382 31C370 31 362 11 334 10C300 9 284 18 262 18C240 18 228 9 204 11C178 13 170 39 154 39C138 39 132 15 110 16C94 17 94 30 82 30C70 30 64 13 42 13C22 13 12 16 0 18Z"
-              fill="url(#sg)"
-            />
-            <path
-              d="M0 0H1200V3C1148 5 1108 2 1058 4C1024 5 1010 10 990 10C972 10 970 23 959 23C948 23 946 9 922 9C896 9 880 4 844 6C816 7 812 29 797 29C782 29 778 9 748 9C718 9 702 18 684 18C666 18 656 6 626 6C592 6 584 15 568 15C552 15 544 6 516 7C486 8 476 31 461 31C446 31 440 10 414 10C394 10 392 20 381 20C370 20 362 6 332 6C298 6 282 11 260 11C238 11 226 5 202 6C176 8 168 26 153 26C138 26 132 9 108 10C92 10 92 19 81 19C70 19 64 8 40 8C20 8 12 10 0 12Z"
-              fill="url(#sg2)"
-            />
-            <g fill="#fff" opacity=".88">
-              <ellipse cx="154" cy="34" rx="2.4" ry="2.2" />
-              <ellipse cx="462" cy="39" rx="2.6" ry="2.4" />
-              <ellipse cx="798" cy="37" rx="2.6" ry="2.4" />
-              <ellipse cx="960" cy="29" rx="2" ry="1.8" />
-              <circle cx="462" cy="49" r="2.1" opacity=".78" />
-              <circle cx="798" cy="48" r="1.9" opacity=".72" />
-            </g>
-          </svg>
-          <div className="wbar-left">
-            <button
-              type="button"
-              className="wb wsnow"
-              id="snowBtn"
-              aria-label={t('Анимация снега')}
-              aria-pressed={uiPrefs.snow}
-              title={t('Анимация снега')}
-              onClick={() => updateUiPrefs(prev => ({ ...prev, snow: !prev.snow }))}
-            >
-              <Snowflake size={13} aria-hidden="true" />
-            </button>
-          </div>
-          <div className="wc controls window-controls">
-            <button className="wb" type="button" aria-label={t('Свернуть')} title={t('Свернуть')} onClick={() => void control('minimize')}>
-              <Minus size={14} aria-hidden="true" />
-            </button>
-            <button
-              className="wb"
-              type="button"
-              aria-label={t('Развернуть или восстановить')}
-              title={t('Развернуть или восстановить')}
-              onClick={() => void control('toggleMaximize')}
-            >
-              <Square size={12} aria-hidden="true" />
-            </button>
-            <button className="wb wx close" type="button" aria-label={t('Закрыть')} title={t('Закрыть')} onClick={() => void control('hide')}>
-              <X size={15} aria-hidden="true" />
-            </button>
-          </div>
-        </header>
+        <WindowTitleBar
+          snow={uiPrefs.snow}
+          onToggleSnow={() => updateUiPrefs(prev => ({ ...prev, snow: !prev.snow }))}
+          onError={setError}
+        />
 
-        <aside className="panel side sidebar library-sidebar" aria-label={t('Библиотека')}>
-          <div className="brand">
-            <MountainSnow size={18} aria-hidden="true" />
-            <span>Frost</span>
-            <button
-              type="button"
-              className="rb"
-              id="railBtn"
-              aria-label={t(uiPrefs.rail ? 'Развернуть меню ([)' : 'Свернуть меню ([)')}
-              title={t(uiPrefs.rail ? 'Развернуть меню ([)' : 'Свернуть меню ([)')}
-              aria-expanded={!uiPrefs.rail}
-              onClick={() => updateUiPrefs(prev => ({ ...prev, rail: !prev.rail }))}
-            >
-              {uiPrefs.rail ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronLeft size={14} aria-hidden="true" />}
-            </button>
-          </div>
-
-          <div className="lbl">{t('Библиотека')}</div>
-          <nav id="library-filter" className="library-filters" aria-label={t('Фильтр по состоянию')}>
-            {filters.map(([value, label, Icon]) => {
-              const pressed = filter === value && !effectiveTagFilter
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  className={`fb${pressed ? ' on' : ''}`}
-                  data-filter={value}
-                  aria-pressed={pressed}
-                  title={`${t(label)} · ${counts[value]}`}
-                  onClick={() => {
-                    setFilter(value)
-                    setTagFilter(null)
-                  }}
-                >
-                  <Icon size={15} aria-hidden="true" />
-                  <span>{t(label)}</span>
-                  <small>{counts[value]}</small>
-                </button>
-              )
-            })}
-          </nav>
-
-          <div className="lbl tl" id="tagsLbl">
-            <span>{t('Метки')}</span>
-            <button
-              type="button"
-              className="tadd"
-              id="tagAdd"
-              aria-label={t('Добавить метку')}
-              title={t('Добавить метку')}
-              onClick={() => setTagComposerOpen(open => !open)}
-            >
-              +
-            </button>
-          </div>
-
-          {tagComposerOpen && (
-            <div className="tinw" id="tagWrap">
-              <input
-                className="tin"
-                id="tagIn"
-                maxLength={24}
-                autoFocus
-                placeholder={t('Название метки')}
-                aria-label={t('Название новой метки')}
-                value={tagInput}
-                onChange={event => setTagInput(event.currentTarget.value)}
-                onKeyDown={event => {
-                  if (event.key === 'Enter') submitNewTag()
-                  else if (event.key === 'Escape') {
-                    setTagInput('')
-                    setTagComposerOpen(false)
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="tok"
-                id="tagOk"
-                disabled={!tagInput.trim()}
-                aria-label={t('Подтвердить метку')}
-                title={t('Создать метку')}
-                onClick={submitNewTag}
-              >
-                <Check size={13} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-
-          <div className="tags" id="tags">
-            {uiPrefs.tags.map(tag => {
-              const count = torrents.filter(item => uiPrefs.torrentTags[item.id] === tag.id).length
-              const active = effectiveTagFilter === tag.id
-              if (editingTagId === tag.id) {
-                return (
-                  <div className="tg" key={tag.id}>
-                    <input
-                      className="tin tren"
-                      maxLength={24}
-                      autoFocus
-                      aria-label={t('Название новой метки')}
-                      value={editingTagName}
-                      onChange={event => setEditingTagName(event.currentTarget.value)}
-                      onBlur={() => commitRenameTag(tag.id)}
-                      onKeyDown={event => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault()
-                          commitRenameTag(tag.id)
-                        } else if (event.key === 'Escape') {
-                          setEditingTagId(null)
-                        }
-                      }}
-                    />
-                  </div>
-                )
-              }
-              return (
-                <div className="tg" key={tag.id}>
-                  <button
-                    type="button"
-                    className={`fb${active ? ' on' : ''}`}
-                    style={{ '--tc': tag.color } as React.CSSProperties}
-                    aria-pressed={active}
-                    title={`${tag.name} · ${count}`}
-                    onDoubleClick={() => {
-                      setEditingTagId(tag.id)
-                      setEditingTagName(tag.name)
-                    }}
-                    onClick={() => setTagFilter(current => current === tag.id ? null : tag.id)}
-                  >
-                    <i className="dot" aria-hidden="true" />
-                    <span>{tag.name}</span>
-                    <small>{count}</small>
-                  </button>
-                  <button
-                    type="button"
-                    className="tedit"
-                    aria-label={`${t('Переименовать')} ${tag.name}`}
-                    title={t('Переименовать')}
-                    onClick={() => {
-                      setEditingTagId(tag.id)
-                      setEditingTagName(tag.name)
-                    }}
-                  >
-                    <Pencil size={11} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="tdel"
-                    aria-label={`${t('Удалить метку')} ${tag.name}`}
-                    title={t('Удалить метку')}
-                    onClick={() => handleDeleteTag(tag.id)}
-                  >
-                    <X size={11} aria-hidden="true" />
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-
-          <div className="grow" />
-
+        <LibrarySidebar
+          torrents={torrents}
+          uiPrefs={uiPrefs}
+          updateUiPrefs={updateUiPrefs}
+          filter={filter}
+          setFilter={setFilter}
+          effectiveTagFilter={effectiveTagFilter}
+          setTagFilter={setTagFilter}
+          pushToast={pushToast}
+        >
           <TransferTrafficPanel
             stats={stats}
             downloadHistory={globalDownHistory}
@@ -450,7 +210,7 @@ export function App() {
             settings={settingsSnapshot}
             onToggleLimit={toggleSpeedLimitSwitch}
           />
-        </aside>
+        </LibrarySidebar>
 
         <main className="library-main">
           <header className="tb library-heading library-toolbar">
@@ -658,12 +418,7 @@ export function App() {
           liveChart={uiPrefs.liveChart}
           downloadHistory={selectedHistory?.down ?? [selected?.downloadBps ?? 0, selected?.downloadBps ?? 0]}
           uploadHistory={selectedHistory?.up ?? [selected?.uploadBps ?? 0, selected?.uploadBps ?? 0]}
-          onSetTag={(torrentId, nextTagId) =>
-            updateUiPrefs(prev => ({
-              ...prev,
-              torrentTags: assignTorrentTag(prev.torrentTags, torrentId, nextTagId),
-            }))
-          }
+          onSetTag={setTorrentTag}
           onCloseMobile={() => setMobileInspectorOpen(false)}
           onToast={message => pushToast(message)}
           onError={setError}
@@ -677,12 +432,7 @@ export function App() {
             {...draft}
             tags={uiPrefs.tags}
             hideTags={uiPrefs.hideTags}
-            onTagAssigned={(torrentId, assignedTagId) => {
-              updateUiPrefs(prev => ({
-                ...prev,
-                torrentTags: assignTorrentTag(prev.torrentTags, torrentId, assignedTagId),
-              }))
-            }}
+            onTagAssigned={setTorrentTag}
             onClose={() => setDraft(null)}
           />
         )}
