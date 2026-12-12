@@ -52,6 +52,11 @@ export function App() {
     useTransferSnapshot(firstId => setSelectedId(current => current ?? firstId))
   const [inspectorActions, setInspectorActions] = useState<HTMLDivElement | null>(null)
 
+  const selectRow = useCallback((id: string) => {
+    setSelectedId(id)
+    setMobileInspectorOpen(true)
+  }, [])
+
   const effectiveTagFilter = uiPrefs.hideTags ? null : tagFilter
   const visible = visibleTorrents(torrents, search, filter, sort, ascending, {
     tagId: effectiveTagFilter,
@@ -233,14 +238,11 @@ export function App() {
                   return (
                     <TransferRow
                       key={torrent.id}
-                      torrent={torrent}
+                      {...torrent}
                       tagColor={tagColor}
                       selected={torrent.id === selected?.id}
                       tabStop={selected ? torrent.id === selected.id : index === 0}
-                      onSelect={id => {
-                        setSelectedId(id)
-                        setMobileInspectorOpen(true)
-                      }}
+                      onSelect={selectRow}
                       actionHost={inspectorActions}
                       onError={setError}
                       openingDialog={adding}

@@ -26,8 +26,8 @@ export function TransferInspector({
   activeTagId: string | undefined
   hideTags: boolean
   liveChart: boolean
-  downloadHistory: number[]
-  uploadHistory: number[]
+  downloadHistory: readonly number[]
+  uploadHistory: readonly number[]
   onSetTag: (torrentId: string, tagId: string | null) => void
   onCloseMobile: () => void
   onToast: (message: string) => void

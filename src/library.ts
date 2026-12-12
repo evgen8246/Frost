@@ -33,19 +33,20 @@ function sortValue(torrent: Torrent, sort: Exclude<LibrarySort, 'queue' | 'name'
 }
 
 export function visibleTorrents(
-  torrents: Torrent[],
+  torrents: readonly Torrent[],
   search: string,
   filter: LibraryFilter,
   sort: LibrarySort,
   ascending: boolean,
   options?: VisibleTorrentsOptions,
-) {
+): readonly Torrent[] {
   const query = search.trim().toLocaleLowerCase()
   const activeTagId = options?.tagId ?? null
   const torrentTags = options?.torrentTags
+  if (!query && !activeTagId && filter === 'all' && sort === 'queue') return torrents
   const rows = torrents.filter(torrent => {
     if (activeTagId && torrentTags?.[torrent.id] !== activeTagId) return false
-    if (!torrent.name.toLocaleLowerCase().includes(query)) return false
+    if (query && !torrent.name.toLocaleLowerCase().includes(query)) return false
     if (filter === 'completed') return progressPercent(torrent) === 100
     return filter === 'all' || torrent.status === filter
   })

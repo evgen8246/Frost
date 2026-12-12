@@ -17,9 +17,18 @@ const torrents = [
   row('Film', null, { status: 'seeding', totalBytes: 200, downloadedBytes: 200, uploadBps: 20 }),
   row('Archive', null, { status: 'paused', totalBytes: 10, downloadedBytes: 10 }),
 ]
-const ids = (rows: Torrent[]) => rows.map(torrent => torrent.id)
+const ids = (rows: readonly Torrent[]) => rows.map(torrent => torrent.id)
 
 describe('library view', () => {
+  it('reuses the unfiltered queue without letting sorting or tags change it', () => {
+    const queue = Object.freeze([...torrents])
+    expect(visibleTorrents(queue, '  ', 'all', 'queue', false)).toBe(queue)
+    const tagged = { tagId: 'film', torrentTags: { Film: 'film' } }
+    expect(ids(visibleTorrents(queue, '', 'all', 'queue', false, tagged))).toEqual(['Film'])
+    expect(visibleTorrents(queue, '', 'all', 'totalBytes', true)).not.toBe(queue)
+    expect(ids(queue)).toEqual(ids(torrents))
+  })
+
   it('combines a case-insensitive name match with the selected status and clears both', () => {
     expect(ids(visibleTorrents(torrents, '  АЛьФа ', 'queued', 'queue', false))).toEqual(['Альфа HD'])
     expect(visibleTorrents(torrents, 'Film', 'paused', 'queue', false)).toEqual([])
@@ -93,6 +102,26 @@ describe('transfer chart history', () => {
     expect(state.torrentHistories.file.up.at(-1)).toBe(140)
     expect(state.globalDownHistory).toEqual(Array.from({ length: 60 }, (_, i) => (i + 11) * 3))
     expect(state.globalUpHistory.at(-1)).toBe(280)
+  })
+
+  it('retains the last nonzero sample until it leaves the 40-point window', () => {
+    let state = applySnapshot(initialTransferState(), sample(5))
+    for (let i = 0; i < 39; i++) state = applySnapshot(state, sample(0))
+    expect(state.torrentHistories.file.down).toEqual([5, ...Array(39).fill(0)])
+    const silent = applySnapshot(state, sample(0))
+    expect(silent.torrentHistories.file.down).toEqual(Array(40).fill(0))
+    expect(applySnapshot(silent, sample(0)).torrentHistories.file).toBe(silent.torrentHistories.file)
+  })
+
+  it('resumes one chart without changing the other silent series', () => {
+    let state = initialTransferState()
+    for (let i = 0; i < 50; i++) state = applySnapshot(state, sample(0))
+    const next = sample(0)
+    next.torrents[0].uploadBps = 123
+    const history = applySnapshot(state, next).torrentHistories.file
+    expect(history.down).toBe(state.torrentHistories.file.down)
+    expect(history.up.at(-1)).toBe(123)
+    expect(state.torrentHistories.file.up.at(-1)).toBe(0)
   })
 
   it('drops removed torrents and starts a fresh chart on re-add', () => {

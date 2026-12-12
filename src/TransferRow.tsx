@@ -2,7 +2,7 @@ import { useLocale } from './locale'
 import { availableTransferToggle, formatBytes, formatEta, progressPercent, transferDisplayStatus, statusText, transferRequest, type Torrent } from './transfers'
 import { invoke } from '@tauri-apps/api/core'
 import { FileArchive, FolderOpen, Pause, Play, ShieldCheck, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 const actions = {
@@ -14,8 +14,7 @@ function showConfirmation(element: HTMLDialogElement | null) {
   if (element && !element.open) element.showModal()
 }
 
-export function TransferRow({
-  torrent,
+export const TransferRow = memo(function TransferRow({
   tagColor,
   onError,
   openingDialog,
@@ -23,9 +22,9 @@ export function TransferRow({
   tabStop,
   onSelect,
   actionHost,
-}: {
+  ...torrent
+}: Torrent & {
   openingDialog: boolean
-  torrent: Torrent
   tagColor?: string
   onError: (error: string) => void
   selected: boolean
@@ -232,4 +231,4 @@ export function TransferRow({
       )}
     </li>
   )
-}
+})
