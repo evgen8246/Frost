@@ -259,6 +259,14 @@ async function verifyDownload() {
     await waitUntil(() => swarm.counters.pieceRequests[1] > 0, 'the first torrent requested its missing piece')
     await clickButton('Приостановить')
     await waitUntil(async () => await status() === 'Пауза', 'paused status became visible')
+    const pausedRates = await execute(`
+      const id = arguments[0]
+      return window.__TAURI_INTERNALS__.invoke("list_torrents").then(rows => {
+        const row = rows.find(item => item.id === id)
+        return [row.downloadBps, row.uploadBps, row.etaSeconds]
+      })
+    `, swarm.id)
+    assert.deepEqual(pausedRates, [0, 0, null], 'pause clears rates and ETA without waiting for the speed window')
     const pauseAgain = 'return window.__TAURI_INTERNALS__.invoke("pause_torrent", { id: arguments[0] }).then(() => true)'
     assert.equal(await execute(pauseAgain, swarm.id), true)
     const pauseBatch = 'return window.__TAURI_INTERNALS__.invoke("set_torrents_paused", { ids: [arguments[0]], pause: true }).then(() => true)'

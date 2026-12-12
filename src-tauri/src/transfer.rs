@@ -475,6 +475,13 @@ mod tests {
             for pause in [true, true, false, false] {
                 library.set_all_paused(pause).await.unwrap();
                 assert_eq!(library.active_downloads(), if pause { 0 } else { 2 });
+                if pause {
+                    let rows = library.rows();
+                    assert_eq!(rows.len(), 2);
+                    for row in rows {
+                        assert_eq!((row.download_bps, row.upload_bps, row.eta_seconds), (0, 0, None));
+                    }
+                }
                 for id in &ids {
                     let handle = library.session.get((*id).into()).unwrap();
                     assert_eq!(matches!(handle.stats().state, librqbit::TorrentStatsState::Paused), pause);
