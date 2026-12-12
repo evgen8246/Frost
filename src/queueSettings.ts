@@ -1,3 +1,4 @@
+import type { LastSpeedLimits } from './uiPrefs'
 import { invoke } from '@tauri-apps/api/core'
 import type { Appearance } from './locale'
 
@@ -52,4 +53,23 @@ export async function saveQueueSettings(current: Settings, fields: QueueFields, 
   } else if (speeds.downloadLimitBps !== current.downloadLimitBps || speeds.uploadLimitBps !== current.uploadLimitBps) {
     await invoke('set_speed_limits', speeds)
   }
+}
+
+export function nextSpeedLimits(current: Settings, previous: LastSpeedLimits) {
+  const { downloadLimitBps, uploadLimitBps } = current
+  if (downloadLimitBps > 0 || uploadLimitBps > 0) {
+    return {
+      limits: { downloadLimitBps: 0, uploadLimitBps: 0 },
+      remembered: {
+        downloadLimitBps: downloadLimitBps > 0 ? downloadLimitBps : null,
+        uploadLimitBps: uploadLimitBps > 0 ? uploadLimitBps : null,
+      },
+    }
+  }
+  const limits = {
+    downloadLimitBps: previous.downloadLimitBps ?? 0,
+    uploadLimitBps: previous.uploadLimitBps ?? 0,
+  }
+  if (limits.downloadLimitBps <= 0 && limits.uploadLimitBps <= 0) return null
+  return { limits, remembered: null }
 }

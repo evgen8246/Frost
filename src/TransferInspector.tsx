@@ -1,10 +1,8 @@
-import { invoke } from '@tauri-apps/api/core'
-import { Pause, Play, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { InspectorFiles } from './InspectorFiles'
+import { X } from 'lucide-react'
 import { useLocale } from './locale'
 import { Sparkline } from './Sparkline'
-import type { Details } from './torrentPreview'
-import { fileProgressPercent, formatBytes, formatEta, progressPercent, statusText, type Torrent } from './transfers'
+import { formatBytes, formatEta, progressPercent, statusText, type Torrent } from './transfers'
 import type { FrostTag } from './uiPrefs'
 
 function inspectorStatus(torrent: Torrent, percent: number) {
@@ -45,68 +43,8 @@ export function TransferInspector({
   actionHostRef: (element: HTMLDivElement | null) => void
 }) {
   const { t, language } = useLocale()
-  const id = torrent?.id
-  const downloadedBytes = torrent?.downloadedBytes
-  const status = torrent?.status
-  const [filesState, setFilesState] = useState<{ id: string; result: Details | null }>()
-  const [updatingFiles, setUpdatingFiles] = useState(false)
-  const inFlightIdRef = useRef<string | null>(null)
-  const pendingRefreshRef = useRef(false)
-
-  useEffect(() => {
-    if (!id || detailsOpen) return
-    let active = true
-    const loadDetails = () => {
-      if (inFlightIdRef.current === id) {
-        pendingRefreshRef.current = true
-        return
-      }
-      inFlightIdRef.current = id
-      pendingRefreshRef.current = false
-      void invoke<Details>('get_torrent_details', { id })
-        .then(result => {
-          if (active) setFilesState({ id, result })
-        })
-        .catch(() => {
-          if (active) setFilesState(prev => (prev?.id === id ? prev : { id, result: null }))
-        })
-        .finally(() => {
-          if (inFlightIdRef.current === id) {
-            inFlightIdRef.current = null
-            if (active && pendingRefreshRef.current) {
-              pendingRefreshRef.current = false
-              loadDetails()
-            }
-          }
-        })
-    }
-    loadDetails()
-    return () => { active = false }
-  }, [id, detailsOpen, downloadedBytes, status])
-
   function rate(bytes: number) {
     return bytes > 0 ? `${formatBytes(bytes, language)}/${t('с')}` : '—'
-  }
-
-  async function toggleFileSelection(fileIndex: number, nextSelected: boolean) {
-    if (!torrent || !fileState?.result || updatingFiles) return
-    const currentSelected = fileState.result.files.filter(f => f.selected).map(f => f.index)
-    const nextIndices = nextSelected
-      ? Array.from(new Set([...currentSelected, fileIndex]))
-      : currentSelected.filter(index => index !== fileIndex)
-    if (nextIndices.length === 0) return
-
-    setUpdatingFiles(true)
-    onError('')
-    try {
-      await invoke('set_file_priority', { id: torrent.id, selectedFiles: nextIndices })
-      const refreshed = await invoke<Details>('get_torrent_details', { id: torrent.id })
-      setFilesState({ id: torrent.id, result: refreshed })
-    } catch (cause) {
-      onError(typeof cause === 'string' ? cause : 'Не удалось изменить выбор файлов.')
-    } finally {
-      setUpdatingFiles(false)
-    }
   }
 
   async function copyMagnet(target: Torrent) {
@@ -120,12 +58,7 @@ export function TransferInspector({
   }
 
   const percent = torrent ? progressPercent(torrent) : 0
-  const fileState = filesState?.id === id ? filesState : undefined
   const st = torrent ? inspectorStatus(torrent, percent) : 'down'
-  const selectedFileCount = fileState?.result?.files.filter(f => f.selected).length ?? 0
-  const selectedFileBytes = fileState?.result?.files
-    .filter(f => f.selected)
-    .reduce((sum, f) => sum + f.sizeBytes, 0) ?? 0
 
   const metrics = torrent
     ? [
@@ -246,76 +179,7 @@ export function TransferInspector({
             </div>
           )}
 
-          <section className="inspector-files" id="ifiles">
-            <div className="ifiles-head">
-              <b>{t('Файлы')}</b>
-              {fileState?.result && (
-                <span>
-                  {' '}· {t('Выбрано')} {selectedFileCount} {t('из')} {fileState.result.files.length} · {formatBytes(selectedFileBytes, language)}
-                </span>
-              )}
-            </div>
-            {fileState?.result ? (
-              <div>
-                {fileState.result.files.map(file => {
-                  const disableToggle = updatingFiles || torrent.status === 'checking' || (file.selected && selectedFileCount <= 1)
-                  const fileDownloaded = file.downloadedBytes ?? 0
-                  const filePercent = fileProgressPercent(fileDownloaded, file.sizeBytes)
-                  const fileStatus = !file.selected
-                    ? 'paused'
-                    : filePercent >= 100
-                      ? 'done'
-                      : torrent.status === 'error'
-                        ? 'error'
-                        : torrent.status === 'paused'
-                          ? 'paused'
-                          : 'down'
-                  const fileRunning = file.selected && torrent.status === 'downloading' && filePercent < 100
-                  const toggleLabel = t(file.selected ? 'Приостановить файл' : 'Возобновить файл')
-                  return (
-                    <div
-                      key={file.index}
-                      className={`fl${file.selected ? '' : ' off'}${fileRunning ? ' run' : ''}`}
-                      data-st={fileStatus}
-                      title={`${file.path} · ${formatBytes(file.sizeBytes, language)} (${filePercent}%)`}
-                    >
-                      <input
-                        type="checkbox"
-                        id={`inspector-file-${file.index}`}
-                        checked={file.selected}
-                        disabled={disableToggle}
-                        onChange={event => void toggleFileSelection(file.index, event.currentTarget.checked)}
-                      />
-                      <label className="fn" htmlFor={`inspector-file-${file.index}`}>
-                        {file.path}
-                      </label>
-                      <em>
-                        {fileDownloaded > 0 && fileDownloaded < file.sizeBytes
-                          ? `${formatBytes(fileDownloaded, language)} / ${formatBytes(file.sizeBytes, language)} · ${filePercent}%`
-                          : `${formatBytes(file.sizeBytes, language)} · ${filePercent}%`}
-                        {!file.selected ? ` · ${language === 'en' ? 'skipped' : 'пропущен'}` : ''}
-                      </em>
-                      <span className="trk" aria-hidden="true">
-                        <i className="bar" style={{ width: `${filePercent}%` }} />
-                      </span>
-                      <button
-                        type="button"
-                        className="fl-act"
-                        aria-label={toggleLabel}
-                        title={toggleLabel}
-                        disabled={disableToggle}
-                        onClick={() => void toggleFileSelection(file.index, !file.selected)}
-                      >
-                        {file.selected ? <Pause size={12} aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
-                      </button>
-                    </div>
-                  )
-                })}
-              </div>
-            ) : (
-              <p className="hint">{t(fileState ? 'Не удалось получить список файлов.' : 'Загружаю список файлов…')}</p>
-            )}
-          </section>
+          <InspectorFiles key={torrent.id} torrent={torrent} detailsOpen={detailsOpen} onError={onError} />
         </div>
       ) : (
         <p className="inspector-placeholder inspector-empty">{t('Выберите торрент, чтобы увидеть подробности')}</p>
