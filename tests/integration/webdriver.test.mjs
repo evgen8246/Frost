@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { guestAddress, guestCommands } from './guest-webview.mjs'
 import { webdriverCapabilities, webdriverRequest, webdriverTimeout } from './webdriver.mjs'
 
 test('WebDriver capabilities preserve the native application and its launch arguments', () => {
@@ -55,68 +54,17 @@ test('WebDriver preserves JSON values and protocol error codes', async t => {
   })
 })
 
-const options = { binary: 'C:\\OEM\\frost.exe', args: ['--background'] }
-const body = { capabilities: { alwaysMatch: { 'ms:edgeOptions': options } } }
-
-test('a complete port file can select only a local WebView2 endpoint', () => {
-  const endpoint = '/devtools/browser/6816ba2c-52e2-46ac-b80f-80d577744510'
-  assert.equal(guestAddress('42501\r\n' + endpoint), '127.0.0.1:42501')
-  for (const data of ['', '42501', '0\n' + endpoint, '65536\n' + endpoint,
-    '10.0.0.1:9222\n' + endpoint, '9222\nother']) assert.equal(guestAddress(data), null)
-})
-
-test('attaches once per isolated launch, preserves arguments and releases on restart', async () => {
-  let starts = 0, stops = 0
-  const command = guestCommands(async (method, path, data) => {
-    if (path.endsWith('/execute/sync')) return true
-    if (path !== '/session') return path
-    assert.deepEqual(data.capabilities.alwaysMatch, {
-      browserName: 'webview2',
-      'ms:edgeOptions': { debuggerAddress: '127.0.0.1:41234' },
-    })
-    return { sessionId: String(starts) }
-  }, 'isolated', async (profile, supplied) => {
-    assert.equal(profile, 'isolated')
-    assert.deepEqual(supplied, options)
-    starts++
-    return { address: '127.0.0.1:41234', stop: async () => { stops++ } }
-  })
-  for (const id of [1, 2]) {
-    const session = await command('POST', '/session', body)
-    assert.equal(session.sessionId, String(id))
-    await assert.rejects(command('POST', '/session', body), /still active/)
-    await command('DELETE', '/session/' + id + '/cookie')
-    assert.equal(stops, id - 1)
-    await command('DELETE', '/session/' + id)
-    assert.equal(stops, id)
+test('the guest driver receives only the selected Frost profile and automation settings', async () => {
+  const { edgeEnvironment } = await import('./edge-process.mjs')
+  const { tmpdir } = await import('node:os')
+  const source = {
+    PATH: 'tools', FROST_PROFILE_DIR: 'old', Frost_Qa_TLS_PASSWORD: 'credential',
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: 'old', WebView2_User_Data_Folder: 'old',
+    TAURI_AUTOMATION: 'false',
   }
-})
-
-test('failed attach and failed DELETE release the owned child', async () => {
-  let stops = 0
-  const command = guestCommands(async (method, path) => {
-    if (path.endsWith('/execute/sync')) return true
-    if (stops === 0 || method === 'DELETE') throw new Error('driver error')
-    return { sessionId: 'test' }
-  }, 'isolated', async () => ({ address: '127.0.0.1:41234', stop: async () => { stops++ } }))
-  await assert.rejects(command('POST', '/session', body), /driver error/)
-  await command('POST', '/session', body)
-  await assert.rejects(command('DELETE', '/session/test'), /driver error/)
-  assert.equal(stops, 2)
-})
-
-test('selects main even if the hidden tray is the first attached window', async () => {
-  let selected = 'tray'
-  const command = guestCommands(async (method, path, data) => {
-    if (path === '/session') return { sessionId: 'two' }
-    if (path.endsWith('/window/handles')) return ['tray', 'main']
-    if (path.endsWith('/window')) selected = data.handle
-    if (path.endsWith('/execute/sync')) {
-      assert.match(data.script, /currentWindow.*label.*"main"/)
-      return selected === 'main'
-    }
-  }, 'isolated', async () => ({ address: '127.0.0.1:41234', stop: async () => {} }))
-  await command('POST', '/session', body)
-  assert.equal(selected, 'main')
-  await command('DELETE', '/session/two')
+  const expected = { PATH: 'tools', TAURI_AUTOMATION: 'true', TAURI_WEBVIEW_AUTOMATION: 'true' }
+  assert.deepEqual(edgeEnvironment(undefined, source), expected)
+  assert.deepEqual(edgeEnvironment(tmpdir(), source), { ...expected, FROST_PROFILE_DIR: tmpdir() })
+  assert.throws(() => edgeEnvironment('relative', source), /absolute/)
+  assert.equal(source.FROST_PROFILE_DIR, 'old')
 })

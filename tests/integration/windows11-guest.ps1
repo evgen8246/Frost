@@ -25,9 +25,6 @@ if ($setup.ExitCode -ne 0) { throw "Frost NSIS installation exited with $($setup
 $installed = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
 $edge = & .\tests\integration\edge-driver.ps1 -Directory $env:RUNNER_TEMP
 $node = Join-Path $PSScriptRoot 'node.exe'
-if ($PSScriptRoot -eq 'C:\OEM' -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'qa-login-password'))) {
-  $env:FROST_GUEST_ATTACH = '1'
-}
 if ($verifyUpgrade) {
   if ((Get-Item -LiteralPath $installed).VersionInfo.ProductVersion -ne '1.0.0') {
     throw 'The upgrade test must start with Frost 1.0.0.'
@@ -35,7 +32,7 @@ if ($verifyUpgrade) {
   $env:FROST_QA_UPGRADE_INSTALLER = $installer
   $env:FROST_QA_UPGRADE_PWSH = (Get-Process -Id $PID).Path
   try {
-    & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect -Cases 'recovery'
+    & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect -UseGuestDriver -Cases 'recovery'
   } finally {
     Remove-Item Env:FROST_QA_UPGRADE_INSTALLER, Env:FROST_QA_UPGRADE_PWSH
   }
@@ -68,18 +65,29 @@ try {
 Set-Content -LiteralPath (Join-Path $PSScriptRoot 'edge-driver.path') -Value $edge -Encoding UTF8
 try {
   & .\tests\integration\native-smoke.ps1 -Binary (Join-Path $PSScriptRoot 'frost.exe') `
-    -Edge $edge -Node $node -UseEdgeDirect -Cases @('queue and statistics')
+    -Edge $edge -Node $node -UseEdgeDirect -UseGuestDriver -Cases @('queue and statistics')
 } catch {
   $failed += 'diagnostic WebView2 scenarios'
   Write-Host "::error title=Windows 11 diagnostic scenarios::$($_.Exception.Message)"
 }
 
 try {
-  & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect -StopOnMissingPort `
+  & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect -UseGuestDriver -StopOnMissingPort `
     -Cases @('recovery', 'torrent actions', 'tray', 'outage', 'capacity', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
 } catch {
   $failed += 'installed WebView2 scenarios'
   Write-Host "::error title=Windows 11 installed scenarios::$($_.Exception.Message)"
+}
+
+# On failure compare the same installed executable, launcher and port, with
+# and without a fresh profile. Neither probe changes autostart settings.
+if ($failed -contains 'installed WebView2 scenarios' -and $PSScriptRoot -eq 'C:\OEM' -and
+    (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'qa-login-password'))) {
+  $controlProfile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "frost-control-$([guid]::NewGuid())")).FullName
+  & $node .\tests\integration\logon-setting.mjs $installed $edge probe
+  $defaultExit = $LASTEXITCODE
+  & $node .\tests\integration\logon-setting.mjs $installed $edge probe $controlProfile
+  Write-Host "::warning title=Guest EdgeDriver comparison::Default profile exit=$defaultExit, isolated profile exit=$LASTEXITCODE"
 }
 
 $env:FROST_EDGE_DIRECT = '1'

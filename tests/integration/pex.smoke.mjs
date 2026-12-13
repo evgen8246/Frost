@@ -4,7 +4,7 @@ import { mkdir, unlink, writeFile, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { startPexSwarm } from './pex-swarm.mjs'
-import { webdriverCapabilities, webdriverCommands } from './webdriver.mjs'
+import { webdriverCapabilities, webdriverRequest } from './webdriver.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = process.argv[3]
@@ -12,7 +12,9 @@ const driver = process.env.FROST_WEBDRIVER_URL ?? 'http://127.0.0.1:4444'
 if (!profile) throw new Error('Usage: node tests/integration/pex.smoke.mjs <frost.exe> <isolated-profile>')
 await mkdir(resolve(profile), { recursive: true })
 
-const command = webdriverCommands(driver, profile)
+function command(method, path, body) {
+  return webdriverRequest(driver, method, path, body)
+}
 
 async function waitUntil(check, description, timeout = 35_000) {
   const deadline = Date.now() + timeout
