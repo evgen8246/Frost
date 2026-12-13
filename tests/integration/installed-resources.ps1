@@ -58,7 +58,10 @@ for ($sample = 1; $sample -le 5; $sample++) {
       if (!$ready -or $process.HasExited) { break }
       Start-Sleep -Milliseconds 25
     } while ($clock.ElapsedMilliseconds - $elapsed -lt 500)
-    Write-Host "::notice title=Windows 11 launch $sample::ms window=$windowMs ready=$ready total=$elapsed UIA=$uiaMs exited=$($process.HasExited) $timing"
+    # Keep the first-launch breakdown and the five-sample summary in the
+    # limited Actions annotations. Full per-run timings stay in the log.
+    $prefix = if ($sample -eq 1) { '::notice title=Windows 11 launch 1::' } else { "Launch $sample " }
+    Write-Host "${prefix}ms window=$windowMs ready=$ready total=$elapsed UIA=$uiaMs exited=$($process.HasExited) $timing"
     if (!$ready) {
       $missed += $sample
       continue

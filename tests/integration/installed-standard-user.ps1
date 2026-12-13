@@ -1,5 +1,6 @@
 param(
   [Parameter(Mandatory)][string]$Installer,
+  [string]$Edge,
   [switch]$UnderTestAccount
 )
 
@@ -46,6 +47,16 @@ if ($UnderTestAccount) {
   $stage = 'associations'
   try {
     & .\tests\integration\associations.smoke.ps1 -Node $node
+    if ($Edge) {
+      # A separate diagnostic, not part of the installer verdict.
+      try {
+        $profileDir = (New-Item -ItemType Directory -Path (Join-Path $tempPath "frost-control-$([guid]::NewGuid())")).FullName
+        & $node .\tests\integration\logon-setting.mjs $binary $Edge probe $profileDir
+        Write-Host "Standard driver exit=$LASTEXITCODE"
+      } catch {
+        Write-Host 'Standard driver unavailable'
+      }
+    }
   } catch {
     Write-Host "Q09 failed stage=$stage"
     throw
@@ -85,6 +96,15 @@ try {
   $stderr = Join-Path $directory 'standard.stderr'
   $credential = [PSCredential]::new("$env:COMPUTERNAME\$name", $password)
   $arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Installer "{1}" -UnderTestAccount' -f $path, $Installer
+  if ($Edge) {
+    $driverCopy = Join-Path $directory 'msedgedriver.exe'
+    try {
+      Copy-Item -LiteralPath $Edge -Destination $driverCopy
+      $arguments += ' -Edge "{0}"' -f $driverCopy
+    } catch {
+      Write-Host 'Standard driver copy unavailable. Continuing Q09 without the driver probe.'
+    }
+  }
   $child = Start-Process (Get-Process -Id $PID).Path -ArgumentList $arguments -Credential $credential `
     -LoadUserProfile -WorkingDirectory $directory -RedirectStandardOutput $stdout -RedirectStandardError $stderr -Wait -PassThru
   Get-Content -LiteralPath $stdout, $stderr -Encoding UTF8 | ForEach-Object { Write-Host $_ }
@@ -98,6 +118,13 @@ try {
     throw "The standard-account test exited with $($child.ExitCode) during $($stages -join ', ')."
   }
   Write-Host '::notice title=Windows 11 Q09::A standard account installed Frost, used both shell handlers and uninstalled it.'
+  if ($Edge) {
+    $result = 'unavailable'
+    foreach ($line in Get-Content -LiteralPath $stdout -Encoding UTF8) {
+      if ($line -cmatch '^Standard driver exit=(0|1)$') { $result = $Matches[1] }
+    }
+    return $result
+  }
 } finally {
   Remove-LocalUser -Name $name
 }

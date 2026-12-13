@@ -63,8 +63,11 @@ try {
 }
 
 # Run Q09 before the main driver suite can leave a running client.
+$standardDriver = 'not completed'
+$q09Passed = $false
 try {
-  & .\tests\integration\installed-standard-user.ps1 -Installer $installer
+  $standardDriver = & .\tests\integration\installed-standard-user.ps1 -Installer $installer -Edge $edge
+  $q09Passed = $true
 } catch {
   $failed += 'standard-user setup and removal'
   Write-Host "::error title=Windows 11 Q09::$($_.Exception.Message)"
@@ -87,15 +90,12 @@ try {
   Write-Host "::error title=Windows 11 installed scenarios::$($_.Exception.Message)"
 }
 
-# On failure compare the same installed executable, launcher and port, with
-# and without a fresh profile. Neither probe changes autostart settings.
+# Compare isolated sessions under the two accounts on the same VM.
 if ($failed -contains 'installed WebView2 scenarios' -and $PSScriptRoot -eq 'C:\OEM' -and
     (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'qa-login-password'))) {
   $controlProfile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "frost-control-$([guid]::NewGuid())")).FullName
-  & $node .\tests\integration\logon-setting.mjs $installed $edge probe
-  $defaultExit = $LASTEXITCODE
   & $node .\tests\integration\logon-setting.mjs $installed $edge probe $controlProfile
-  Write-Host "::warning title=Guest EdgeDriver comparison::Default profile exit=$defaultExit, isolated profile exit=$LASTEXITCODE"
+  Write-Host "::warning title=Guest EdgeDriver comparison::Q09 passed=$q09Passed, standard user exit=$standardDriver, guest owner exit=$LASTEXITCODE"
 }
 
 $env:FROST_EDGE_DIRECT = '1'
@@ -106,5 +106,5 @@ if ($LASTEXITCODE -ne 0) {
   $failed += 'background startup and notifications'
   Write-Host "::error title=Windows 11 background startup and notifications::Node exited with $LASTEXITCODE"
 }
-Write-Host "::notice title=Windows 11 guest summary::Cold and warm torrent and magnet passed=$associationsPassed. Failed groups=$($failed -join ', ')"
+Write-Host "::notice title=Windows 11 guest summary::Q09 passed=$q09Passed. Cold and warm torrent and magnet passed=$associationsPassed. Failed groups=$($failed -join ', ')"
 if ($failed.Count) { throw "Windows 11 scenarios failed: $($failed -join ', ')" }
