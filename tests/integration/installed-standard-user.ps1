@@ -16,11 +16,31 @@ if ($UnderTestAccount) {
   if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Q09 requires a standard Windows account.'
   }
+  # Start-Process -Credential can inherit the caller's environment even
+  # with LoadUserProfile. Resolve the new local account by its token SID.
+  $stage = 'profile'
+  $sid = $principal.Identity.User.Value
+  $profileKey = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid"
+  $homePath = (Get-Item -LiteralPath $profileKey).GetValue('ProfileImagePath')
+  if (![IO.Path]::IsPathFullyQualified($homePath) -or !(Test-Path -LiteralPath $homePath -PathType Container)) {
+    throw 'The test account has no local profile.'
+  }
+  $env:USERPROFILE = $homePath
+  $env:LOCALAPPDATA = Join-Path $homePath 'AppData\Local'
+  $env:APPDATA = Join-Path $homePath 'AppData\Roaming'
+  $tempPath = Join-Path $env:LOCALAPPDATA 'Temp'
+  $env:TEMP = $env:TMP = [IO.Directory]::CreateDirectory($tempPath).FullName
   $stage = 'install'
   $setup = Start-Process $Installer -ArgumentList '/S' -PassThru -Wait
   if ($setup.ExitCode -ne 0) { throw "The NSIS installer exited with $($setup.ExitCode)." }
   $stage = 'registration'
   $installed = (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('')
+  $stage = 'install-path'
+  if (![IO.Path]::IsPathFullyQualified($installed) -or
+      ![IO.Path]::GetFullPath($installed).StartsWith("$env:LOCALAPPDATA\", [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Expected a per-user installation under LocalAppData.'
+  }
+  $stage = 'executable'
   $binary = Join-Path $installed 'frost.exe'
   if (!(Test-Path -LiteralPath $binary)) { throw 'The installer did not create the user-local Frost executable.' }
   $stage = 'associations'
@@ -70,7 +90,7 @@ try {
   Get-Content -LiteralPath $stdout, $stderr -Encoding UTF8 | ForEach-Object { Write-Host $_ }
   if ($child.ExitCode -ne 0) {
     $stages = foreach ($line in Get-Content -LiteralPath $stdout -Encoding UTF8) {
-      if ($line -cmatch '^Q09 failed stage=(account|install|registration|associations|uninstall|cleanup)$') {
+      if ($line -cmatch '^Q09 failed stage=(account|profile|install|registration|install-path|executable|associations|uninstall|cleanup)$') {
         $Matches[1]
       }
     }

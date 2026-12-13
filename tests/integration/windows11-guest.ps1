@@ -62,6 +62,14 @@ try {
   Write-Host "::error title=Windows 11 installed associations::$($_.Exception.Message)"
 }
 
+# Run Q09 before the main driver suite can leave a running client.
+try {
+  & .\tests\integration\installed-standard-user.ps1 -Installer $installer
+} catch {
+  $failed += 'standard-user setup and removal'
+  Write-Host "::error title=Windows 11 Q09::$($_.Exception.Message)"
+}
+
 Set-Content -LiteralPath (Join-Path $PSScriptRoot 'edge-driver.path') -Value $edge -Encoding UTF8
 try {
   & .\tests\integration\native-smoke.ps1 -Binary (Join-Path $PSScriptRoot 'frost.exe') `
@@ -97,12 +105,6 @@ $env:FROST_CHECK_NATIVE_TOAST = '1'
 if ($LASTEXITCODE -ne 0) {
   $failed += 'background startup and notifications'
   Write-Host "::error title=Windows 11 background startup and notifications::Node exited with $LASTEXITCODE"
-}
-try {
-  & .\tests\integration\installed-standard-user.ps1 -Installer $installer
-} catch {
-  $failed += 'standard-user setup and removal'
-  Write-Host "::error title=Windows 11 Q09::$($_.Exception.Message)"
 }
 Write-Host "::notice title=Windows 11 guest summary::Cold and warm torrent and magnet passed=$associationsPassed. Failed groups=$($failed -join ', ')"
 if ($failed.Count) { throw "Windows 11 scenarios failed: $($failed -join ', ')" }
