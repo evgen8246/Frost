@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { startSwarm } from './swarm.mjs'
-import { webdriverCapabilities } from './webdriver.mjs'
+import { webdriverCapabilities, webdriverRequest } from './webdriver.mjs'
 import { verifyNativeNotification } from './windows-tray.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
@@ -58,16 +58,8 @@ async function deleteTestKey(key) {
   }
 }
 
-async function command(method, path, body) {
-  const response = await fetch(driverUrl + path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(20_000),
-  })
-  const data = await response.json()
-  if (!response.ok) throw new Error(`WebDriver ${method} ${path}: ${data.value?.message ?? response.status}`)
-  return data.value
+function command(method, path, body) {
+  return webdriverRequest(driverUrl, method, path, body)
 }
 
 async function waitUntil(check, description, timeout = 30_000) {

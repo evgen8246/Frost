@@ -165,6 +165,11 @@ foreach ($scenario in $Cases) {
     $passed += $scenario
   } catch {
     $failed += $scenario
+    if ($UseEdgeDirect -and $driver) {
+      $apps = @(Get-Process -Name frost -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Binary })
+      $views = @(Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue)
+      Write-Host "::notice title=EdgeDriver $scenario::Driver exited=$($driver.HasExited), matching Frost processes=$($apps.Count), system WebView2 processes=$($views.Count)"
+    }
     $detail = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
     Write-Host ('::error title=Frost {0}::{1}' -f $scenario, $detail)
   } finally {

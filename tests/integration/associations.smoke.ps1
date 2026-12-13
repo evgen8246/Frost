@@ -60,7 +60,13 @@ function Find-Preview($name, $kind) {
             return $items | Where-Object { $_.Current.Name -eq 'Отмена' } | Select-Object -First 1
         }
     } while ((Get-Date) -lt $deadline)
-    throw "Missing preview $name. UI elements $names"
+    $stats = 'fixture unavailable'
+    if (!$seed.HasExited) {
+        $seed.StandardInput.WriteLine('stats')
+        $reply = $seed.StandardOutput.ReadLineAsync()
+        if ($reply.Wait(2000)) { $stats = $reply.Result }
+    }
+    throw "Missing $kind preview $name. Consent invoked=$consented. Magnet fixture $stats"
 }
 $exe = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
 $env:FROST_PROFILE_DIR = (New-Item -ItemType Directory ".qa-tmp/I14 пробел $(New-Guid)").FullName
@@ -68,6 +74,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
 $start = [Diagnostics.ProcessStartInfo]::new((Get-Command node).Source)
 $start.WorkingDirectory = (Get-Location).Path
 $start.RedirectStandardOutput = $true
+$start.RedirectStandardInput = $true
 $start.RedirectStandardError = $true
 $start.CreateNoWindow = $true
 $start.ArgumentList.Add('--input-type=module')
@@ -79,6 +86,10 @@ import { join } from 'node:path'
 const file = await startSwarm(), link = await startSwarm({pieceCount:3})
 const path = join(process.env.FROST_PROFILE_DIR, 'тест файл.torrent')
 writeFileSync(path, file.torrent)
+process.stdin.on('data', () => {
+  const { announces, connections, handshakes, metadata } = link.counters
+  console.log(JSON.stringify({ announces, connections, handshakes, metadata }))
+})
 console.log(JSON.stringify({Torrent:[path,file.name], Magnet:[link.magnet,link.name]}))
 '@)
 $start.StandardOutputEncoding = [Text.Encoding]::UTF8

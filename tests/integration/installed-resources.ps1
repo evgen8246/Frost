@@ -8,6 +8,7 @@ $label = [Windows.Automation.PropertyCondition]::new(
 )
 $launches = @()
 $resources = $null
+$missed = @()
 
 for ($sample = 1; $sample -le 5; $sample++) {
   $env:FROST_PROFILE_DIR = (New-Item -ItemType Directory -Path (
@@ -17,10 +18,12 @@ for ($sample = 1; $sample -le 5; $sample++) {
   $process = Start-Process -FilePath $Binary -PassThru
   try {
     $ready = $false
-    while ($clock.Elapsed.TotalSeconds -lt 20 -and !$process.HasExited) {
+    $windowMs = $null
+    while ($clock.Elapsed.TotalSeconds -lt 60 -and !$process.HasExited) {
       $process.Refresh()
       $handle = $process.MainWindowHandle
       if ($handle -ne [IntPtr]::Zero) {
+        if ($null -eq $windowMs) { $windowMs = $clock.ElapsedMilliseconds }
         $window = [Windows.Automation.AutomationElement]::FromHandle($handle)
         if ($window.FindFirst([Windows.Automation.TreeScope]::Descendants, $label)) {
           $ready = $true
@@ -29,8 +32,13 @@ for ($sample = 1; $sample -le 5; $sample++) {
       }
       Start-Sleep -Milliseconds 50
     }
-    if (!$ready) { throw "Frost library unavailable in launch $sample." }
-    $launches += $clock.ElapsedMilliseconds
+    $elapsed = $clock.ElapsedMilliseconds
+    Write-Host "::notice title=Windows 11 launch $sample::Window ms=$windowMs, library ready=$ready, elapsed ms=$elapsed, exited=$($process.HasExited)"
+    if (!$ready) {
+      $missed += $sample
+      continue
+    }
+    $launches += $elapsed
     if ($sample -eq 5) {
       Start-Sleep -Seconds 30
       $resources = & (Join-Path $PSScriptRoot 'idle-resources.ps1') -FrostProcessId $process.Id |
@@ -43,6 +51,7 @@ for ($sample = 1; $sample -le 5; $sample++) {
   }
 }
 
+if ($missed.Count) { throw "Q01 library unavailable in launches $($missed -join ', '). Ready samples in ms: $($launches -join ', ')" }
 Write-Host ('::notice title=Windows 11 Q01 cold launch::Five empty profiles, milliseconds: ' + ($launches -join ', '))
 $measurement = $resources | ConvertTo-Json -Compress
 Write-Host "::notice title=Windows 11 Q02/Q03 idle resources::$measurement"

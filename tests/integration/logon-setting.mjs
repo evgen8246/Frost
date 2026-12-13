@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
-import { webdriverCapabilities } from './webdriver.mjs'
+import { webdriverCapabilities, webdriverRequest } from './webdriver.mjs'
 
 const [binary, edge, mode] = process.argv.slice(2)
 assert.ok(binary && edge && ['on', 'off'].includes(mode))
@@ -19,16 +19,8 @@ let launchError
 driver.on('error', error => { launchError = error })
 let path
 
-async function request(method, route, data) {
-  const response = await fetch(base + route, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: data === undefined ? undefined : JSON.stringify(data),
-    signal: AbortSignal.timeout(20000),
-  })
-  const { value } = await response.json()
-  if (!response.ok) throw new Error(`${method} ${route}: ${value?.message ?? response.status}`)
-  return value
+function request(method, path, body) {
+  return webdriverRequest(base, method, path, body)
 }
 
 try {

@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { encode, startLeecher, startSwarm } from './swarm.mjs'
 import { nativeProfilePid, useNativeTray } from './windows-tray.mjs'
-import { webdriverCapabilities } from './webdriver.mjs'
+import { webdriverCapabilities, webdriverRequest } from './webdriver.mjs'
 import { startMseSwarm } from './mse-swarm.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
@@ -52,20 +52,8 @@ async function getProcessId() {
   return execute('return window.__TAURI_INTERNALS__.invoke("qa_process_id")')
 }
 
-async function command(method, path, body) {
-  const response = await fetch(driver + path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(20000),
-  }).catch(error => { throw new Error(`WebDriver ${method} ${path}: ${error.message}`, { cause: error }) })
-  const data = await response.json()
-  if (!response.ok) {
-    const error = new Error(`${method} ${path}: ${data.value?.message ?? response.status}`)
-    error.webdriverCode = data.value?.error
-    throw error
-  }
-  return data.value
+function command(method, path, body) {
+  return webdriverRequest(driver, method, path, body)
 }
 
 async function openSession() {
