@@ -169,6 +169,10 @@ g.__TAURI_INTERNALS__ = {
     if (cmd.startsWith('plugin:window|is_maximized')) return false
     if (cmd.startsWith('plugin:window|')) return null
     switch (cmd) {
+      case 'prewarm_tray':
+        return null
+      case 'initial_snapshot':
+        return currentSnapshot()
       case 'take_pending_sources':
         return []
       case 'list_torrents':

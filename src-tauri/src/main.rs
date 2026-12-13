@@ -76,7 +76,6 @@ fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if app.state::<sources::PendingSources>().show_on_start() {
         desktop::show_window(app.handle().clone()).map_err(std::io::Error::other)?;
     }
-    desktop::prewarm_tray(app.handle().clone());
     Ok(())
 }
 
@@ -124,6 +123,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             sources::take_pending_sources,
             desktop::shutdown,
+            desktop::prewarm_tray,
             desktop::tray_menu_action,
             desktop::qa_tray_action,
             desktop::qa_process_id,
@@ -136,6 +136,7 @@ fn main() {
             transfer::add_torrent,
             transfer::add_magnet,
             transfer::inspect_torrent,
+            transfer::initial_snapshot,
             transfer::list_torrents,
             transfer::get_torrent_details,
             transfer::get_session_stats,

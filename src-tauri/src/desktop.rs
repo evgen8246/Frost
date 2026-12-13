@@ -4,7 +4,6 @@ use crate::transfer::Library;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, ExitRequestApi, Manager};
-pub(crate) use tray::prewarm_tray;
 use tray::tooltip;
 
 use tauri_plugin_dialog::DialogExt;
@@ -215,6 +214,13 @@ fn set_backdrop(window: &tauri::WebviewWindow, enable: bool) -> tauri::Result<()
     }
     hide_dwm_border(window, enable);
     Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn prewarm_tray(app: AppHandle) {
+    if *app.state::<Shutdown>().0.lock().unwrap() == ShutdownState::Running {
+        tray::prewarm_tray(app);
+    }
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {

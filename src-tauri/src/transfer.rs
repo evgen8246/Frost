@@ -82,6 +82,11 @@ fn parse_id(id: &str) -> Result<Id20, String> {
 }
 
 #[tauri::command]
+pub(crate) async fn initial_snapshot(library: State<'_, Library>) -> Result<Option<stats::Snapshot>, String> {
+    Ok(library.try_snapshot())
+}
+
+#[tauri::command]
 pub fn list_torrents(library: State<'_, Library>) -> Vec<Torrent> {
     library.rows()
 }

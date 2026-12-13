@@ -50,6 +50,14 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const { torrents, stats, globalDownHistory, globalUpHistory, torrentHistories, libraryError } =
     useTransferSnapshot(firstId => setSelectedId(current => current ?? firstId))
+
+  // Commit the library before starting a second WebView. An early tray click
+  // can still open the menu directly, even if the initial snapshot is delayed.
+  const libraryReady = stats !== null
+  useEffect(() => {
+    if (libraryReady) void invoke('prewarm_tray').catch(() => {})
+  }, [libraryReady])
+
   const [inspectorActions, setInspectorActions] = useState<HTMLDivElement | null>(null)
 
   const selectRow = useCallback((id: string) => {
