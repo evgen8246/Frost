@@ -3,6 +3,7 @@ mod scheduler;
 mod settings;
 mod store;
 
+pub(super) use restore::RestorePlan;
 pub use settings::Settings;
 pub(super) use store::Store;
 

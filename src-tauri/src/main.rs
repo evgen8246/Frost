@@ -49,21 +49,43 @@ fn fatal(message: &str) -> ! {
     std::process::exit(1)
 }
 
-fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let setup = Instant::now();
+type ProfileTask = tauri::async_runtime::JoinHandle<Result<transfer::PreparedProfile, String>>;
+
+struct PendingProfile(std::sync::Mutex<Option<ProfileTask>>);
+
+fn read_profile(app: tauri::AppHandle) -> Result<transfer::PreparedProfile, String> {
     let profile = std::env::var_os("FROST_PROFILE_DIR")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute());
     let (output, state) = if let Some(profile) = profile {
         (profile.join("downloads"), profile.join("state"))
     } else {
-        let data = app.path().app_local_data_dir()?;
+        let data = app
+            .path()
+            .app_local_data_dir()
+            .map_err(|error| error.to_string())?;
         (
-            app.path().download_dir()?.join("Frost"),
+            app.path()
+                .download_dir()
+                .map_err(|error| error.to_string())?
+                .join("Frost"),
             data.join("session"),
         )
     };
-    let library = tauri::async_runtime::block_on(transfer::Library::new(output, state))
+    transfer::PreparedProfile::read(output, state)
+}
+
+fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let setup = Instant::now();
+    let task = app
+        .state::<PendingProfile>()
+        .0
+        .lock()
+        .unwrap()
+        .take()
+        .ok_or_else(|| std::io::Error::other("Профиль уже загружен."))?;
+    let profile = tauri::async_runtime::block_on(task)?.map_err(std::io::Error::other)?;
+    let library = tauri::async_runtime::block_on(transfer::Library::from_profile(profile))
         .map_err(std::io::Error::other)?;
     let library_ready = Instant::now();
     app.manage(desktop::StartupWarning(std::sync::Mutex::new(
@@ -162,6 +184,11 @@ fn main() {
         .build(context)
         .unwrap_or_else(|error| fatal(&format!("Не удалось запустить Frost.\n\n{error}")));
     app.manage(startup::Clock::new(start));
+    // The single-instance plugin has claimed this profile. Start disk work
+    // before Tauri creates the main WebView, but leave networking to setup.
+    let handle = app.handle().clone();
+    let task = tauri::async_runtime::spawn_blocking(move || read_profile(handle));
+    app.manage(PendingProfile(std::sync::Mutex::new(Some(task))));
     app.run(|handle, event| match event {
         tauri::RunEvent::ExitRequested { api, code, .. } => {
             desktop::trace_shutdown("exit requested");

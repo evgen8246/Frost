@@ -1,5 +1,6 @@
 mod files;
 mod session;
+pub(crate) use session::PreparedProfile;
 mod magnet;
 mod metadata;
 mod paths;
@@ -417,7 +418,10 @@ mod tests {
         let output = root.join("downloads");
         let state = root.join("state");
         tauri::async_runtime::block_on(async {
-            let first = Library::new(output.clone(), state.clone()).await.unwrap();
+            let prepared = super::PreparedProfile::read(output.clone(), state.clone()).unwrap();
+            assert!(!state.join("frost.sqlite3").exists());
+            assert!(super::PreparedProfile::read(output.clone(), state.clone()).is_err());
+            let first = Library::from_profile(prepared).await.unwrap();
             assert!(Library::new(output.clone(), state.clone()).await.is_err());
             first.stop().await;
             drop(first);

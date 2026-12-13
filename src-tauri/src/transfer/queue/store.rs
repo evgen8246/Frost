@@ -193,6 +193,7 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+    use super::super::restore::RestorePlan;
     use super::*;
 
     fn temp_profile(name: &str) -> std::path::PathBuf {
@@ -322,6 +323,34 @@ mod tests {
     }
 
     #[test]
+    fn preloading_never_writes_or_replaces_a_changed_session() {
+        for paused in [true, false] {
+            check_profile_changed_during_startup(paused);
+        }
+    }
+
+    fn check_profile_changed_during_startup(paused: bool) {
+        let state = temp_profile("preload");
+        let file = state.join("session.json");
+        let original = serde_json::json!({"torrents":{
+            "1":{"info_hash":"a".repeat(40),"is_paused":paused}
+        }})
+        .to_string();
+        std::fs::write(&file, &original).unwrap();
+        let plan = RestorePlan::read(&state).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+        assert!(!state.join("frost.sqlite3").exists());
+        let updated = original.replace(&"a".repeat(40), &"b".repeat(40));
+        std::fs::write(&file, &updated).unwrap();
+        let mut store = Store::open(&state, &state.join("downloads")).unwrap();
+        assert!(plan.apply(&mut store, &state).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), updated);
+        assert!(store.entries.is_empty());
+        drop(store);
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
     fn restore_preserves_priority_pauses_and_pending_rechecks_across_restarts() {
         let state = temp_profile("restore");
         let output = state.join("downloads");
@@ -353,7 +382,10 @@ mod tests {
         }});
         let path = state.join("session.json");
         std::fs::write(&path, session.to_string()).unwrap();
-        store.prepare_restore(&state).unwrap();
+        RestorePlan::read(&state)
+            .unwrap()
+            .apply(&mut store, &state)
+            .unwrap();
         let expected = [paused, recheck, active, new, other];
         assert_eq!(store.entries, expected);
         let saved: serde_json::Value =
@@ -365,7 +397,10 @@ mod tests {
             .all(|t| t["is_paused"] == true));
         drop(store);
         let mut reopened = Store::open(&state, &output).unwrap();
-        reopened.prepare_restore(&state).unwrap();
+        RestorePlan::read(&state)
+            .unwrap()
+            .apply(&mut reopened, &state)
+            .unwrap();
         assert_eq!(reopened.entries, expected);
         drop(reopened);
         std::fs::remove_dir_all(state).unwrap();
@@ -384,7 +419,10 @@ mod tests {
         ] {
             std::fs::write(state.join("session.json"), broken).unwrap();
             store.warnings.clear();
-            store.prepare_restore(&state).unwrap();
+            RestorePlan::read(&state)
+                .unwrap()
+                .apply(&mut store, &state)
+                .unwrap();
             assert_eq!(store.warnings.len(), 1, "{broken}");
             assert_eq!(
                 store.entries,

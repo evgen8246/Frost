@@ -10,10 +10,17 @@ use std::{
 };
 use tokio::{fs, sync::Mutex};
 
-impl Library {
-    pub async fn new(output: PathBuf, state: PathBuf) -> Result<Self, String> {
-        fs::create_dir_all(&output).await.map_err(message)?;
-        fs::create_dir_all(&state).await.map_err(message)?;
+pub(crate) struct PreparedProfile {
+    output: PathBuf,
+    state: PathBuf,
+    profile_lock: File,
+    restore: queue::RestorePlan,
+}
+
+impl PreparedProfile {
+    pub(crate) fn read(output: PathBuf, state: PathBuf) -> Result<Self, String> {
+        std::fs::create_dir_all(&output).map_err(message)?;
+        std::fs::create_dir_all(&state).map_err(message)?;
         let profile_lock = File::options()
             .read(true)
             .write(true)
@@ -24,8 +31,31 @@ impl Library {
         profile_lock
             .try_lock()
             .map_err(|error| format!("Не удалось открыть профиль Frost для записи. {error}"))?;
+        let restore = queue::RestorePlan::read(&state)?;
+        Ok(Self {
+            output,
+            state,
+            profile_lock,
+            restore,
+        })
+    }
+}
+
+impl Library {
+    #[cfg(test)]
+    pub async fn new(output: PathBuf, state: PathBuf) -> Result<Self, String> {
+        Self::from_profile(PreparedProfile::read(output, state)?).await
+    }
+
+    pub(crate) async fn from_profile(profile: PreparedProfile) -> Result<Self, String> {
+        let PreparedProfile {
+            output,
+            state,
+            profile_lock,
+            restore,
+        } = profile;
         let mut store = queue::Store::open(&state, &output)?;
-        store.prepare_restore(&state)?;
+        restore.apply(&mut store, &state)?;
         let limits = store.settings.limits()?;
         let mut warnings: Vec<String> = std::mem::take(&mut store.warnings);
         let session = start_session(output, &state, limits, &mut warnings).await?;

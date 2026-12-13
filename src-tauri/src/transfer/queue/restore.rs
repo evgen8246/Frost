@@ -48,32 +48,66 @@ fn restored_entries(current: &[Entry], legacy: &[(usize, Entry)], state: &Path) 
     entries
 }
 
-impl Store {
-    // Capture legacy explicit pauses before making restored engine handles start paused.
-    // The queue table is the source of truth, so a session file that cannot be understood
-    // (for example after an engine upgrade) only costs the legacy pause flags.
-    pub fn prepare_restore(&mut self, state: &Path) -> Result<(), String> {
+// Read under the profile lock while WebView2 starts. Applying the plan is a
+// separate step so a failed window launch never migrates the queue or session.
+pub(in crate::transfer) enum RestorePlan {
+    Missing,
+    Invalid(String),
+    Ready {
+        legacy: Vec<(usize, Entry)>,
+        original: Vec<u8>,
+        rewrite: Option<serde_json::Value>,
+    },
+}
+
+impl RestorePlan {
+    pub(in crate::transfer) fn read(state: &Path) -> Result<Self, String> {
         let file = state.join("session.json");
         let bytes = match std::fs::read(&file) {
             Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::Missing),
             Err(e) => return Err(message(e)),
         };
         let parsed = serde_json::from_slice::<serde_json::Value>(&bytes)
             .map_err(message)
             .and_then(|mut saved| read_legacy(&mut saved).map(|legacy| (saved, legacy)));
-        let (saved, (mut legacy, changed)) = match parsed {
-            Ok(parsed) => parsed,
-            Err(error) => {
-                self.warnings.push(format!(
+        match parsed {
+            Err(error) => Ok(Self::Invalid(error)),
+            Ok((saved, (mut legacy, changed))) => {
+                legacy.sort_by_key(|(position, _)| *position);
+                Ok(Self::Ready {
+                    legacy,
+                    original: bytes,
+                    rewrite: changed.then_some(saved),
+                })
+            }
+        }
+    }
+
+    pub(in crate::transfer) fn apply(self, store: &mut Store, state: &Path) -> Result<(), String> {
+        let (legacy, original, rewrite) = match self {
+            Self::Missing => return Ok(()),
+            Self::Invalid(error) => {
+                store.warnings.push(format!(
                     "Не удалось разобрать сохранённую сессию librqbit ({error}). Очередь и паузы восстановлены из базы Frost."
                 ));
                 return Ok(());
             }
+            Self::Ready {
+                legacy,
+                original,
+                rewrite,
+            } => (legacy, original, rewrite),
         };
-        legacy.sort_by_key(|(position, _)| *position);
-        self.replace(restored_entries(&self.entries, &legacy, state))?;
-        if changed {
+        // A non-Frost writer may ignore session.lock while WebView2 starts.
+        // Never replace a different session with our previously parsed copy.
+        let file = state.join("session.json");
+        if std::fs::read(&file).map_err(message)? != original {
+            return Err("Файл сессии изменился во время запуска. Перезапустите Frost.".into());
+        }
+        drop(original);
+        store.replace(restored_entries(&store.entries, &legacy, state))?;
+        if let Some(saved) = rewrite {
             let temp = state.join("session-queue.tmp");
             let mut out = std::fs::File::create(&temp).map_err(message)?;
             serde_json::to_writer(&mut out, &saved).map_err(message)?;
