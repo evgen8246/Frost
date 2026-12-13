@@ -37,40 +37,43 @@ if ($verifyUpgrade) {
 }
 
 $failed = @()
-$originalBrowserArguments = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
-$originalProfile = $env:FROST_PROFILE_DIR
+# UI Automation must not change the browser arguments inherited by EdgeDriver.
+# Launch each probe in a separate PowerShell process, including its profile and UIA types.
+function Invoke-InstalledProbe([string]$Name, [string[]]$ProbeArgs) {
+  $scriptFile = Join-Path $PSScriptRoot "tests/integration/$Name.ps1"
+  & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptFile @ProbeArgs
+  if ($LASTEXITCODE -ne 0) { throw "$Name exited with $LASTEXITCODE" }
+}
+
 try {
-  & .\tests\integration\installed-resources.ps1 -Binary $installed
+  Invoke-InstalledProbe 'installed-resources' @('-Binary', $installed)
 } catch {
   $failed += 'installed resources'
   Write-Host "::error title=Windows 11 installed resources::$($_.Exception.Message)"
 }
 try {
-  & .\tests\integration\associations.smoke.ps1
-  Write-Host '::notice title=Windows 11 installed associations::Scenario passed'
+  Invoke-InstalledProbe 'associations.smoke' @()
+  Write-Host '::notice title=Windows 11 installed associations::Cold and warm torrent and magnet passed'
 } catch {
   $failed += 'installed associations'
   Write-Host "::error title=Windows 11 installed associations::$($_.Exception.Message)"
-} finally {
-  # UI Automation forces accessibility. EdgeDriver must supply its own WebView2 arguments.
-  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $originalBrowserArguments
-  $env:FROST_PROFILE_DIR = $originalProfile
 }
 
 Set-Content -LiteralPath (Join-Path $PSScriptRoot 'edge-driver.path') -Value $edge -Encoding UTF8
-try {
-  & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect `
-    -Cases @('recovery', 'torrent actions', 'tray', 'outage', 'capacity', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
-} catch {
-  $failed += 'installed WebView2 scenarios'
-  Write-Host "::error title=Windows 11 installed scenarios::$($_.Exception.Message)"
-}
 try {
   & .\tests\integration\native-smoke.ps1 -Binary (Join-Path $PSScriptRoot 'frost.exe') `
     -Edge $edge -Node $node -UseEdgeDirect -Cases @('queue and statistics')
 } catch {
   $failed += 'diagnostic WebView2 scenarios'
   Write-Host "::error title=Windows 11 diagnostic scenarios::$($_.Exception.Message)"
+}
+
+try {
+  & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect -StopOnMissingPort `
+    -Cases @('recovery', 'torrent actions', 'tray', 'outage', 'capacity', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
+} catch {
+  $failed += 'installed WebView2 scenarios'
+  Write-Host "::error title=Windows 11 installed scenarios::$($_.Exception.Message)"
 }
 
 $env:FROST_EDGE_DIRECT = '1'

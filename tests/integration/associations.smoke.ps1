@@ -1,5 +1,10 @@
 # Run with pwsh from the repository root after installing the NSIS candidate.
 $ErrorActionPreference = 'Stop'
+trap {
+    $detail = $_.Exception.Message.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+    Write-Host "::error title=Installed probe $($MyInvocation.MyCommand.Name)::$detail"
+    break
+}
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System;

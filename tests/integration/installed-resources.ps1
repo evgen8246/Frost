@@ -1,6 +1,11 @@
 param([Parameter(Mandatory)][string]$Binary)
 
 $ErrorActionPreference = 'Stop'
+trap {
+    $detail = $_.Exception.Message.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+    Write-Host "::error title=Installed probe $($MyInvocation.MyCommand.Name)::$detail"
+    break
+}
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
 $label = [Windows.Automation.PropertyCondition]::new(
