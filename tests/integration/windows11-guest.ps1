@@ -25,6 +25,9 @@ if ($setup.ExitCode -ne 0) { throw "Frost NSIS installation exited with $($setup
 $installed = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
 $edge = & .\tests\integration\edge-driver.ps1 -Directory $env:RUNNER_TEMP
 $node = Join-Path $PSScriptRoot 'node.exe'
+if ($PSScriptRoot -eq 'C:\OEM' -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'qa-login-password'))) {
+  $env:FROST_GUEST_ATTACH = '1'
+}
 if ($verifyUpgrade) {
   if ((Get-Item -LiteralPath $installed).VersionInfo.ProductVersion -ne '1.0.0') {
     throw 'The upgrade test must start with Frost 1.0.0.'

@@ -1,3 +1,5 @@
+import { guestCommands } from './guest-webview.mjs'
+
 export function webdriverCapabilities(application, args = []) {
   if (process.env.FROST_EDGE_DIRECT === '1') {
     return {
@@ -38,4 +40,10 @@ export async function webdriverRequest(base, method, path, body) {
     throw error
   }
   return data.value
+}
+
+export function webdriverCommands(base, profile) {
+  const request = (method, path, body) => webdriverRequest(base, method, path, body)
+  if (process.env.FROST_GUEST_ATTACH !== '1' || process.env.FROST_EDGE_DIRECT !== '1') return request
+  return guestCommands(request, profile)
 }

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { startSwarm } from './swarm.mjs'
 import { useNativeTray } from './windows-tray.mjs'
-import { webdriverCapabilities, webdriverRequest } from './webdriver.mjs'
+import { webdriverCapabilities, webdriverCommands } from './webdriver.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
 const profile = process.argv[3]
@@ -17,9 +17,7 @@ const runFile = promisify(execFile)
 if (!profile) throw new Error('Usage: node tests/integration/appearance.smoke.mjs <frost.exe> <isolated-profile>')
 await mkdir(resolve(profile), { recursive: true })
 
-function command(method, path, body) {
-  return webdriverRequest(driver, method, path, body)
-}
+const command = webdriverCommands(driver, profile)
 
 async function waitUntil(check, description, timeout = 25_000) {
   const deadline = Date.now() + timeout

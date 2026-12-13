@@ -153,8 +153,9 @@ foreach ($scenario in $Cases) {
       # Inspect the test process tree while EdgeDriver still owns the session.
       # Never print command lines, profile paths or debugging port numbers.
       try {
+        $owner = if ($env:FROST_GUEST_ATTACH -eq '1') { $testProcess.Id } else { $driver.Id }
         $apps = @(Get-CimInstance Win32_Process -OperationTimeoutSec 3 -Filter "Name='frost.exe'" |
-          Where-Object { $_.ExecutablePath -eq $Binary -and $_.ParentProcessId -eq $driver.Id })
+          Where-Object { $_.ExecutablePath -eq $Binary -and $_.ParentProcessId -eq $owner })
         $views = @(Get-CimInstance Win32_Process -OperationTimeoutSec 3 -Filter "Name='msedgewebview2.exe'" |
           Where-Object { $_.ParentProcessId -in $apps.ProcessId })
         $debug = @($views | Where-Object { $_.CommandLine -match '--remote-debugging-(port|pipe)' })
@@ -190,7 +191,7 @@ foreach ($scenario in $Cases) {
     $failed += $scenario
     $detail = "$snapshot$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
     Write-Host ('::error title=Frost {0}::{1}' -f $scenario, $detail)
-    if ($StopOnMissingPort -and $detail -match "POST /session: session not created: DevToolsActivePort file doesn't exist") {
+    if ($StopOnMissingPort -and $detail -match "(?:POST /session: session not created|Guest WebView2): DevToolsActivePort file doesn't exist") {
       $portFailures++
     } else {
       $portFailures = 0
