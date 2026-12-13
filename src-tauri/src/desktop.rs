@@ -217,7 +217,10 @@ fn set_backdrop(window: &tauri::WebviewWindow, enable: bool) -> tauri::Result<()
 }
 
 #[tauri::command]
-pub(crate) fn prewarm_tray(app: AppHandle) {
+pub(crate) fn prewarm_tray(app: AppHandle, entry_ms: Option<u64>, ready_ms: Option<u64>) {
+    if let Some(timing) = app.try_state::<crate::startup::StartupTiming>() {
+        timing.record(entry_ms.unwrap_or_default(), ready_ms.unwrap_or_default());
+    }
     if *app.state::<Shutdown>().0.lock().unwrap() == ShutdownState::Running {
         tray::prewarm_tray(app);
     }

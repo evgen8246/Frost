@@ -4,9 +4,11 @@ mod autostart;
 mod desktop;
 mod notifications;
 mod sources;
+mod startup;
 mod transfer;
 
 use std::path::PathBuf;
+use std::time::Instant;
 use tauri::Manager;
 
 fn should_hide_on_close(window_label: &str) -> bool {
@@ -47,7 +49,8 @@ fn fatal(message: &str) -> ! {
     std::process::exit(1)
 }
 
-fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+fn initialize(app: &mut tauri::App, start: Instant) -> Result<(), Box<dyn std::error::Error>> {
+    let setup = Instant::now();
     let profile = std::env::var_os("FROST_PROFILE_DIR")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute());
@@ -62,6 +65,7 @@ fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     };
     let library = tauri::async_runtime::block_on(transfer::Library::new(output, state))
         .map_err(std::io::Error::other)?;
+    let library_ready = Instant::now();
     app.manage(desktop::StartupWarning(std::sync::Mutex::new(
         library.network_warning.clone(),
     )));
@@ -73,6 +77,9 @@ fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         handle.state::<transfer::Library>().recover_rechecks().await;
     });
     desktop::setup(app.handle())?;
+    if let Some(timing) = startup::StartupTiming::new(start, setup, library_ready) {
+        app.manage(timing);
+    }
     if app.state::<sources::PendingSources>().show_on_start() {
         desktop::show_window(app.handle().clone()).map_err(std::io::Error::other)?;
     }
@@ -80,6 +87,7 @@ fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    let start = Instant::now();
     let args = std::env::args_os()
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned());
@@ -99,9 +107,9 @@ fn main() {
         .manage(desktop::Shutdown::default())
         .plugin(tauri_plugin_single_instance::init(sources::receive))
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             // Do not return the error: Tauri turns it into a panic that the user never sees.
-            if let Err(error) = initialize(app) {
+            if let Err(error) = initialize(app, start) {
                 fatal(&format!("Не удалось запустить Frost.\n\n{error}"));
             }
             Ok(())

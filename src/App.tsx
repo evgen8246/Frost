@@ -26,6 +26,8 @@ import {
   type UiPrefs,
 } from './uiPrefs'
 
+const entryMs = Math.round(performance.now())
+
 export function App() {
   const [uiPrefs, setUiPrefs] = useState<UiPrefs>(() => loadUiPrefs())
   const [error, setError] = useState('')
@@ -55,7 +57,9 @@ export function App() {
   // can still open the menu directly, even if the initial snapshot is delayed.
   const libraryReady = stats !== null
   useEffect(() => {
-    if (libraryReady) void invoke('prewarm_tray').catch(() => {})
+    if (libraryReady) {
+      void invoke('prewarm_tray', { entryMs, readyMs: Math.round(performance.now()) }).catch(() => {})
+    }
   }, [libraryReady])
 
   const [inspectorActions, setInspectorActions] = useState<HTMLDivElement | null>(null)

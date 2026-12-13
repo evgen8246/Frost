@@ -11,6 +11,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
 $label = [Windows.Automation.PropertyCondition]::new(
   [Windows.Automation.AutomationElement]::NameProperty, 'Общая статистика'
 )
+$env:FROST_STARTUP_TIMING = '1'
 $launches = @()
 $resources = $null
 $missed = @()
@@ -24,13 +25,17 @@ for ($sample = 1; $sample -le 5; $sample++) {
   try {
     $ready = $false
     $windowMs = $null
+    $uiaMs = 0L
     while ($clock.Elapsed.TotalSeconds -lt 60 -and !$process.HasExited) {
       $process.Refresh()
       $handle = $process.MainWindowHandle
       if ($handle -ne [IntPtr]::Zero) {
         if ($null -eq $windowMs) { $windowMs = $clock.ElapsedMilliseconds }
+        $probeStart = $clock.ElapsedMilliseconds
         $window = [Windows.Automation.AutomationElement]::FromHandle($handle)
-        if ($window.FindFirst([Windows.Automation.TreeScope]::Descendants, $label)) {
+        $found = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $label)
+        $uiaMs += $clock.ElapsedMilliseconds - $probeStart
+        if ($found) {
           $ready = $true
           break
         }
@@ -38,7 +43,21 @@ for ($sample = 1; $sample -le 5; $sample++) {
       Start-Sleep -Milliseconds 50
     }
     $elapsed = $clock.ElapsedMilliseconds
-    Write-Host "::notice title=Windows 11 launch $sample::Window ms=$windowMs, library ready=$ready, elapsed ms=$elapsed, exited=$($process.HasExited)"
+    # Freeze Q01 before reading diagnostics. The web clock starts at navigation,
+    # the Rust clock at main(), and the external stopwatch before Start-Process.
+    $report = Join-Path $env:FROST_PROFILE_DIR 'startup-ms.txt'
+    $timing = 'unavailable'
+    # UI Automation can observe the DOM before the React effect reports it.
+    do {
+      $line = Get-Content -LiteralPath $report -First 1 -ErrorAction SilentlyContinue
+      if ($line -match '^setup=[0-9]+ library=[0-9]+ desktop=[0-9]+ commit=[0-9]+ webEntry=[0-9]+ webReady=[0-9]+$') {
+        $timing = $line
+        break
+      }
+      if (!$ready -or $process.HasExited) { break }
+      Start-Sleep -Milliseconds 25
+    } while ($clock.ElapsedMilliseconds - $elapsed -lt 500)
+    Write-Host "::notice title=Windows 11 launch $sample::ms window=$windowMs ready=$ready total=$elapsed UIA=$uiaMs exited=$($process.HasExited) $timing"
     if (!$ready) {
       $missed += $sample
       continue
