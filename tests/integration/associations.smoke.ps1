@@ -112,7 +112,16 @@ try {
     foreach ($first in 'Torrent','Magnet') {
         $second = if ($first -eq 'Torrent') { 'Magnet' } else { 'Torrent' }
         $app = Get-Process -Id ([Shell]::Open($fixtures.$first[0], "Frost.$first"))
-        if ($app.Path -ne $exe) { throw 'Unexpected handler' }
+        # ShellExecuteEx can return before the image path becomes available.
+        # Retry only an empty path, never a different executable.
+        $pathClock = [Diagnostics.Stopwatch]::StartNew()
+        while (!$app.HasExited -and !$app.Path -and $pathClock.ElapsedMilliseconds -lt 3000) {
+            Start-Sleep -Milliseconds 50
+            $app.Refresh()
+        }
+        if ($app.HasExited) { throw "Cold $first handler exited before verification." }
+        if (!$app.Path) { throw "Cold $first handler path unavailable." }
+        if ($app.Path -ne $exe) { throw "Unexpected cold $first handler executable." }
         $cancel = Find-Preview $fixtures.$first[1] $first
         if (!(Test-Path "$env:FROST_PROFILE_DIR/state")) { throw 'Unexpected Frost profile' }
         "PASS cold $first PID $($app.Id)"

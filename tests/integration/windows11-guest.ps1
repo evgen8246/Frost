@@ -1,8 +1,12 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-# Keep the OEM folder (which also contains a diagnostic frost.exe) out of
-# executable lookup for the installed app and its driver.
+# Keep the diagnostic binary outside the working directory used by shell handlers.
+$diagnostic = Join-Path $PSScriptRoot 'diagnostic\frost.exe'
 Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, Env:WEBVIEW2_USER_DATA_FOLDER, Env:FROST_PROFILE_DIR -ErrorAction SilentlyContinue
+# The OEM installer can pass system temp paths to the interactive session.
+# Use the account's own writable temp root for both EdgeDriver and WebView2.
+$localTemp = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Temp'
+$env:TEMP = $env:TMP = [IO.Directory]::CreateDirectory($localTemp).FullName
 $env:RUNNER_TEMP = [IO.Path]::GetTempPath()
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -75,7 +79,7 @@ try {
 
 Set-Content -LiteralPath (Join-Path $PSScriptRoot 'edge-driver.path') -Value $edge -Encoding UTF8
 try {
-  & .\tests\integration\native-smoke.ps1 -Binary (Join-Path $PSScriptRoot 'frost.exe') `
+  & .\tests\integration\native-smoke.ps1 -Binary $diagnostic `
     -Edge $edge -Node $node -UseEdgeDirect -UseGuestDriver -Cases @('queue and statistics')
 } catch {
   $failed += 'diagnostic WebView2 scenarios'
@@ -101,7 +105,7 @@ if ($failed -contains 'installed WebView2 scenarios' -and $PSScriptRoot -eq 'C:\
 $env:FROST_EDGE_DIRECT = '1'
 $env:FROST_EDGE_DRIVER = $edge
 $env:FROST_CHECK_NATIVE_TOAST = '1'
-& $node .\tests\integration\startup_notifications.smoke.mjs (Join-Path $PSScriptRoot 'frost.exe')
+& $node .\tests\integration\startup_notifications.smoke.mjs $diagnostic
 if ($LASTEXITCODE -ne 0) {
   $failed += 'background startup and notifications'
   Write-Host "::error title=Windows 11 background startup and notifications::Node exited with $LASTEXITCODE"
