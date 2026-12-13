@@ -151,10 +151,22 @@ impl Store {
 
     // Publish the new order only after all rows have committed together.
     pub fn replace(&mut self, entries: Vec<Entry>) -> Result<(), String> {
+        self.replace_checked(entries, rusqlite::TransactionBehavior::Deferred, || Ok(()))
+    }
+
+    pub(super) fn replace_checked(
+        &mut self,
+        entries: Vec<Entry>,
+        behavior: rusqlite::TransactionBehavior,
+        validate: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         if entries == self.entries {
-            return Ok(());
+            return validate();
         }
-        let transaction = self.db.transaction().map_err(message)?;
+        let transaction = self
+            .db
+            .transaction_with_behavior(behavior)
+            .map_err(message)?;
         transaction
             .execute("DELETE FROM queue", [])
             .map_err(message)?;
@@ -167,6 +179,7 @@ impl Store {
                     .map_err(message)?;
             }
         }
+        validate()?;
         transaction.commit().map_err(message)?;
         self.entries = entries;
         Ok(())
@@ -320,6 +333,56 @@ mod tests {
             .unwrap();
         assert!(Store::open(&state, &output).is_err());
         std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn external_edit_while_waiting_for_sqlite_rolls_back_restore() {
+        // Release the competing write lock from SQLite's busy handler. This
+        // puts the edit inside the wait without relying on thread timings.
+        thread_local! {
+            static WRITER: std::cell::RefCell<Option<(Connection, PathBuf)>> = const { std::cell::RefCell::new(None) };
+        }
+        for paused in [true, false] {
+            let state = temp_profile("restore-conflict");
+            let file = state.join("session.json");
+            let output = state.join("downloads");
+            let mut store = Store::open(&state, &output).unwrap();
+            store.insert(&"b".repeat(40), true).unwrap();
+            let previous = store.entries.clone();
+            let session = serde_json::json!({"torrents":{
+                "1":{"info_hash":"a".repeat(40),"is_paused":paused}
+            }});
+            std::fs::write(&file, session.to_string()).unwrap();
+            let plan = RestorePlan::read(&state).unwrap();
+            let db = Connection::open(state.join("frost.sqlite3")).unwrap();
+            db.execute_batch("BEGIN IMMEDIATE").unwrap();
+            WRITER.with(|writer| writer.replace(Some((db, file.clone()))));
+            store
+                .db
+                .busy_handler(Some(|_| {
+                    WRITER.with(|writer| {
+                        let Some((db, file)) = writer.take() else {
+                            return false;
+                        };
+                        std::fs::write(file, r#"{"torrents":{}}"#).is_ok()
+                            && db.execute_batch("ROLLBACK").is_ok()
+                    })
+                }))
+                .unwrap();
+            assert!(plan.apply(&mut store, &state).is_err());
+            assert_eq!(std::fs::read_to_string(file).unwrap(), r#"{"torrents":{}}"#);
+            assert!(!std::fs::read_dir(&state).unwrap().any(|entry| {
+                entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .ends_with(".tmp")
+            }));
+            assert_eq!(store.entries, previous);
+            drop(store);
+            assert_eq!(Store::open(&state, &output).unwrap().entries, previous);
+            std::fs::remove_dir_all(state).unwrap();
+        }
     }
 
     #[test]

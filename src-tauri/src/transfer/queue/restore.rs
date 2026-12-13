@@ -1,6 +1,11 @@
 use super::{Entry, Store};
 use crate::transfer::{message, parse_id};
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::HashSet,
+    fs::File,
+    io::{BufWriter, Write},
+    path::Path,
+};
 
 /// Extracts `(position, entry)` pairs from librqbit's session file and marks every torrent
 /// as paused in `saved`. The second value tells whether `saved` was modified.
@@ -99,22 +104,43 @@ impl RestorePlan {
                 rewrite,
             } => (legacy, original, rewrite),
         };
-        // A non-Frost writer may ignore session.lock while WebView2 starts.
-        // Never replace a different session with our previously parsed copy.
+        // Acquire the SQLite write lock before validating the source. A
+        // non-Frost writer can ignore session.lock while SQLite is busy.
         let file = state.join("session.json");
-        if std::fs::read(&file).map_err(message)? != original {
-            return Err("Файл сессии изменился во время запуска. Перезапустите Frost.".into());
+        let validate = || {
+            if std::fs::read(&file).map_err(message)? != original {
+                return Err("Файл сессии изменился во время запуска. Перезапустите Frost.".into());
+            }
+            Ok(())
+        };
+        let entries = restored_entries(&store.entries, &legacy, state);
+        let commit =
+            || store.replace_checked(entries, rusqlite::TransactionBehavior::Exclusive, validate);
+        let Some(saved) = rewrite else {
+            return commit();
+        };
+
+        // Serialize before taking the SQLite lock. A buffered writer avoids a
+        // separate filesystem call for every JSON token in a large session.
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(message)?
+            .as_nanos();
+        let temp = state.join(format!("session-queue-{stamp}.tmp"));
+        let output = File::create_new(&temp).map_err(message)?;
+        let result = (|| {
+            let mut writer = BufWriter::new(output);
+            serde_json::to_writer(&mut writer, &saved).map_err(message)?;
+            writer.flush().map_err(message)?;
+            writer.get_ref().sync_all().map_err(message)?;
+            drop(writer);
+            commit()?;
+            validate()?;
+            std::fs::rename(&temp, &file).map_err(message)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(temp);
         }
-        drop(original);
-        store.replace(restored_entries(&store.entries, &legacy, state))?;
-        if let Some(saved) = rewrite {
-            let temp = state.join("session-queue.tmp");
-            let mut out = std::fs::File::create(&temp).map_err(message)?;
-            serde_json::to_writer(&mut out, &saved).map_err(message)?;
-            out.sync_all().map_err(message)?;
-            drop(out);
-            std::fs::rename(temp, file).map_err(message)?;
-        }
-        Ok(())
+        result
     }
 }
