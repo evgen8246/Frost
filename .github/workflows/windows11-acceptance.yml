@@ -42,7 +42,8 @@ jobs:
             }
             Copy-Item -LiteralPath $previous -Destination guest-input/Frost-previous-setup.exe
           }
-          Copy-Item src-tauri/target/debug/frost.exe guest-input/
+          New-Item -ItemType Directory -Path guest-input/diagnostic | Out-Null
+          Copy-Item src-tauri/target/debug/frost.exe guest-input/diagnostic/
           Copy-Item (Get-Command node).Source guest-input/node.exe
           Copy-Item (Split-Path (Get-Command pwsh).Source) guest-input/pwsh -Recurse
       - uses: actions/upload-artifact@v4

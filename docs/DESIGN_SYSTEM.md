@@ -2,14 +2,16 @@
 
 Этот документ фиксирует актуальный визуальный дизайн и набор обязательных функций интерфейса Frost. **Любые будущие агенты обязаны сохранять этот дизайн, компоновку, элементы управления и поведение** — не добавлять лишние кнопки/панели в тулбар или инспектор, не менять радиусы/геометрию окна и не удалять существующие пользовательские функции.
 
+Стили основного окна и трея подключаются через [src/styles.css](../src/styles.css). Порядок импортов задаёт каскад. Стили компонентов находятся в [src/styles/](../src/styles/), за ними идут адаптивные правила в `responsive.css` и системные настройки доступности в `accessibility.css`.
+
 ## 1. Окно приложения и нативная интеграция (Windows 10/11 x64)
 
 - **Параметры главного окна (`src-tauri/tauri.conf.json`):** `width: 1100`, `height: 720`, `minWidth: 1020`, `minHeight: 500`, `decorations: false`, `transparent: true`, `shadow: false`, `visible: false`, `center: true`.
-- **Скругление углов `16 px` без рамки DWM (`src-tauri/src/desktop.rs`, `src/styles.css`):**
+- **Скругление углов `16 px` без рамки DWM (`src-tauri/src/desktop.rs`, `src/styles/base.css`):**
   - WebView2 DirectComposition остаётся прозрачным (`set_background_color(None)` + `Color(0, 0, 0, 0)`), системная рамка DWM отключена (`DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`), тень окна отключена (`"shadow": false`).
   - Контейнер `#root` имеет `padding: 0`, `border-radius: 16px`, `overflow: hidden` и `clip-path: inset(0 round 16px)` для аппаратного GPU-сглаживания углов (без `SetWindowRgn`, который даёт ступенчатые 1-битные края).
   - При разворачивании на весь экран (`data-maximized="true"` в `App.tsx`) `#root` и `.shell.win` сбрасывают `border-radius: 0`, `clip-path: none` и `border: 0`.
-- **Фоновое свечение (`.blob` в `src/App.tsx`, `src/styles.css`):**
+- **Фоновое свечение (`.blob` в `src/App.tsx`, `src/styles/base.css`):**
   - 3 фоновых пятна с `position: absolute` внутри `#root` (чтобы не выходить за `16 px` скругление): `380×380` (`left: -100, top: -120`), `340×340` (`right: -90, bottom: -120`), `220×220` (`right: 240, top: 140`), `filter: blur(56px)`.
 - **Иконки (`src-tauri/icons/`, `src-tauri/build.rs`):**
   - Основная иконка (`#32512`, индекс `0`): `icon.ico` и `icon.png` (`logo_03` Liquid Glass mountains, прозрачный сквиркл без белого фона, размеры `16..256 px`).
@@ -45,7 +47,7 @@
 
 ## 3. Диалоги, темы и эффекты Liquid Glass
 
-- **Темы и акценты (`src/styles.css`, `src/uiPrefs.ts`):** светлая (`light`) и тёмная (`dark`) темы, 4 акцентные пары `--a` / `--a2` (`ACCENTS`), компактный режим списка (`body.compact`), скрытие блоков боковой панели (`no-tags`, `no-itags`, `no-tr`, `no-lim`), перелив/блики Liquid Glass на `.panel`.
+- **Темы и акценты (`src/styles/base.css`, `src/uiPrefs.ts`):** светлая (`light`) и тёмная (`dark`) темы, 4 акцентные пары `--a` / `--a2` (`ACCENTS`), компактный режим списка (`body.compact`), скрытие блоков боковой панели (`no-tags`, `no-itags`, `no-tr`, `no-lim`), перелив/блики Liquid Glass на `.panel`.
 - **Режим «Frosted Glass» (`body.glass-only`, `src-tauri/src/desktop.rs`):**
   - Включается свитчем `#glassOnlySw` (`opacity: 0.70` → `window_vibrancy::apply_acrylic(window, None)` + `DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND`, `border-radius: 8px` в `body.glass-only`, так как DWM Acrylic на Windows 11 не поддерживает произвольный радиус `16 px`, а `SetWindowRgn` ломает безрамочную DWM-рамку).
   - Скрывает `.blob`, делает `#root` прозрачным и добавляет микрозернистость `2.8%` (`::before`).
@@ -58,6 +60,6 @@
 
 ## 4. Меню трея в стиле Liquid Glass (`src/TrayMenu.tsx`, `src-tauri/src/desktop.rs`)
 
-- Предпрогретое безрамочное окно `"tray"` (`index.html?view=tray`, `228×240 px`, `always_on_top`, `skip_taskbar`, углы `16 px`, DirectComposition без рамки DWM).
+- Предпрогретое безрамочное окно `"tray"` (`tray.html`, `228×240 px`, `always_on_top`, `skip_taskbar`, углы `16 px`, DirectComposition без рамки DWM).
 - По правому клику по иконке трея позиционируется внутри `work_area` монитора (`tray_popup_position`), синхронизируется по теме/языку/прозрачности/акценту (`frost://tray-sync` и `localStorage`), закрывается по потере фокуса, `Esc` или нажатии пункта.
 - 6 обязательных пунктов (`role="menuitem"`): `Открыть Frost`, `Добавить торрент`, разделитель, `Приостановить все`, `Возобновить все`, разделитель, `Настройки`, `Выйти из приложения` — вызывают `tray_menu_action`.

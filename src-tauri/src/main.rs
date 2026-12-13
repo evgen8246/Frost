@@ -4,9 +4,11 @@ mod autostart;
 mod desktop;
 mod notifications;
 mod sources;
+mod startup;
 mod transfer;
 
 use std::path::PathBuf;
+use std::time::Instant;
 use tauri::Manager;
 
 fn should_hide_on_close(window_label: &str) -> bool {
@@ -47,21 +49,45 @@ fn fatal(message: &str) -> ! {
     std::process::exit(1)
 }
 
-fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+type ProfileTask = tauri::async_runtime::JoinHandle<Result<transfer::PreparedProfile, String>>;
+
+struct PendingProfile(std::sync::Mutex<Option<ProfileTask>>);
+
+fn read_profile(app: tauri::AppHandle) -> Result<transfer::PreparedProfile, String> {
     let profile = std::env::var_os("FROST_PROFILE_DIR")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute());
     let (output, state) = if let Some(profile) = profile {
         (profile.join("downloads"), profile.join("state"))
     } else {
-        let data = app.path().app_local_data_dir()?;
+        let data = app
+            .path()
+            .app_local_data_dir()
+            .map_err(|error| error.to_string())?;
         (
-            app.path().download_dir()?.join("Frost"),
+            app.path()
+                .download_dir()
+                .map_err(|error| error.to_string())?
+                .join("Frost"),
             data.join("session"),
         )
     };
-    let library = tauri::async_runtime::block_on(transfer::Library::new(output, state))
+    transfer::PreparedProfile::read(output, state)
+}
+
+fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let setup = Instant::now();
+    let task = app
+        .state::<PendingProfile>()
+        .0
+        .lock()
+        .unwrap()
+        .take()
+        .ok_or_else(|| std::io::Error::other("Профиль уже загружен."))?;
+    let profile = tauri::async_runtime::block_on(task)?.map_err(std::io::Error::other)?;
+    let library = tauri::async_runtime::block_on(transfer::Library::from_profile(profile))
         .map_err(std::io::Error::other)?;
+    let library_ready = Instant::now();
     app.manage(desktop::StartupWarning(std::sync::Mutex::new(
         library.network_warning.clone(),
     )));
@@ -73,6 +99,12 @@ fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         handle.state::<transfer::Library>().recover_rechecks().await;
     });
     desktop::setup(app.handle())?;
+    if let Some(timing) = app
+        .try_state::<startup::Clock>()
+        .and_then(|clock| startup::StartupTiming::new(&clock, setup, library_ready))
+    {
+        app.manage(timing);
+    }
     if app.state::<sources::PendingSources>().show_on_start() {
         desktop::show_window(app.handle().clone()).map_err(std::io::Error::other)?;
     }
@@ -80,6 +112,7 @@ fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    let start = Instant::now();
     let args = std::env::args_os()
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned());
@@ -94,7 +127,7 @@ fn main() {
             .identifier
             .push_str(&format!(".qa.{:016x}", autostart::profile_hash(&profile)));
     }
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(sources::PendingSources::new(initial))
         .manage(desktop::Shutdown::default())
         .plugin(tauri_plugin_single_instance::init(sources::receive))
@@ -123,6 +156,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             sources::take_pending_sources,
             desktop::shutdown,
+            desktop::prewarm_tray,
             desktop::tray_menu_action,
             desktop::qa_tray_action,
             desktop::qa_process_id,
@@ -135,6 +169,7 @@ fn main() {
             transfer::add_torrent,
             transfer::add_magnet,
             transfer::inspect_torrent,
+            transfer::initial_snapshot,
             transfer::list_torrents,
             transfer::get_torrent_details,
             transfer::get_session_stats,
@@ -142,17 +177,24 @@ fn main() {
             transfer::open_download_folder,
             transfer::pause_torrent,
             transfer::resume_torrent,
+            transfer::set_torrents_paused,
             transfer::recheck_torrent,
             transfer::remove_torrent
         ])
         .build(context)
-        .unwrap_or_else(|error| fatal(&format!("Не удалось запустить Frost.\n\n{error}")))
-        .run(|handle, event| match event {
-            tauri::RunEvent::ExitRequested { api, code, .. } => {
-                desktop::trace_shutdown("exit requested");
-                desktop::on_exit_requested(handle, api, code);
-            }
-            tauri::RunEvent::Exit => desktop::trace_shutdown("exit event"),
-            _ => {}
-        });
+        .unwrap_or_else(|error| fatal(&format!("Не удалось запустить Frost.\n\n{error}")));
+    app.manage(startup::Clock::new(start));
+    // The single-instance plugin has claimed this profile. Start disk work
+    // before Tauri creates the main WebView, but leave networking to setup.
+    let handle = app.handle().clone();
+    let task = tauri::async_runtime::spawn_blocking(move || read_profile(handle));
+    app.manage(PendingProfile(std::sync::Mutex::new(Some(task))));
+    app.run(|handle, event| match event {
+        tauri::RunEvent::ExitRequested { api, code, .. } => {
+            desktop::trace_shutdown("exit requested");
+            desktop::on_exit_requested(handle, api, code);
+        }
+        tauri::RunEvent::Exit => desktop::trace_shutdown("exit event"),
+        _ => {}
+    });
 }

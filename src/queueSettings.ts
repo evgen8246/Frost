@@ -1,3 +1,4 @@
+import type { LastSpeedLimits } from './uiPrefs'
 import { invoke } from '@tauri-apps/api/core'
 import type { Appearance } from './locale'
 
@@ -32,7 +33,11 @@ function bytesPerSecond(value: string) {
   return bytes
 }
 
-export async function saveQueueSettings(current: Settings, fields: QueueFields, appearance: Appearance = current) {
+export async function saveQueueSettings(
+  current: Settings,
+  fields: QueueFields,
+  appearance: Appearance & Pick<Settings, 'theme'> = current,
+) {
   const maxActiveDownloads = Number(fields.maxActiveDownloads)
   if (!Number.isInteger(maxActiveDownloads) || maxActiveDownloads < 1 || maxActiveDownloads > maxU32) {
     throw new Error('Введите целое число одновременных загрузок от 1 до 4 294 967 295.')
@@ -44,12 +49,32 @@ export async function saveQueueSettings(current: Settings, fields: QueueFields, 
   const downloadDir = fields.downloadDir ?? current.downloadDir
   const autostart = fields.autostart ?? current.autostart
   const notifications = fields.notifications ?? current.notifications
-  if (downloadDir !== current.downloadDir || maxActiveDownloads !== current.maxActiveDownloads || appearance.language !== current.language || appearance.opacity !== current.opacity
-      || autostart !== current.autostart || notifications !== current.notifications) {
-    await invoke('save_settings', { settings: {
-      ...current, ...speeds, downloadDir, maxActiveDownloads, language: appearance.language, opacity: appearance.opacity, autostart, notifications,
-    } })
+  const { language, opacity, theme = current.theme } = appearance
+  // set_theme already persists the live preview. A full save must not restore the opening theme.
+  const preferences = { downloadDir, maxActiveDownloads, language, opacity, autostart, notifications }
+  const keys = Object.keys(preferences) as (keyof typeof preferences)[]
+  if (keys.some(key => preferences[key] !== current[key])) {
+    await invoke('save_settings', { settings: { ...current, ...speeds, ...preferences, theme } })
   } else if (speeds.downloadLimitBps !== current.downloadLimitBps || speeds.uploadLimitBps !== current.uploadLimitBps) {
     await invoke('set_speed_limits', speeds)
   }
+}
+
+export function nextSpeedLimits(current: Settings, previous: LastSpeedLimits) {
+  const { downloadLimitBps, uploadLimitBps } = current
+  if (downloadLimitBps > 0 || uploadLimitBps > 0) {
+    return {
+      limits: { downloadLimitBps: 0, uploadLimitBps: 0 },
+      remembered: {
+        downloadLimitBps: downloadLimitBps > 0 ? downloadLimitBps : null,
+        uploadLimitBps: uploadLimitBps > 0 ? uploadLimitBps : null,
+      },
+    }
+  }
+  const limits = {
+    downloadLimitBps: previous.downloadLimitBps ?? 0,
+    uploadLimitBps: previous.uploadLimitBps ?? 0,
+  }
+  if (limits.downloadLimitBps <= 0 && limits.uploadLimitBps <= 0) return null
+  return { limits, remembered: null }
 }

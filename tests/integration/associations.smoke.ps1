@@ -1,5 +1,12 @@
 # Run with pwsh from the repository root after installing the NSIS candidate.
+param([string]$Node = 'node')
+
 $ErrorActionPreference = 'Stop'
+trap {
+    $detail = $_.Exception.Message.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+    Write-Host "::error title=Installed probe $($MyInvocation.MyCommand.Name)::$detail"
+    break
+}
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System;
@@ -33,7 +40,8 @@ public class Shell {
   }
 }
 '@
-function Find-Preview($name) {
+function Find-Preview($name, $kind) {
+    $consented = $false
     $deadline = (Get-Date).AddSeconds(40)
     do {
         Start-Sleep -Milliseconds 300
@@ -43,18 +51,37 @@ function Find-Preview($name) {
         $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
         $items = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
         $names = $items | ForEach-Object { $_.Current.Name }
+        if ($kind -eq 'Magnet' -and !$consented) {
+            if ($names -contains $name) { throw 'Magnet metadata appeared before consent.' }
+            $confirm = $items | Where-Object {
+                $_.Current.Name -eq 'Получить метаданные' -and
+                $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button
+            } | Select-Object -First 1
+            if ($confirm) {
+                $confirm.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                $consented = $true
+            }
+            continue
+        }
         if ($names -contains $name -and $names -contains 'Отмена') {
             return $items | Where-Object { $_.Current.Name -eq 'Отмена' } | Select-Object -First 1
         }
     } while ((Get-Date) -lt $deadline)
-    throw "Missing preview $name. UI elements $names"
+    $stats = 'fixture unavailable'
+    if (!$seed.HasExited) {
+        $seed.StandardInput.WriteLine('stats')
+        $reply = $seed.StandardOutput.ReadLineAsync()
+        if ($reply.Wait(2000)) { $stats = $reply.Result }
+    }
+    throw "Missing $kind preview $name. Consent invoked=$consented. Magnet fixture $stats"
 }
 $exe = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
 $env:FROST_PROFILE_DIR = (New-Item -ItemType Directory ".qa-tmp/I14 пробел $(New-Guid)").FullName
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
-$start = [Diagnostics.ProcessStartInfo]::new((Get-Command node).Source)
+$start = [Diagnostics.ProcessStartInfo]::new((Get-Command -CommandType Application $Node).Source)
 $start.WorkingDirectory = (Get-Location).Path
 $start.RedirectStandardOutput = $true
+$start.RedirectStandardInput = $true
 $start.RedirectStandardError = $true
 $start.CreateNoWindow = $true
 $start.ArgumentList.Add('--input-type=module')
@@ -66,6 +93,10 @@ import { join } from 'node:path'
 const file = await startSwarm(), link = await startSwarm({pieceCount:3})
 const path = join(process.env.FROST_PROFILE_DIR, 'тест файл.torrent')
 writeFileSync(path, file.torrent)
+process.stdin.on('data', () => {
+  const { announces, connections, handshakes, metadata } = link.counters
+  console.log(JSON.stringify({ announces, connections, handshakes, metadata }))
+})
 console.log(JSON.stringify({Torrent:[path,file.name], Magnet:[link.magnet,link.name]}))
 '@)
 $start.StandardOutputEncoding = [Text.Encoding]::UTF8
@@ -81,14 +112,23 @@ try {
     foreach ($first in 'Torrent','Magnet') {
         $second = if ($first -eq 'Torrent') { 'Magnet' } else { 'Torrent' }
         $app = Get-Process -Id ([Shell]::Open($fixtures.$first[0], "Frost.$first"))
-        if ($app.Path -ne $exe) { throw 'Unexpected handler' }
-        $cancel = Find-Preview $fixtures.$first[1]
+        # ShellExecuteEx can return before the image path becomes available.
+        # Retry only an empty path, never a different executable.
+        $pathClock = [Diagnostics.Stopwatch]::StartNew()
+        while (!$app.HasExited -and !$app.Path -and $pathClock.ElapsedMilliseconds -lt 3000) {
+            Start-Sleep -Milliseconds 50
+            $app.Refresh()
+        }
+        if ($app.HasExited) { throw "Cold $first handler exited before verification." }
+        if (!$app.Path) { throw "Cold $first handler path unavailable." }
+        if ($app.Path -ne $exe) { throw "Unexpected cold $first handler executable." }
+        $cancel = Find-Preview $fixtures.$first[1] $first
         if (!(Test-Path "$env:FROST_PROFILE_DIR/state")) { throw 'Unexpected Frost profile' }
         "PASS cold $first PID $($app.Id)"
         $warm = Get-Process -Id ([Shell]::Open($fixtures.$second[0], "Frost.$second")) -ErrorAction Ignore
         if ($warm -and !$warm.WaitForExit(5000)) { throw 'Unexpected second process' }
         $cancel.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $null = Find-Preview $fixtures.$second[1]
+        $null = Find-Preview $fixtures.$second[1] $second
         "PASS warm $second PID $($app.Id)"
         $app.Kill()
         $app.WaitForExit()

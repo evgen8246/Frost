@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { startEdge } from './edge-process.mjs'
 import { execFile } from 'node:child_process'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -8,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { startSwarm } from './swarm.mjs'
-import { webdriverCapabilities } from './webdriver.mjs'
+import { webdriverCapabilities, webdriverRequest } from './webdriver.mjs'
 import { verifyNativeNotification } from './windows-tray.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
@@ -58,16 +59,8 @@ async function deleteTestKey(key) {
   }
 }
 
-async function command(method, path, body) {
-  const response = await fetch(driverUrl + path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(20_000),
-  })
-  const data = await response.json()
-  if (!response.ok) throw new Error(`WebDriver ${method} ${path}: ${data.value?.message ?? response.status}`)
-  return data.value
+function command(method, path, body) {
+  return webdriverRequest(driverUrl, method, path, body)
 }
 
 async function waitUntil(check, description, timeout = 30_000) {
@@ -80,15 +73,15 @@ async function waitUntil(check, description, timeout = 30_000) {
   assert.fail(description)
 }
 
-const driverArgs = edgeDirect
-  ? [`--port=${driverPort}`, '--host=127.0.0.1']
-  : ['--port', String(driverPort), '--native-port', String(nativePort)]
-if (!edgeDirect && process.env.FROST_EDGE_DRIVER) driverArgs.push('--native-driver', process.env.FROST_EDGE_DRIVER)
-const driver = spawn(driverBinary, driverArgs, {
-  env: { ...process.env, FROST_PROFILE_DIR: profile, TAURI_WEBVIEW_AUTOMATION: 'true', TAURI_AUTOMATION: 'true' },
-  windowsHide: true,
-  stdio: 'ignore',
-})
+const driverArgs = ['--port', String(driverPort), '--native-port', String(nativePort)]
+if (process.env.FROST_EDGE_DRIVER) driverArgs.push('--native-driver', process.env.FROST_EDGE_DRIVER)
+const driver = edgeDirect
+  ? startEdge(driverBinary, driverPort, profile)
+  : spawn(driverBinary, driverArgs, {
+      env: { ...process.env, FROST_PROFILE_DIR: profile, TAURI_WEBVIEW_AUTOMATION: 'true', TAURI_AUTOMATION: 'true' },
+      windowsHide: true,
+      stdio: 'ignore',
+    })
 let sessionPath
 let invoke
 let execute

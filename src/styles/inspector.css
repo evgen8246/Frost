@@ -1,0 +1,360 @@
+/* ---- Inspector ---- */
+.insp.inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  margin-left: 10px;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.inspector-placeholder {
+  margin: auto;
+  text-align: center;
+  color: var(--sub);
+}
+
+.ih {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+}
+
+.ih-r {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ih [data-act="copy"] {
+  width: 48px;
+  height: 36px;
+  border-radius: 18px;
+  background: var(--chip);
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px 0 var(--hi);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--a) 20%, transparent);
+  color: var(--pill);
+}
+
+[data-st="seed"] .pill,
+[data-st="done"] .pill {
+  background: rgba(48, 209, 88, .2);
+  color: #1b6b34;
+}
+
+:root[data-theme="dark"] [data-st="seed"] .pill,
+:root[data-theme="dark"] [data-st="done"] .pill {
+  color: #7ee2a0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) [data-st="seed"] .pill,
+  :root:not([data-theme="light"]) [data-st="done"] .pill {
+    color: #7ee2a0;
+  }
+}
+
+[data-st="paused"] .pill {
+  background: var(--chip);
+  color: var(--sub);
+}
+
+[data-st="error"] .pill {
+  background: color-mix(in srgb, var(--error) 20%, transparent);
+  color: var(--error);
+}
+
+.insp h2 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.tgs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tgs button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  border: 1px solid var(--edge);
+  background: var(--chip);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tgs button[aria-pressed="true"] {
+  background: var(--sel);
+  border-color: var(--tc, var(--text));
+  font-weight: 600;
+}
+
+.pr {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 5px;
+}
+
+.pr b {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr span {
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.ib {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ib > * {
+  flex: none;
+}
+
+.mg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.mg > div:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.mg > div {
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: var(--chip);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--sub);
+}
+
+.mg b {
+  font-size: 13px;
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--chip);
+  font-size: 11px;
+  color: var(--sub);
+}
+
+.chart svg {
+  width: 100%;
+  height: 46px;
+  display: block;
+  margin-top: 4px;
+}
+
+.ifiles-head {
+  font-size: 12px;
+  color: var(--sub);
+  margin-top: 4px;
+  padding-bottom: 6px;
+}
+
+.ifiles-head b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.fl {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 10px;
+  padding: 8px;
+  margin: 0;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  border-top-color: var(--line);
+  font-size: 12px;
+}
+
+.fl.off .fn,
+.fl.off em {
+  opacity: .55;
+}
+
+.fl input[type="checkbox"] {
+  grid-column: 1;
+  grid-row: 1;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--sub) 70%, transparent);
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+}
+
+.fl input[type="checkbox"]:checked {
+  border-color: transparent;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2L8 3' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px no-repeat,
+    linear-gradient(135deg, var(--a), var(--a2));
+}
+
+.fn {
+  grid-column: 2;
+  grid-row: 1;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fl em {
+  grid-column: 2;
+  grid-row: 2;
+  font-style: normal;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.fl .trk {
+  grid-column: 2;
+  grid-row: 3;
+  height: 3px;
+}
+
+.fl-act {
+  grid-column: 3;
+  grid-row: 1 / -1;
+  align-self: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--chip);
+  border: 1px solid var(--edge);
+  color: var(--text);
+  cursor: pointer;
+  flex: none;
+  transition: background .15s, border-color .15s, opacity .15s, transform .15s;
+}
+
+.fl-act:hover:not(:disabled) {
+  background: var(--sheet);
+  border-color: color-mix(in srgb, var(--a) 45%, var(--edge));
+}
+
+.fl-act:active:not(:disabled) {
+  transform: scale(.94);
+}
+
+.fl-act:disabled {
+  opacity: .38;
+  cursor: default;
+}
+
+.inspector-actions {
+  flex: none;
+}
+
+.inspector-actions:empty {
+  display: none;
+}
+
+.transfer-actions.acts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  gap: 8px;
+}
+
+.transfer-actions.acts button {
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 22px;
+  background: var(--chip);
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px 0 var(--hi);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.transfer-actions.acts .danger-action {
+  color: var(--error);
+}
+
+.x {
+  display: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  place-items: center;
+  background: var(--chip);
+}
+
+.error {
+  margin-top: 6px;
+  color: var(--error);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.drop-overlay.dropov {
+  position: fixed;
+  inset: 14px;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--a) 22%, transparent);
+  backdrop-filter: blur(8px);
+  font-size: 18px;
+  font-weight: 600;
+  border-radius: 20px;
+  outline: 2px dashed var(--a);
+  outline-offset: -14px;
+  pointer-events: none;
+}

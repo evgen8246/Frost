@@ -1,10 +1,10 @@
 export interface SparklineSeries {
-  values: number[]
+  values: readonly number[]
   color: string
 }
 
 export function sparklinePaths(
-  values: number[],
+  values: readonly number[],
   width: number,
   height: number,
   max?: number,

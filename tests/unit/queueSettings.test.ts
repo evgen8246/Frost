@@ -1,12 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
-import { saveQueueSettings, type Settings } from '../../src/queueSettings'
+import { nextSpeedLimits, saveQueueSettings, type Settings } from '../../src/queueSettings'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 beforeEach(() => vi.resetAllMocks())
 
 const settings: Settings = {
-  downloadDir: 'D:/Torrents', language: 'ru', opacity: 0.9, autostart: true, notifications: false,
+  downloadDir: 'D:/Torrents', theme: 'dark', language: 'ru', opacity: 0.9, autostart: true, notifications: false,
   maxActiveDownloads: 3, downloadLimitBps: 0, uploadLimitBps: 65_536,
 }
 const fields = { maxActiveDownloads: '3', downloadLimitKib: '0', uploadLimitKib: '64' }
@@ -59,4 +59,41 @@ it.each(['', '0', '-1', '1.5', '4294967296'])('rejects an invalid concurrency li
 it('propagates backend failures to the open dialog', async () => {
   vi.mocked(invoke).mockRejectedValue('Ошибка сохранения')
   await expect(saveQueueSettings(settings, { ...fields, maxActiveDownloads: '2' })).rejects.toEqual('Ошибка сохранения')
+})
+
+it.each([
+  [0, 65_536],
+  [32_768, 0],
+  [32_768, 65_536],
+])('restores independent speed limits (%i down, %i up)', (downloadLimitBps, uploadLimitBps) => {
+  const limits = { downloadLimitBps, uploadLimitBps }
+  const off = nextSpeedLimits({ ...settings, ...limits }, { downloadLimitBps: 99_999, uploadLimitBps: 99_999 })
+  expect(off?.limits).toEqual({ downloadLimitBps: 0, uploadLimitBps: 0 })
+  expect(off?.remembered).toEqual({
+    downloadLimitBps: downloadLimitBps || null,
+    uploadLimitBps: uploadLimitBps || null,
+  })
+  const restored = nextSpeedLimits({ ...settings, ...off!.limits }, off!.remembered!)
+  expect(restored).toEqual({ limits, remembered: null })
+})
+
+it('requires configuration when no limits have been saved', () => {
+  expect(nextSpeedLimits({ ...settings, uploadLimitBps: 0 }, {
+    downloadLimitBps: null,
+    uploadLimitBps: null,
+  })).toBeNull()
+})
+
+it('keeps the previewed theme when saving language and limits in the same dialog', async () => {
+  await saveQueueSettings(settings, { ...fields, downloadLimitKib: '32' }, {
+    theme: 'light', language: 'en', opacity: settings.opacity,
+  })
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('save_settings', {
+    settings: { ...settings, theme: 'light', language: 'en', downloadLimitBps: 32768 },
+  })
+})
+
+it('does not repeat the live theme write when other preferences are unchanged', async () => {
+  await saveQueueSettings(settings, fields, { language: 'ru', opacity: settings.opacity, theme: 'light' })
+  expect(invoke).not.toHaveBeenCalled()
 })

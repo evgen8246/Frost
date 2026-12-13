@@ -53,6 +53,7 @@ type Stats = {
 | list_torrents | — | Torrent[] |
 | get_torrent_details | id | Details |
 | pause_torrent, resume_torrent, recheck_torrent | id | void |
+| set_torrents_paused | ids (string[]), pause (boolean) | void. Пустой список ничего не меняет. Неверный формат ID отклоняет запрос целиком. При исчезновении части раздач применяются оставшиеся изменения и возвращается ошибка. |
 | remove_torrent | id, deleteFiles | void |
 | set_file_priority | id, selectedFiles | void |
 | move_torrent | id, direction (`up` или `down`) либо id, position | void |

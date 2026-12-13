@@ -7,6 +7,8 @@ param(
   [string]$Directory = [IO.Path]::GetTempPath(),
   [switch]$UseNativeTray,
   [switch]$UseEdgeDirect,
+  [switch]$StopOnMissingPort,
+  [switch]$UseGuestDriver,
   [switch]$UseMachineTrustStore,
   [string[]]$Cases = @(
     'recovery', 'torrent actions', 'queue and statistics', 'tray', 'outage', 'capacity', 'full disk',
@@ -25,6 +27,7 @@ $trustScope = if ($UseMachineTrustStore) { 'LocalMachine' } else { 'CurrentUser'
 $trustStore = "Cert:\${trustScope}\Root"
 $failed = @()
 $passed = @()
+$portFailures = 0
 $env:FROST_REAL_TRAY = [string][int][bool]$UseNativeTray
 $env:FROST_TRAY_PWSH = (Get-Process -Id $PID).Path
 $env:FROST_EDGE_DIRECT = [string][int][bool]$UseEdgeDirect
@@ -70,6 +73,7 @@ foreach ($scenario in $Cases) {
   $env:FROST_DHT_ONLY = [string][int]($scenario -eq 'DHT')
   Remove-Item Env:FROST_DISK_FULL_RESERVE -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Path $env:FROST_PROFILE_DIR | Out-Null
+  $snapshot = ''
   $driver = $null
   $imagePath = $null
   $certificate = $null
@@ -107,7 +111,16 @@ foreach ($scenario in $Cases) {
     $driverStdout = Join-Path $env:FROST_PROFILE_DIR 'webdriver.stdout'
     $driverStderr = Join-Path $env:FROST_PROFILE_DIR 'webdriver.stderr'
     Write-Host "Starting WebDriver."
-    $driver = Start-Process $driverBinary -ArgumentList $driverArguments -PassThru -NoNewWindow `
+    $launchOptions = @{}
+    if ($UseGuestDriver) {
+      $driverBinary = $Node
+      $launcher = Join-Path $PSScriptRoot 'guest-driver.mjs'
+      $driverArguments = '"{0}" "{1}" "{2}"' -f $launcher, $Edge, $env:FROST_PROFILE_DIR
+    }
+    if ($UseEdgeDirect) {
+      $launchOptions.WorkingDirectory = $env:FROST_PROFILE_DIR
+    }
+    $driver = Start-Process $driverBinary @launchOptions -ArgumentList $driverArguments -PassThru -NoNewWindow `
       -RedirectStandardOutput $driverStdout -RedirectStandardError $driverStderr
     Write-Host ("WebDriver process started with PID {0}." -f $driver.Id)
     Write-Host "Waiting for WebDriver /status readiness."
@@ -141,7 +154,26 @@ foreach ($scenario in $Cases) {
     # Open the process handle before the child can exit so Windows PowerShell 5.1 keeps ExitCode.
     $null = $testProcess.Handle
     Write-Host ("Started Node smoke process PID {0}; waiting up to 210 seconds." -f $testProcess.Id)
-    if (!$testProcess.WaitForExit(210000)) {
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    if ($UseEdgeDirect -and !$testProcess.WaitForExit(15000)) {
+      # Inspect the test process tree while EdgeDriver still owns the session.
+      # Never print command lines, profile paths or debugging port numbers.
+      try {
+        $owner = $driver.Id
+        if ($UseGuestDriver) {
+          $owner = (Get-CimInstance Win32_Process -OperationTimeoutSec 3 -Filter "Name='msedgedriver.exe' AND ParentProcessId=$owner").ProcessId
+        }
+        $apps = @(Get-CimInstance Win32_Process -OperationTimeoutSec 3 -Filter "Name='frost.exe'" |
+          Where-Object { $_.ExecutablePath -eq $Binary -and $_.ParentProcessId -eq $owner })
+        $views = @(Get-CimInstance Win32_Process -OperationTimeoutSec 3 -Filter "Name='msedgewebview2.exe'" |
+          Where-Object { $_.ParentProcessId -in $apps.ProcessId })
+        $debug = @($views | Where-Object { $_.CommandLine -match '--remote-debugging-(port|pipe)' })
+        $snapshot = "At 15s: Frost=$($apps.Count), WebView2=$($views.Count), debug transport=$($debug.Count). "
+      } catch {
+        $snapshot = 'Process snapshot unavailable. '
+      }
+    }
+    if (!$testProcess.WaitForExit([Math]::Max(0, 210000 - [int]$deadline.ElapsedMilliseconds))) {
       Write-Host "Node smoke process exceeded 210 seconds; terminating its process tree."
       taskkill.exe /PID $testProcess.Id /T /F | Out-Null
       Write-Host "Node smoke process termination requested; collecting recent output."
@@ -163,10 +195,22 @@ foreach ($scenario in $Cases) {
       throw ($output -join "`n")
     }
     $passed += $scenario
+    $portFailures = 0
   } catch {
     $failed += $scenario
-    $detail = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+    $detail = "$snapshot$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
     Write-Host ('::error title=Frost {0}::{1}' -f $scenario, $detail)
+    if ($StopOnMissingPort -and $detail -match "POST /session: session not created: DevToolsActivePort file doesn't exist") {
+      $portFailures++
+    } else {
+      $portFailures = 0
+    }
+    if ($portFailures -ge 2) {
+      # Keep the suite red and leave time for independent installer and logon checks.
+      $blocked = @($Cases | Select-Object -Skip ($passed.Count + $failed.Count))
+      if ($blocked.Count) { $failed += "blocked by EdgeDriver ($($blocked -join ', '))" }
+      break
+    }
   } finally {
     if ($driver -and !$driver.HasExited) {
       taskkill.exe /PID $driver.Id /T /F

@@ -1,6 +1,12 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$env:PATH = "$PSScriptRoot;$env:PATH"
+# Keep the diagnostic binary outside the working directory used by shell handlers.
+$diagnostic = Join-Path $PSScriptRoot 'diagnostic\frost.exe'
+Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, Env:WEBVIEW2_USER_DATA_FOLDER, Env:FROST_PROFILE_DIR -ErrorAction SilentlyContinue
+# The OEM installer can pass system temp paths to the interactive session.
+# Use the account's own writable temp root for both EdgeDriver and WebView2.
+$localTemp = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Temp'
+$env:TEMP = $env:TMP = [IO.Directory]::CreateDirectory($localTemp).FullName
 $env:RUNNER_TEMP = [IO.Path]::GetTempPath()
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -30,57 +36,79 @@ if ($verifyUpgrade) {
   $env:FROST_QA_UPGRADE_INSTALLER = $installer
   $env:FROST_QA_UPGRADE_PWSH = (Get-Process -Id $PID).Path
   try {
-    & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect -Cases 'recovery'
+    & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect -UseGuestDriver -Cases 'recovery'
   } finally {
     Remove-Item Env:FROST_QA_UPGRADE_INSTALLER, Env:FROST_QA_UPGRADE_PWSH
   }
 }
 
 $failed = @()
+$associationsPassed = $false
+# UI Automation must not change the browser arguments inherited by EdgeDriver.
+# Launch each probe in a separate PowerShell process, including its profile and UIA types.
+function Invoke-InstalledProbe([string]$Name, [string[]]$ProbeArgs) {
+  $scriptFile = Join-Path $PSScriptRoot "tests/integration/$Name.ps1"
+  & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptFile @ProbeArgs
+  if ($LASTEXITCODE -ne 0) { throw "$Name exited with $LASTEXITCODE" }
+}
+
 try {
-  & .\tests\integration\installed-resources.ps1 -Binary $installed
+  Invoke-InstalledProbe 'installed-resources' @('-Binary', $installed)
 } catch {
   $failed += 'installed resources'
   Write-Host "::error title=Windows 11 installed resources::$($_.Exception.Message)"
 }
 try {
-  & .\tests\integration\associations.smoke.ps1
-  Write-Host '::notice title=Windows 11 installed associations::Scenario passed'
+  Invoke-InstalledProbe 'associations.smoke' @('-Node', $node)
+  $associationsPassed = $true
 } catch {
   $failed += 'installed associations'
   Write-Host "::error title=Windows 11 installed associations::$($_.Exception.Message)"
 }
 
+# Run Q09 before the main driver suite can leave a running client.
+$standardDriver = 'not completed'
+$q09Passed = $false
+try {
+  $standardDriver = & .\tests\integration\installed-standard-user.ps1 -Installer $installer -Edge $edge
+  $q09Passed = $true
+} catch {
+  $failed += 'standard-user setup and removal'
+  Write-Host "::error title=Windows 11 Q09::$($_.Exception.Message)"
+}
+
 Set-Content -LiteralPath (Join-Path $PSScriptRoot 'edge-driver.path') -Value $edge -Encoding UTF8
 try {
-  & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect `
-    -Cases @('recovery', 'torrent actions', 'tray', 'outage', 'capacity', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
-} catch {
-  $failed += 'installed WebView2 scenarios'
-  Write-Host "::error title=Windows 11 installed scenarios::$($_.Exception.Message)"
-}
-try {
-  & .\tests\integration\native-smoke.ps1 -Binary (Join-Path $PSScriptRoot 'frost.exe') `
-    -Edge $edge -Node $node -UseEdgeDirect -Cases @('queue and statistics')
+  & .\tests\integration\native-smoke.ps1 -Binary $diagnostic `
+    -Edge $edge -Node $node -UseEdgeDirect -UseGuestDriver -Cases @('queue and statistics')
 } catch {
   $failed += 'diagnostic WebView2 scenarios'
   Write-Host "::error title=Windows 11 diagnostic scenarios::$($_.Exception.Message)"
 }
 
+try {
+  & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect -UseGuestDriver -StopOnMissingPort `
+    -Cases @('recovery', 'torrent actions', 'tray', 'outage', 'capacity', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
+} catch {
+  $failed += 'installed WebView2 scenarios'
+  Write-Host "::error title=Windows 11 installed scenarios::$($_.Exception.Message)"
+}
+
+# Compare isolated sessions under the two accounts on the same VM.
+if ($failed -contains 'installed WebView2 scenarios' -and $PSScriptRoot -eq 'C:\OEM' -and
+    (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'qa-login-password'))) {
+  $controlProfile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "frost-control-$([guid]::NewGuid())")).FullName
+  & $node .\tests\integration\logon-setting.mjs $installed $edge probe $controlProfile
+  Write-Host "::warning title=Guest EdgeDriver comparison::Q09 passed=$q09Passed, standard user exit=$standardDriver, guest owner exit=$LASTEXITCODE"
+}
+
 $env:FROST_EDGE_DIRECT = '1'
 $env:FROST_EDGE_DRIVER = $edge
 $env:FROST_CHECK_NATIVE_TOAST = '1'
-$background = Start-Process (Join-Path $PSScriptRoot 'node.exe') -ArgumentList @(
-  '.\tests\integration\startup_notifications.smoke.mjs', (Join-Path $PSScriptRoot 'frost.exe')
-) -PassThru -Wait -NoNewWindow
-if ($background.ExitCode -ne 0) {
+& $node .\tests\integration\startup_notifications.smoke.mjs $diagnostic
+if ($LASTEXITCODE -ne 0) {
   $failed += 'background startup and notifications'
-  Write-Host "::error title=Windows 11 background startup and notifications::Node exited with $($background.ExitCode)"
+  Write-Host "::error title=Windows 11 background startup and notifications::Node exited with $LASTEXITCODE"
 }
-try {
-  & .\tests\integration\installed-standard-user.ps1 -Installer $installer
-} catch {
-  $failed += 'standard-user setup and removal'
-  Write-Host "::error title=Windows 11 Q09::$($_.Exception.Message)"
-}
+Write-Host "::notice title=Windows 11 guest summary::Q09 passed=$q09Passed. Cold and warm torrent and magnet passed=$associationsPassed. Failed groups=$($failed -join ', ')"
 if ($failed.Count) { throw "Windows 11 scenarios failed: $($failed -join ', ')" }

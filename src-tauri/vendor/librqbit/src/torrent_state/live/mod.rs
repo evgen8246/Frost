@@ -41,6 +41,7 @@
 
 pub mod peer;
 pub mod peers;
+mod speed;
 pub mod stats;
 
 use std::{
@@ -237,8 +238,8 @@ impl TorrentStateLive {
             .upgrade()
             .context("session is dead, cannot start torrent")?;
         let session_stats = session.stats.clone();
-        let down_speed_estimator = SpeedEstimator::default();
-        let up_speed_estimator = SpeedEstimator::default();
+        let down_speed_estimator = speed::estimator();
+        let up_speed_estimator = speed::estimator();
 
         let have_bytes = paused.chunk_tracker.get_hns().have_bytes;
         let lengths = *paused.chunk_tracker.get_lengths();
@@ -329,7 +330,7 @@ impl TorrentStateLive {
                         state
                             .up_speed_estimator
                             .add_snapshot(stats.uploaded_bytes, None, now);
-                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        tokio::time::sleep(speed::SAMPLE_INTERVAL).await;
                     }
                 }
             },

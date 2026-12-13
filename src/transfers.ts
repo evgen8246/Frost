@@ -89,3 +89,10 @@ export function formatBytes(bytes: number, language: Language = 'ru') {
   }
   return `${formatters[language].format(bytes)} ${units[unit]}`
 }
+
+export function transferDisplayStatus(status: Torrent['status'], percent: number) {
+  if (status === 'seeding') return 'seed'
+  if (status === 'paused') return percent >= 100 ? 'done' : 'paused'
+  if (status === 'error') return 'error'
+  return 'down'
+}

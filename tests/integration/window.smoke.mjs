@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { encode, startLeecher, startSwarm } from './swarm.mjs'
 import { nativeProfilePid, useNativeTray } from './windows-tray.mjs'
-import { webdriverCapabilities } from './webdriver.mjs'
+import { webdriverCapabilities, webdriverRequest } from './webdriver.mjs'
 import { startMseSwarm } from './mse-swarm.mjs'
 
 const binary = resolve(process.argv[2] ?? 'src-tauri/target/debug/frost.exe')
@@ -52,20 +52,8 @@ async function getProcessId() {
   return execute('return window.__TAURI_INTERNALS__.invoke("qa_process_id")')
 }
 
-async function command(method, path, body) {
-  const response = await fetch(driver + path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(20000),
-  }).catch(error => { throw new Error(`WebDriver ${method} ${path}: ${error.message}`, { cause: error }) })
-  const data = await response.json()
-  if (!response.ok) {
-    const error = new Error(`${method} ${path}: ${data.value?.message ?? response.status}`)
-    error.webdriverCode = data.value?.error
-    throw error
-  }
-  return data.value
+function command(method, path, body) {
+  return webdriverRequest(driver, method, path, body)
 }
 
 async function openSession() {
@@ -259,8 +247,18 @@ async function verifyDownload() {
     await waitUntil(() => swarm.counters.pieceRequests[1] > 0, 'the first torrent requested its missing piece')
     await clickButton('Приостановить')
     await waitUntil(async () => await status() === 'Пауза', 'paused status became visible')
+    const pausedRates = await execute(`
+      const id = arguments[0]
+      return window.__TAURI_INTERNALS__.invoke("list_torrents").then(rows => {
+        const row = rows.find(item => item.id === id)
+        return [row.downloadBps, row.uploadBps, row.etaSeconds]
+      })
+    `, swarm.id)
+    assert.deepEqual(pausedRates, [0, 0, null], 'pause clears rates and ETA without waiting for the speed window')
     const pauseAgain = 'return window.__TAURI_INTERNALS__.invoke("pause_torrent", { id: arguments[0] }).then(() => true)'
     assert.equal(await execute(pauseAgain, swarm.id), true)
+    const pauseBatch = 'return window.__TAURI_INTERNALS__.invoke("set_torrents_paused", { ids: [arguments[0]], pause: true }).then(() => true)'
+    assert.equal(await execute(pauseBatch, swarm.id), true)
     const blocksAtPause = swarm.counters.blocks
     await waitUntil(() => swarm.connectedPeers() === 0, 'pause disconnected the seed')
     swarm.releaseSecondPiece()
