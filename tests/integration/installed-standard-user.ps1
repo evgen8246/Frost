@@ -5,27 +5,41 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($UnderTestAccount) {
+  $stage = 'account'
+  trap {
+    if ($stage) { Write-Host "Q09 failed stage=$stage" }
+    break
+  }
   $node = Join-Path (Split-Path -Parent $Installer) 'node.exe'
   if (!(Test-Path -LiteralPath $node)) { $node = 'node' }
   $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
   if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Q09 requires a standard Windows account.'
   }
+  $stage = 'install'
   $setup = Start-Process $Installer -ArgumentList '/S' -PassThru -Wait
   if ($setup.ExitCode -ne 0) { throw "The NSIS installer exited with $($setup.ExitCode)." }
+  $stage = 'registration'
   $installed = (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('')
   $binary = Join-Path $installed 'frost.exe'
   if (!(Test-Path -LiteralPath $binary)) { throw 'The installer did not create the user-local Frost executable.' }
+  $stage = 'associations'
   try {
     & .\tests\integration\associations.smoke.ps1 -Node $node
+  } catch {
+    Write-Host "Q09 failed stage=$stage"
+    throw
   } finally {
+    $stage = 'uninstall'
     $uninstall = Start-Process (Join-Path $installed 'uninstall.exe') -ArgumentList '/S' -PassThru -Wait
     if ($uninstall.ExitCode -ne 0) { throw "The NSIS uninstaller exited with $($uninstall.ExitCode)." }
+    $stage = 'cleanup'
     if ((Test-Path -LiteralPath $binary) -or
         (Test-Path 'HKCU:\Software\Classes\Frost.Torrent') -or
         (Test-Path 'HKCU:\Software\Classes\Frost.Magnet')) {
       throw 'The uninstaller left the executable or Frost shell associations.'
     }
+    $stage = $null
   }
   return
 }
@@ -54,7 +68,15 @@ try {
   $child = Start-Process (Get-Process -Id $PID).Path -ArgumentList $arguments -Credential $credential `
     -LoadUserProfile -WorkingDirectory $directory -RedirectStandardOutput $stdout -RedirectStandardError $stderr -Wait -PassThru
   Get-Content -LiteralPath $stdout, $stderr -Encoding UTF8 | ForEach-Object { Write-Host $_ }
-  if ($child.ExitCode -ne 0) { throw "The standard-account test exited with $($child.ExitCode)." }
+  if ($child.ExitCode -ne 0) {
+    $stages = foreach ($line in Get-Content -LiteralPath $stdout -Encoding UTF8) {
+      if ($line -cmatch '^Q09 failed stage=(account|install|registration|associations|uninstall|cleanup)$') {
+        $Matches[1]
+      }
+    }
+    if (!$stages) { $stages = 'child startup or unexpected termination' }
+    throw "The standard-account test exited with $($child.ExitCode) during $($stages -join ', ')."
+  }
   Write-Host '::notice title=Windows 11 Q09::A standard account installed Frost, used both shell handlers and uninstalled it.'
 } finally {
   Remove-LocalUser -Name $name
