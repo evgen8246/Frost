@@ -91,8 +91,8 @@ if (!$missed.Count) {
       do {
         Start-Sleep -Milliseconds 100
         $line = Get-Content -LiteralPath $report -First 1 -ErrorAction SilentlyContinue
-      } while ($line -notmatch $reportPattern -and !$process.HasExited -and $clock.Elapsed.TotalSeconds -lt 45)
-      if ($line -notmatch $reportPattern) {
+      } while (-not ($line -match $reportPattern) -and !$process.HasExited -and $clock.Elapsed.TotalSeconds -lt 45)
+      if (-not ($line -match $reportPattern)) {
         Write-Host "::warning title=Startup control $mode::Timing unavailable"
         break
       }
