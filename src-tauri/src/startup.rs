@@ -5,23 +5,40 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::Instant;
 
+pub(crate) struct Clock {
+    start: Instant,
+    built: u128,
+}
+
+impl Clock {
+    pub(crate) fn new(start: Instant) -> Self {
+        Self {
+            start,
+            built: start.elapsed().as_millis(),
+        }
+    }
+}
+
 pub(crate) struct StartupTiming {
     profile: PathBuf,
     start: Instant,
+    built: u128,
     setup: u128,
     library: u128,
     desktop: u128,
 }
 
 impl StartupTiming {
-    pub(crate) fn new(start: Instant, setup: Instant, library: Instant) -> Option<Self> {
+    pub(crate) fn new(clock: &Clock, setup: Instant, library: Instant) -> Option<Self> {
         if std::env::var("FROST_STARTUP_TIMING").as_deref() != Ok("1") {
             return None;
         }
         let profile = PathBuf::from(std::env::var_os("FROST_PROFILE_DIR")?);
+        let start = clock.start;
         profile.is_absolute().then(|| Self {
             profile,
             start,
+            built: clock.built,
             setup: setup.duration_since(start).as_millis(),
             library: library.duration_since(start).as_millis(),
             desktop: start.elapsed().as_millis(),
@@ -33,8 +50,8 @@ impl StartupTiming {
         if let Ok(mut file) = File::create_new(self.profile.join("startup-ms.txt")) {
             let _ = writeln!(
                 file,
-                "setup={} library={} desktop={} commit={} webEntry={} webReady={}",
-                self.setup, self.library, self.desktop, elapsed, entry_ms, ready_ms
+                "built={} setup={} library={} desktop={} commit={} webEntry={} webReady={}",
+                self.built, self.setup, self.library, self.desktop, elapsed, entry_ms, ready_ms
             );
         }
     }

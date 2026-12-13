@@ -12,6 +12,7 @@ $label = [Windows.Automation.PropertyCondition]::new(
   [Windows.Automation.AutomationElement]::NameProperty, 'Общая статистика'
 )
 $env:FROST_STARTUP_TIMING = '1'
+$reportPattern = '^built=[0-9]+ setup=[0-9]+ library=[0-9]+ desktop=[0-9]+ commit=[0-9]+ webEntry=[0-9]+ webReady=[0-9]+$'
 $launches = @()
 $resources = $null
 $missed = @()
@@ -50,7 +51,7 @@ for ($sample = 1; $sample -le 5; $sample++) {
     # UI Automation can observe the DOM before the React effect reports it.
     do {
       $line = Get-Content -LiteralPath $report -First 1 -ErrorAction SilentlyContinue
-      if ($line -match '^setup=[0-9]+ library=[0-9]+ desktop=[0-9]+ commit=[0-9]+ webEntry=[0-9]+ webReady=[0-9]+$') {
+      if ($line -match $reportPattern) {
         $timing = $line
         break
       }
@@ -72,6 +73,38 @@ for ($sample = 1; $sample -le 5; $sample++) {
     if (!$process.HasExited) { $process.Kill() }
     if (!$process.WaitForExit(15000)) { throw "Frost process from launch $sample did not stop." }
     $process.Dispose()
+  }
+}
+
+# Separate control runs without forced accessibility or UI Automation.
+# Neither run participates in Q01, which always uses five fresh profiles.
+if (!$missed.Count) {
+  Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
+  $env:FROST_PROFILE_DIR = (New-Item -ItemType Directory -Path (
+    Join-Path ([IO.Path]::GetTempPath()) "frost-control-$([guid]::NewGuid())"
+  )).FullName
+  $report = Join-Path $env:FROST_PROFILE_DIR 'startup-ms.txt'
+  foreach ($mode in 'fresh', 'restartAfterKill') {
+    $process = Start-Process -FilePath $Binary -PassThru
+    try {
+      $clock = [Diagnostics.Stopwatch]::StartNew()
+      do {
+        Start-Sleep -Milliseconds 100
+        $line = Get-Content -LiteralPath $report -First 1 -ErrorAction SilentlyContinue
+      } while ($line -notmatch $reportPattern -and !$process.HasExited -and $clock.Elapsed.TotalSeconds -lt 45)
+      if ($line -notmatch $reportPattern) {
+        Write-Host "::warning title=Startup control $mode::Timing unavailable"
+        break
+      }
+      Write-Host "::notice title=Startup control $mode::ms $line"
+    } finally {
+      if (!$process.HasExited) { $process.Kill() }
+      if (!$process.WaitForExit(15000)) { throw 'Startup control did not stop.' }
+      $process.Dispose()
+    }
+    if ($mode -eq 'fresh') {
+      Move-Item -LiteralPath $report -Destination (Join-Path $env:FROST_PROFILE_DIR 'first-ms.txt')
+    }
   }
 }
 

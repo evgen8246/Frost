@@ -49,7 +49,7 @@ fn fatal(message: &str) -> ! {
     std::process::exit(1)
 }
 
-fn initialize(app: &mut tauri::App, start: Instant) -> Result<(), Box<dyn std::error::Error>> {
+fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let setup = Instant::now();
     let profile = std::env::var_os("FROST_PROFILE_DIR")
         .map(PathBuf::from)
@@ -77,7 +77,10 @@ fn initialize(app: &mut tauri::App, start: Instant) -> Result<(), Box<dyn std::e
         handle.state::<transfer::Library>().recover_rechecks().await;
     });
     desktop::setup(app.handle())?;
-    if let Some(timing) = startup::StartupTiming::new(start, setup, library_ready) {
+    if let Some(timing) = app
+        .try_state::<startup::Clock>()
+        .and_then(|clock| startup::StartupTiming::new(&clock, setup, library_ready))
+    {
         app.manage(timing);
     }
     if app.state::<sources::PendingSources>().show_on_start() {
@@ -102,14 +105,14 @@ fn main() {
             .identifier
             .push_str(&format!(".qa.{:016x}", autostart::profile_hash(&profile)));
     }
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(sources::PendingSources::new(initial))
         .manage(desktop::Shutdown::default())
         .plugin(tauri_plugin_single_instance::init(sources::receive))
         .plugin(tauri_plugin_dialog::init())
-        .setup(move |app| {
+        .setup(|app| {
             // Do not return the error: Tauri turns it into a panic that the user never sees.
-            if let Err(error) = initialize(app, start) {
+            if let Err(error) = initialize(app) {
                 fatal(&format!("Не удалось запустить Frost.\n\n{error}"));
             }
             Ok(())
@@ -157,13 +160,14 @@ fn main() {
             transfer::remove_torrent
         ])
         .build(context)
-        .unwrap_or_else(|error| fatal(&format!("Не удалось запустить Frost.\n\n{error}")))
-        .run(|handle, event| match event {
-            tauri::RunEvent::ExitRequested { api, code, .. } => {
-                desktop::trace_shutdown("exit requested");
-                desktop::on_exit_requested(handle, api, code);
-            }
-            tauri::RunEvent::Exit => desktop::trace_shutdown("exit event"),
-            _ => {}
-        });
+        .unwrap_or_else(|error| fatal(&format!("Не удалось запустить Frost.\n\n{error}")));
+    app.manage(startup::Clock::new(start));
+    app.run(|handle, event| match event {
+        tauri::RunEvent::ExitRequested { api, code, .. } => {
+            desktop::trace_shutdown("exit requested");
+            desktop::on_exit_requested(handle, api, code);
+        }
+        tauri::RunEvent::Exit => desktop::trace_shutdown("exit event"),
+        _ => {}
+    });
 }
