@@ -37,6 +37,8 @@ if ($verifyUpgrade) {
 }
 
 $failed = @()
+$originalBrowserArguments = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+$originalProfile = $env:FROST_PROFILE_DIR
 try {
   & .\tests\integration\installed-resources.ps1 -Binary $installed
 } catch {
@@ -49,6 +51,10 @@ try {
 } catch {
   $failed += 'installed associations'
   Write-Host "::error title=Windows 11 installed associations::$($_.Exception.Message)"
+} finally {
+  # UI Automation forces accessibility. EdgeDriver must supply its own WebView2 arguments.
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $originalBrowserArguments
+  $env:FROST_PROFILE_DIR = $originalProfile
 }
 
 Set-Content -LiteralPath (Join-Path $PSScriptRoot 'edge-driver.path') -Value $edge -Encoding UTF8

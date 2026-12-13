@@ -33,7 +33,8 @@ public class Shell {
   }
 }
 '@
-function Find-Preview($name) {
+function Find-Preview($name, $kind) {
+    $consented = $false
     $deadline = (Get-Date).AddSeconds(40)
     do {
         Start-Sleep -Milliseconds 300
@@ -43,6 +44,18 @@ function Find-Preview($name) {
         $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
         $items = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
         $names = $items | ForEach-Object { $_.Current.Name }
+        if ($kind -eq 'Magnet' -and !$consented) {
+            if ($names -contains $name) { throw 'Magnet metadata appeared before consent.' }
+            $confirm = $items | Where-Object {
+                $_.Current.Name -eq 'Получить метаданные' -and
+                $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button
+            } | Select-Object -First 1
+            if ($confirm) {
+                $confirm.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                $consented = $true
+            }
+            continue
+        }
         if ($names -contains $name -and $names -contains 'Отмена') {
             return $items | Where-Object { $_.Current.Name -eq 'Отмена' } | Select-Object -First 1
         }
@@ -82,13 +95,13 @@ try {
         $second = if ($first -eq 'Torrent') { 'Magnet' } else { 'Torrent' }
         $app = Get-Process -Id ([Shell]::Open($fixtures.$first[0], "Frost.$first"))
         if ($app.Path -ne $exe) { throw 'Unexpected handler' }
-        $cancel = Find-Preview $fixtures.$first[1]
+        $cancel = Find-Preview $fixtures.$first[1] $first
         if (!(Test-Path "$env:FROST_PROFILE_DIR/state")) { throw 'Unexpected Frost profile' }
         "PASS cold $first PID $($app.Id)"
         $warm = Get-Process -Id ([Shell]::Open($fixtures.$second[0], "Frost.$second")) -ErrorAction Ignore
         if ($warm -and !$warm.WaitForExit(5000)) { throw 'Unexpected second process' }
         $cancel.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $null = Find-Preview $fixtures.$second[1]
+        $null = Find-Preview $fixtures.$second[1] $second
         "PASS warm $second PID $($app.Id)"
         $app.Kill()
         $app.WaitForExit()

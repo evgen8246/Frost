@@ -76,6 +76,7 @@ fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if app.state::<sources::PendingSources>().show_on_start() {
         desktop::show_window(app.handle().clone()).map_err(std::io::Error::other)?;
     }
+    desktop::prewarm_tray(app.handle().clone());
     Ok(())
 }
 

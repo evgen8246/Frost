@@ -6,7 +6,13 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition,
 };
 
-pub(super) fn install(app: &AppHandle) -> tauri::Result<TrayIcon<tauri::Wry>> {
+// WebView2 creation can wait for the event loop. Only worker threads take this lock.
+fn ensure_popup(app: &AppHandle) -> tauri::Result<()> {
+    static CREATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = CREATION.lock().unwrap_or_else(|err| err.into_inner());
+    if app.get_webview_window("tray").is_some() {
+        return Ok(());
+    }
     let tray_window = tauri::WebviewWindowBuilder::new(
         app,
         "tray",
@@ -22,7 +28,29 @@ pub(super) fn install(app: &AppHandle) -> tauri::Result<TrayIcon<tauri::Wry>> {
     .skip_taskbar(true)
     .visible(false)
     .build()?;
-    set_backdrop(&tray_window, false)?;
+    set_backdrop(&tray_window, false)
+}
+
+pub(crate) fn prewarm_tray(app: AppHandle) {
+    tauri::async_runtime::spawn_blocking(move || {
+        // A failed warm-up is retried on the first right click.
+        let _ = ensure_popup(&app);
+    });
+}
+
+fn request_menu(app: &AppHandle, position: PhysicalPosition<f64>) {
+    if app.get_webview_window("tray").is_some() {
+        toggle_tray_menu(app, position);
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || match ensure_popup(&app) {
+        Ok(()) => toggle_tray_menu(&app, position),
+        Err(err) => report(&app, Err(err.to_string())),
+    });
+}
+
+pub(super) fn install(app: &AppHandle) -> tauri::Result<TrayIcon<tauri::Wry>> {
     TrayIconBuilder::with_id("frost")
         .icon(
             app.default_window_icon()
@@ -49,7 +77,7 @@ pub(super) fn install(app: &AppHandle) -> tauri::Result<TrayIcon<tauri::Wry>> {
                 position,
                 ..
             } => {
-                toggle_tray_menu(tray.app_handle(), position);
+                request_menu(tray.app_handle(), position);
             }
             _ => {}
         })

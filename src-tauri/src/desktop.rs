@@ -4,6 +4,7 @@ use crate::transfer::Library;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, ExitRequestApi, Manager};
+pub(crate) use tray::prewarm_tray;
 use tray::tooltip;
 
 use tauri_plugin_dialog::DialogExt;
