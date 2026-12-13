@@ -16,7 +16,7 @@ fn ensure_popup(app: &AppHandle) -> tauri::Result<()> {
     let tray_window = tauri::WebviewWindowBuilder::new(
         app,
         "tray",
-        tauri::WebviewUrl::App("index.html?view=tray".into()),
+        tauri::WebviewUrl::App("tray.html".into()),
     )
     .title("Frost Tray")
     .inner_size(TRAY_MENU_WIDTH, TRAY_MENU_HEIGHT)

@@ -36,7 +36,7 @@ Frost работает в одном пользовательском проце
 
 | Путь | С чего начать |
 | --- | --- |
-| `src/App.tsx`, `src/TrayMenu.tsx`, `src/styles.css` | Главный интерфейс Liquid Glass, меню трея (`?view=tray`) и дизайн-токены |
+| `src/App.tsx`, `src/TrayMenu.tsx`, `src/styles.css` | Главный интерфейс Liquid Glass, меню трея (`tray.html`) и дизайн-токены |
 | `src/library.ts`, `src/transfers.ts`, `src/uiPrefs.ts`, `src/liquidGlass.ts` | Подписка на snapshot, фильтрация/сортировка, метки/настройки UI и 3D-эффекты |
 | `src/*Dialog.tsx`, `src/TransferRow.tsx`, `src/TransferInspector.tsx`, `src/Sparkline.tsx`, `src/SnowCanvas.tsx`, `src/locale.ts` | Диалоги, строки списка, инспектор, графики скорости, снег и тексты RU/EN |
 | `src-tauri/src/main.rs`, `desktop.rs`, `sources.rs`, `build.rs` | Запуск Tauri, команды IPC, окна (`main` и `tray`), ресурсы иконок (`#32512..#32514`) и входящие источники |

@@ -60,6 +60,6 @@
 
 ## 4. Меню трея в стиле Liquid Glass (`src/TrayMenu.tsx`, `src-tauri/src/desktop.rs`)
 
-- Предпрогретое безрамочное окно `"tray"` (`index.html?view=tray`, `228×240 px`, `always_on_top`, `skip_taskbar`, углы `16 px`, DirectComposition без рамки DWM).
+- Предпрогретое безрамочное окно `"tray"` (`tray.html`, `228×240 px`, `always_on_top`, `skip_taskbar`, углы `16 px`, DirectComposition без рамки DWM).
 - По правому клику по иконке трея позиционируется внутри `work_area` монитора (`tray_popup_position`), синхронизируется по теме/языку/прозрачности/акценту (`frost://tray-sync` и `localStorage`), закрывается по потере фокуса, `Esc` или нажатии пункта.
 - 6 обязательных пунктов (`role="menuitem"`): `Открыть Frost`, `Добавить торрент`, разделитель, `Приостановить все`, `Возобновить все`, разделитель, `Настройки`, `Выйти из приложения` — вызывают `tray_menu_action`.
