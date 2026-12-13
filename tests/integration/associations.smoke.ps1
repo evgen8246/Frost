@@ -1,4 +1,6 @@
 # Run with pwsh from the repository root after installing the NSIS candidate.
+param([string]$Node = 'node')
+
 $ErrorActionPreference = 'Stop'
 trap {
     $detail = $_.Exception.Message.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
@@ -76,7 +78,7 @@ function Find-Preview($name, $kind) {
 $exe = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
 $env:FROST_PROFILE_DIR = (New-Item -ItemType Directory ".qa-tmp/I14 пробел $(New-Guid)").FullName
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
-$start = [Diagnostics.ProcessStartInfo]::new((Get-Command node).Source)
+$start = [Diagnostics.ProcessStartInfo]::new((Get-Command -CommandType Application $Node).Source)
 $start.WorkingDirectory = (Get-Location).Path
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardInput = $true

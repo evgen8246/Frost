@@ -110,7 +110,11 @@ foreach ($scenario in $Cases) {
     $driverStdout = Join-Path $env:FROST_PROFILE_DIR 'webdriver.stdout'
     $driverStderr = Join-Path $env:FROST_PROFILE_DIR 'webdriver.stderr'
     Write-Host "Starting WebDriver."
-    $driver = Start-Process $driverBinary -ArgumentList $driverArguments -PassThru -NoNewWindow `
+    $launchOptions = @{}
+    if ($UseEdgeDirect) {
+      $launchOptions.WorkingDirectory = $env:FROST_PROFILE_DIR
+    }
+    $driver = Start-Process $driverBinary @launchOptions -ArgumentList $driverArguments -PassThru -NoNewWindow `
       -RedirectStandardOutput $driverStdout -RedirectStandardError $driverStderr
     Write-Host ("WebDriver process started with PID {0}." -f $driver.Id)
     Write-Host "Waiting for WebDriver /status readiness."

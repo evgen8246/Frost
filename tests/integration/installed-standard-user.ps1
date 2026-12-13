@@ -5,7 +5,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($UnderTestAccount) {
-  $env:PATH = "$(Split-Path -Parent $Installer);$env:PATH"
+  $node = Join-Path (Split-Path -Parent $Installer) 'node.exe'
+  if (!(Test-Path -LiteralPath $node)) { $node = 'node' }
   $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
   if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Q09 requires a standard Windows account.'
@@ -16,7 +17,7 @@ if ($UnderTestAccount) {
   $binary = Join-Path $installed 'frost.exe'
   if (!(Test-Path -LiteralPath $binary)) { throw 'The installer did not create the user-local Frost executable.' }
   try {
-    & .\tests\integration\associations.smoke.ps1
+    & .\tests\integration\associations.smoke.ps1 -Node $node
   } finally {
     $uninstall = Start-Process (Join-Path $installed 'uninstall.exe') -ArgumentList '/S' -PassThru -Wait
     if ($uninstall.ExitCode -ne 0) { throw "The NSIS uninstaller exited with $($uninstall.ExitCode)." }
