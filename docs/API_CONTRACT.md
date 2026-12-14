@@ -50,6 +50,8 @@ type Stats = {
 | inspect_torrent | source | Preview |
 | add_torrent | path, downloadDir, selectedFiles, expectedId? | Torrent |
 | add_magnet | magnet, downloadDir, selectedFiles, expectedId? | Torrent |
+| initial_snapshot | — | `{ torrents: Torrent[], stats: Stats }` или `null`, если библиотека занята. После подписки на `frost://snapshot` первый полученный снимок из события имеет приоритет над запоздалым ответом команды. |
+| prewarm_tray | entryMs?, readyMs? | void. Запускает подготовку меню трея. Необязательные значения времени передаются в миллисекундах для диагностики старта. |
 | list_torrents | — | Torrent[] |
 | get_torrent_details | id | Details |
 | pause_torrent, resume_torrent, recheck_torrent | id | void |
