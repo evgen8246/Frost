@@ -3,7 +3,7 @@
 **Frost** — чистый, лёгкий и быстрый BitTorrent-клиент для **Windows 10/11 x64**.
 
 - **Без рекламы — навсегда.** В Frost нет рекламных баннеров, сторонних предложений в установщике, телеметрии и скрытых фоновых сервисов — и реклама в нём никогда не появится.
-- **Малый вес и низкая нагрузка на процессор.** Клиент написан на **Rust**, **Tauri 2**, **librqbit** и **SQLite**, а для интерфейса использует системный WebView2 вместо отдельного встроенного Chromium. Установочный пакет NSIS весит всего **6,27 MiB**, быстро запускается и бережно расходует CPU и память даже при большом количестве активных раздач.
+- **Малый вес и низкая нагрузка на процессор.** Клиент написан на **Rust**, **Tauri 2**, **librqbit** и **SQLite**, а для интерфейса использует системный WebView2 вместо отдельного встроенного Chromium. Размер установщика NSIS — **6,33 MiB**. [Результаты измерений и ограничения](docs/QA_REPORT.md#frost-118).
 - **Лаконичный интерфейс в стиле Liquid Glass.** Тёмная и светлая темы, режим **«Frosted Glass»** (с настройкой прозрачности, зернистости, оттенков и акцентов прямо в приложении), 4 акцентные палитры, компактный режим, зимняя анимация снега и стеклянное меню трея.
 
 ---
@@ -33,16 +33,18 @@
 
 ---
 
-## Скачать Frost 1.1.5
+## Скачать Frost 1.1.8
 
 Актуальная версия для **Windows 10/11 x64**:
-- [Установщик NSIS (`Frost_1.1.5_x64-setup.exe`, 6,27 MiB)](https://github.com/evgen8246/Frost/releases/download/v1.1.5/Frost_1.1.5_x64-setup.exe)
-- [Контрольная сумма SHA-256](https://github.com/evgen8246/Frost/releases/download/v1.1.5/Frost_1.1.5_x64-setup.exe.sha256)
-- [Страница релиза `v1.1.5`](https://github.com/evgen8246/Frost/releases/tag/v1.1.5) · [История изменений](CHANGELOG.md)
+- [Установщик NSIS (`Frost_1.1.8_x64-setup.exe`, 6,33 MiB)](https://github.com/evgen8246/Frost/releases/download/v1.1.8/Frost_1.1.8_x64-setup.exe)
+- [Контрольная сумма SHA-256](https://github.com/evgen8246/Frost/releases/download/v1.1.8/Frost_1.1.8_x64-setup.exe.sha256)
+- [Страница релиза `v1.1.8`](https://github.com/evgen8246/Frost/releases/tag/v1.1.8) · [История изменений](CHANGELOG.md)
 
 ---
 
 ## Сборка из исходников
+
+[Текущее состояние и план продолжения разработки](docs/STATE.md)
 
 Понадобятся Node.js 22 или новее с `npm`, Rust stable (`x86_64-pc-windows-msvc`), Visual Studio Build Tools с компонентом «Разработка классических приложений на C++», Windows SDK и Microsoft Edge WebView2 Runtime.
 
