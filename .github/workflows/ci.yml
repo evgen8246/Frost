@@ -43,7 +43,7 @@ jobs:
         run: |
           & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
             -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP `
-            -Cases @('recovery', 'torrent actions', 'queue and statistics', 'tray', 'outage', 'capacity', 'full disk', 'UDP', 'DHT', 'PEX', 'appearance')
+            -Cases @('recovery', 'torrent actions', 'IPC selection dialog', 'queue and statistics', 'tray', 'outage', 'capacity', 'full disk', 'UDP', 'DHT', 'PEX', 'appearance')
       - name: Verify the HTTPS tracker
         if: ${{ !cancelled() && steps.edge_driver.outcome == 'success' }}
         timeout-minutes: 5

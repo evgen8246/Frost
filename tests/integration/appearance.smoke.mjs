@@ -65,6 +65,23 @@ try {
   originalSettings = await invoke('get_settings')
   assert.equal(await execute('return document.querySelector("h1")?.textContent'), 'Все торренты')
   if (process.env.FROST_REAL_TRAY === '1') await useNativeTray('Выйти из приложения', true)
+  const pressKey = key => execute(`
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+      key: arguments[0], bubbles: true, cancelable: true,
+    }));
+  `, key)
+  const rail = () => execute("return document.body.classList.contains('rail')")
+  const initialRail = await rail()
+  await pressKey('/')
+  assert.equal(await execute("return document.activeElement.matches('#srch input')"), true)
+  await pressKey('[')
+  assert.equal(await rail(), initialRail, 'typing in search does not toggle the sidebar')
+  await pressKey('Escape')
+  assert.equal(await execute("return document.activeElement.matches('#srch input')"), false)
+  await pressKey('[')
+  await waitUntil(async () => (await rail()) !== initialRail, 'shortcut toggled sidebar')
+  await pressKey('[')
+  await waitUntil(async () => (await rail()) === initialRail, 'shortcut restored sidebar')
   const initialSurface = await execute(`
     return getComputedStyle(document.querySelector('.shell')).backgroundColor;
   `)
@@ -73,12 +90,24 @@ try {
   await waitUntil(() => execute('return document.querySelector("dialog[open] #glassOnlySw:enabled") !== null'),
     'appearance controls opened in settings')
   assert.equal(await execute('return document.querySelector("#appearance-language").value'), originalSettings.language)
-  await execute(`
+  const previewAppearance = () => execute(`
     const language = document.querySelector('#appearance-language');
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(language, 'en');
     language.dispatchEvent(new Event('change', { bubbles: true }));
     document.querySelector('#glassOnlySw').click();
   `)
+  await previewAppearance()
+  await waitUntil(() => execute('return document.querySelector("h1")?.textContent === "All torrents"'),
+    'language preview applied')
+  await execute('document.querySelector("dialog[open] .dialog-actions button.secondary").click()')
+  await waitUntil(() => execute('return document.querySelector("h1")?.textContent === "Все торренты" && !document.querySelector("dialog[open]")'),
+    'cancel closed settings and restored the language')
+  assert.equal((await invoke('get_settings')).opacity, originalSettings.opacity)
+  assert.equal(await execute("return getComputedStyle(document.querySelector('.shell')).backgroundColor"), initialSurface)
+  await execute('document.getElementById("queue-settings").click()')
+  await waitUntil(() => execute('return document.querySelector("dialog[open] #glassOnlySw:enabled") !== null'),
+    'appearance controls reopened')
+  await previewAppearance()
   await execute('document.getElementById("save-queue-settings").click()')
   await waitUntil(() => execute('return !document.querySelector("dialog[open]")'), 'settings dialog closed after saving')
   await waitUntil(async () => {
@@ -112,7 +141,7 @@ try {
   assert.equal(await execute('return document.querySelector("label[for=appearance-language]")?.textContent'), 'Language')
   assert.equal(await execute('return document.querySelector("label[for=max-active-downloads]")?.textContent'), 'Simultaneous downloads')
   assert.equal(await execute('return document.querySelector("label[for=download-limit-kib]")?.textContent'), 'Download, KiB/s')
-  await execute('document.querySelector("dialog[open] button.secondary").click()')
+  await execute('document.querySelector("dialog[open] .dialog-actions button.secondary").click()')
 
   swarm = await startSwarm()
   metadata = join(resolve(profile), `${swarm.name}.torrent`)

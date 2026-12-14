@@ -829,9 +829,33 @@ async function verifySpeedLimits() {
     await waitUntil(() => counter() > 0, `M11: ${direction} began`)
     await verifySpeedOrder(direction)
     await delay(1500)
+    const sampleDownload = () => execute(`
+      return window.__TAURI_INTERNALS__.invoke('get_session_stats').then(stats => ({
+        elapsedMs: performance.now(),
+        receivedBytes: stats.downloadedBytes,
+        engineBps: stats.downloadBps,
+        toolbar: document.querySelector('.library-subtitle')?.textContent?.trim(),
+      }))
+    `)
+    let previous = direction === 'download' ? await sampleDownload() : null
     const before = counter()
     const start = performance.now()
-    await delay(4000)
+    if (previous) {
+      for (let interval = 0; interval < 4; interval++) {
+        await delay(1000)
+        const current = await sampleDownload()
+        const elapsedMs = current.elapsedMs - previous.elapsedMs
+        console.log('M11 download sample', JSON.stringify({
+          elapsedMs,
+          receivedBps: Math.round((current.receivedBytes - previous.receivedBytes) * 1000 / elapsedMs),
+          engineBps: current.engineBps,
+          toolbar: current.toolbar,
+        }))
+        previous = current
+      }
+    } else {
+      await delay(4000)
+    }
     const rate = (counter() - before) * 1000 / (performance.now() - start)
     assert.ok(rate >= limit * 0.5 && rate <= limit * 1.35, `${direction}: measured ${rate} B/s`)
     return Math.round(rate)
