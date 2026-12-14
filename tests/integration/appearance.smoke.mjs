@@ -99,7 +99,7 @@ try {
   await previewAppearance()
   await waitUntil(() => execute('return document.querySelector("h1")?.textContent === "All torrents"'),
     'language preview applied')
-  await execute('document.querySelector("dialog[open] button.secondary").click()')
+  await execute('document.querySelector("dialog[open] .dialog-actions button.secondary").click()')
   await waitUntil(() => execute('return document.querySelector("h1")?.textContent === "Все торренты" && !document.querySelector("dialog[open]")'),
     'cancel closed settings and restored the language')
   assert.equal((await invoke('get_settings')).opacity, originalSettings.opacity)
@@ -141,7 +141,7 @@ try {
   assert.equal(await execute('return document.querySelector("label[for=appearance-language]")?.textContent'), 'Language')
   assert.equal(await execute('return document.querySelector("label[for=max-active-downloads]")?.textContent'), 'Simultaneous downloads')
   assert.equal(await execute('return document.querySelector("label[for=download-limit-kib]")?.textContent'), 'Download, KiB/s')
-  await execute('document.querySelector("dialog[open] button.secondary").click()')
+  await execute('document.querySelector("dialog[open] .dialog-actions button.secondary").click()')
 
   swarm = await startSwarm()
   metadata = join(resolve(profile), `${swarm.name}.torrent`)
