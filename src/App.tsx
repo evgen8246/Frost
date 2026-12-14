@@ -1,5 +1,7 @@
 import { LibraryToolbar } from './LibraryToolbar'
-import { nextSpeedLimits } from './queueSettings'
+import { useLibraryShortcuts } from './useLibraryShortcuts'
+import { useLibrarySort } from './useLibrarySort'
+import { createSpeedLimitSwitch } from './createSpeedLimitSwitch'
 import { useTorrentIntake } from './useTorrentIntake'
 import { useToasts } from './useToasts'
 import { useWindowAppearance } from './useWindowAppearance'
@@ -13,7 +15,7 @@ import { TransferInspector } from './TransferInspector'
 import { AddTorrentDialog, MagnetConsentDialog } from './AddTorrentDialog'
 import { QueueSettingsDialog } from './QueueSettingsDialog'
 import type { Details } from './torrentPreview'
-import { selectedTorrent, visibleTorrents, type LibraryFilter, type LibrarySort } from './library'
+import { selectedTorrent, visibleTorrents, type LibraryFilter } from './library'
 import { LanguageContext, translate } from './locale'
 import { LibrarySidebar, filters } from './LibrarySidebar'
 import { WindowTitleBar } from './WindowTitleBar'
@@ -47,8 +49,7 @@ export function App() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<LibraryFilter>('all')
   const [tagFilter, setTagFilter] = useState<string | null>(null)
-  const [sort, setSort] = useState<LibrarySort>('queue')
-  const [ascending, setAscending] = useState(false)
+  const { sort, ascending, handleColumnSort } = useLibrarySort()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const { torrents, stats, globalDownHistory, globalUpHistory, torrentHistories, libraryError } =
     useTransferSnapshot(firstId => setSelectedId(current => current ?? firstId))
@@ -85,62 +86,27 @@ export function App() {
   }, [])
 
   useWindowAppearance(appearance, theme, uiPrefs, mobileInspectorOpen)
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      if (!target || target.matches('input, textarea, select')) {
-        if (event.key === 'Escape' && target?.matches('input')) target.blur()
-        return
-      }
-      if (document.querySelector('dialog[open]') || event.metaKey || event.ctrlKey || event.altKey) return
-      if (event.key === '/') {
-        event.preventDefault()
-        searchInputRef.current?.focus()
-      } else if (event.key === '[') {
-        updateUiPrefs(prev => ({ ...prev, rail: !prev.rail }))
-      } else if (event.key === 'Escape') {
-        setMobileInspectorOpen(false)
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [updateUiPrefs])
+  const toggleRail = useCallback(() => updateUiPrefs(prev => ({ ...prev, rail: !prev.rail })), [updateUiPrefs])
+  const closeInspector = useCallback(() => setMobileInspectorOpen(false), [])
+  useLibraryShortcuts(searchInputRef, toggleRail, closeInspector)
 
-  async function toggleSpeedLimitSwitch() {
-    if (!settingsSnapshot) return
-    const next = nextSpeedLimits(settingsSnapshot, uiPrefs.lastLimits)
-    if (!next) {
+  const toggleSpeedLimitSwitch = createSpeedLimitSwitch({
+    settingsSnapshot,
+    lastLimits: uiPrefs.lastLimits,
+    setLastLimits: lastLimits => updateUiPrefs(prev => ({ ...prev, lastLimits })),
+    requestLimits: () => {
       pushToast(t('Укажите ненулевой лимит скорости в настройках'))
       setShowSettings(true)
-      return
-    }
-    try {
-      await invoke('set_speed_limits', next.limits)
-      const remembered = next.remembered
-      if (remembered) updateUiPrefs(prev => ({ ...prev, lastLimits: remembered }))
-      await refreshSettingsSnapshot()
-    } catch (cause) {
-      setError(typeof cause === 'string' ? cause : 'Не удалось выполнить действие.')
-    }
-  }
+    },
+    refreshSettingsSnapshot,
+    setError,
+  })
 
   function setTorrentTag(torrentId: string, tagId: string | null) {
     updateUiPrefs(prev => ({
       ...prev,
       torrentTags: assignTorrentTag(prev.torrentTags, torrentId, tagId),
     }))
-  }
-
-  function handleColumnSort(nextSort: LibrarySort) {
-    if (sort !== nextSort) {
-      setSort(nextSort)
-      setAscending(true)
-    } else if (ascending) {
-      setAscending(false)
-    } else {
-      setSort('queue')
-      setAscending(false)
-    }
   }
 
   const activeTag = uiPrefs.tags.find(tag => tag.id === effectiveTagFilter)
