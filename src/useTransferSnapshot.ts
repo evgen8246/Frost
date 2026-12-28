@@ -8,6 +8,7 @@ export function useTransferSnapshot(onFirstTorrent: (id: string) => void) {
   const selectFirst = useEffectEvent(onFirstTorrent)
 
   useEffect(() => subscribeToSnapshots(payload => {
+    setLibraryError(false)
     updateTransfers(payload)
     const firstId = payload.torrents[0]?.id
     if (firstId) selectFirst(firstId)

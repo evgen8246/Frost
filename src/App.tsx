@@ -1,13 +1,14 @@
 import { LibraryToolbar } from './LibraryToolbar'
 import { useLibraryShortcuts } from './useLibraryShortcuts'
-import { useLibrarySort } from './useLibrarySort'
+import { useLibraryView } from './useLibraryView'
+import { useUiPrefs } from './useUiPrefs'
 import { createSpeedLimitSwitch } from './createSpeedLimitSwitch'
 import { useTorrentIntake } from './useTorrentIntake'
 import { useToasts } from './useToasts'
 import { useWindowAppearance } from './useWindowAppearance'
 import { useClientSettings } from './useClientSettings'
-import { useTransferSnapshot } from './useTransferSnapshot'
-import { invoke } from '@tauri-apps/api/core'
+import { scheduleUpdates, useUpdateStatus } from './updates'
+import { invoke } from './ipc'
 import { ArrowDown, ArrowUp, Inbox } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TransferRow } from './TransferRow'
@@ -15,23 +16,22 @@ import { TransferInspector } from './TransferInspector'
 import { AddTorrentDialog, MagnetConsentDialog } from './AddTorrentDialog'
 import { QueueSettingsDialog } from './QueueSettingsDialog'
 import type { Details } from './torrentPreview'
-import { selectedTorrent, visibleTorrents, type LibraryFilter } from './library'
 import { LanguageContext, translate } from './locale'
 import { LibrarySidebar, filters } from './LibrarySidebar'
 import { WindowTitleBar } from './WindowTitleBar'
 import { TransferTrafficPanel } from './TransferTrafficPanel'
 import { SnowCanvas } from './SnowCanvas'
-import {
-  assignTorrentTag,
-  loadUiPrefs,
-  saveUiPrefs,
-  type UiPrefs,
-} from './uiPrefs'
 
 const entryMs = Math.round(performance.now())
 
 export function App() {
-  const [uiPrefs, setUiPrefs] = useState<UiPrefs>(() => loadUiPrefs())
+  const { uiPrefs, updateUiPrefs, toggleRail, setTorrentTag } = useUiPrefs()
+  const {
+    torrents, stats, globalDownHistory, globalUpHistory, libraryError,
+    search, setSearch, filter, setFilter, effectiveTagFilter, setTagFilter, activeTag,
+    sort, ascending, handleColumnSort, visible, selected, selectedHistory, selectRow,
+    mobileInspectorOpen, closeInspector,
+  } = useLibraryView(uiPrefs)
   const [error, setError] = useState('')
   const { appearance, setAppearance, theme, selectTheme, settingsSnapshot, refreshSettingsSnapshot } =
     useClientSettings(setError)
@@ -39,20 +39,22 @@ export function App() {
   const t = useCallback((text: string) => translate(language, text), [language])
   const [details, setDetails] = useState<Details | null>(null)
   const [showSettings, setShowSettings] = useState(false)
-  const { adding, magnetConsent, draft, closeDraft, dragging, addMagnet, chooseTorrent } =
+  const { adding, magnetConsent, draft, closeDraft, dragging, addMagnet, chooseTorrent, sourceError } =
     useTorrentIntake({ details, error, showSettings, setError, setShowSettings })
-  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false)
   const { toasts, pushToast, dismissToast } = useToasts()
+  const autoUpdate = settingsSnapshot?.autoUpdate
+  const readyVersion = useUpdateStatus(status => status.phase === 'ready' ? status.version : null)
+  useEffect(() => {
+    if (autoUpdate) return scheduleUpdates()
+  }, [autoUpdate])
+  useEffect(() => {
+    if (readyVersion) {
+      pushToast(`Frost ${readyVersion} · ${t('Готово к установке')}`, t('Настройки'), () => setShowSettings(true))
+    }
+  }, [readyVersion, pushToast, t])
   const shellRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
-  const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<LibraryFilter>('all')
-  const [tagFilter, setTagFilter] = useState<string | null>(null)
-  const { sort, ascending, handleColumnSort } = useLibrarySort()
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const { torrents, stats, globalDownHistory, globalUpHistory, torrentHistories, libraryError } =
-    useTransferSnapshot(firstId => setSelectedId(current => current ?? firstId))
 
   // Commit the library before starting a second WebView. An early tray click
   // can still open the menu directly, even if the initial snapshot is delayed.
@@ -65,29 +67,7 @@ export function App() {
 
   const [inspectorActions, setInspectorActions] = useState<HTMLDivElement | null>(null)
 
-  const selectRow = useCallback((id: string) => {
-    setSelectedId(id)
-    setMobileInspectorOpen(true)
-  }, [])
-
-  const effectiveTagFilter = uiPrefs.hideTags ? null : tagFilter
-  const visible = visibleTorrents(torrents, search, filter, sort, ascending, {
-    tagId: effectiveTagFilter,
-    torrentTags: uiPrefs.torrentTags,
-  })
-  const selected = selectedTorrent(visible, selectedId)
-
-  const updateUiPrefs = useCallback((updater: UiPrefs | ((current: UiPrefs) => UiPrefs)) => {
-    setUiPrefs(current => {
-      const next = typeof updater === 'function' ? updater(current) : updater
-      saveUiPrefs(next)
-      return next
-    })
-  }, [])
-
   useWindowAppearance(appearance, theme, uiPrefs, mobileInspectorOpen)
-  const toggleRail = useCallback(() => updateUiPrefs(prev => ({ ...prev, rail: !prev.rail })), [updateUiPrefs])
-  const closeInspector = useCallback(() => setMobileInspectorOpen(false), [])
   useLibraryShortcuts(searchInputRef, toggleRail, closeInspector)
 
   const toggleSpeedLimitSwitch = createSpeedLimitSwitch({
@@ -102,19 +82,9 @@ export function App() {
     setError,
   })
 
-  function setTorrentTag(torrentId: string, tagId: string | null) {
-    updateUiPrefs(prev => ({
-      ...prev,
-      torrentTags: assignTorrentTag(prev.torrentTags, torrentId, tagId),
-    }))
-  }
-
-  const activeTag = uiPrefs.tags.find(tag => tag.id === effectiveTagFilter)
   const headingLabel = activeTag
     ? activeTag.name
     : t(filter === 'all' ? 'Все торренты' : filters.find(entry => entry[0] === filter)?.[1] ?? 'Все торренты')
-
-  const selectedHistory = selected ? torrentHistories[selected.id] : undefined
 
   return (
     <LanguageContext.Provider value={language}>
@@ -252,6 +222,7 @@ export function App() {
           </section>
 
           {libraryError && <p role="alert" className="error" style={{ paddingInline: 18 }}>{t('Не удалось обновить библиотеку.')}</p>}
+          {sourceError && <p role="alert" className="error" style={{ paddingInline: 18 }}>{t(sourceError)}</p>}
           {error && (
             <p role="alert" className="error" style={{ paddingInline: 18 }}>
               {t(error)}{' '}
@@ -272,8 +243,8 @@ export function App() {
           downloadHistory={selectedHistory?.down ?? [selected?.downloadBps ?? 0, selected?.downloadBps ?? 0]}
           uploadHistory={selectedHistory?.up ?? [selected?.uploadBps ?? 0, selected?.uploadBps ?? 0]}
           onSetTag={setTorrentTag}
-          onCloseMobile={() => setMobileInspectorOpen(false)}
-          onToast={message => pushToast(message)}
+          onCloseMobile={closeInspector}
+          onToast={pushToast}
           onError={setError}
           actionHostRef={setInspectorActions}
         />

@@ -82,7 +82,7 @@ impl Payload {
             let mut missing_dir = false;
             for component in &parts[..parts.len() - 1] {
                 path.push(component);
-                if !payload.lock_directory(&path, !delete, delete)? {
+                if !payload.lock_directory(&path, !delete && entry.selected, delete)? {
                     missing_dir = true;
                     break;
                 }
@@ -98,7 +98,7 @@ impl Payload {
                 .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS);
             let file = match options.open(&path) {
                 Ok(file) => file,
-                Err(e) if e.kind() == ErrorKind::NotFound && delete => continue,
+                Err(e) if e.kind() == ErrorKind::NotFound && (delete || !entry.selected) => continue,
                 Err(e) if e.kind() == ErrorKind::NotFound => {
                     // Hold a new empty file so the engine cannot follow a replacement during initialization.
                     OpenOptions::new()

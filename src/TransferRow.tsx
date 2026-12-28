@@ -1,6 +1,6 @@
 import { useLocale } from './locale'
 import { availableTransferToggle, formatBytes, formatEta, progressPercent, transferDisplayStatus, statusText, transferRequest, type Torrent } from './transfers'
-import { invoke } from '@tauri-apps/api/core'
+import { errorMessage, invoke } from './ipc'
 import { FileArchive, FolderOpen, Pause, Play, ShieldCheck, Trash2 } from 'lucide-react'
 import { memo, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -45,13 +45,13 @@ export const TransferRow = memo(function TransferRow({
   const st = transferDisplayStatus(torrent.status, percent)
   const isRunning = torrent.status === 'downloading'
 
-  async function run(request: { command: string; args: Record<string, unknown> }) {
+  async function run(request: ReturnType<typeof transferRequest> | { command: 'open_download_folder'; args: { id: string } }) {
     setPending(true)
     onError('')
     try {
       await invoke(request.command, request.args)
     } catch (cause) {
-      onError(typeof cause === 'string' ? cause : 'Не удалось выполнить действие.')
+      onError(errorMessage(cause, 'Не удалось выполнить действие.'))
     } finally {
       setPending(false)
     }

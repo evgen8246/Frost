@@ -1,5 +1,5 @@
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { invoke, type TrayAction } from './ipc'
+import { subscribeToEvent } from './eventSubscription'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { AppWindow, Pause, Play, Plus, Power, Settings } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -40,25 +40,23 @@ export function TrayMenu() {
     }
     syncInitialTheme()
 
-    void invoke<{ language?: string; theme?: string; opacity?: number }>('get_settings')
-      .then(settings => {
-        if (!active) return
-        setLanguage(settings.language === 'en' ? 'en' : 'ru')
-        const theme = settings.theme === 'light' || settings.theme === 'dark'
-          ? settings.theme
-          : (localStorage.getItem('frost-theme') === 'light' ? 'light' : 'dark')
-        applyAppearance(theme, settings.opacity ?? 1)
-      })
-      .catch(() => {})
-
-    const unlisten = listen<TraySyncPayload>('frost://tray-sync', ({ payload }) => {
-      if (!active) return
+    let receivedSync = false
+    function applySettings(payload: TraySyncPayload) {
       if (payload.language === 'en' || payload.language === 'ru') setLanguage(payload.language)
       const theme = payload.theme === 'light' || payload.theme === 'dark'
         ? payload.theme
         : (localStorage.getItem('frost-theme') === 'light' ? 'light' : 'dark')
       applyAppearance(theme, payload.opacity ?? 1)
-    })
+    }
+    function loadSettings() {
+      void invoke('get_settings').then(settings => {
+        if (active && !receivedSync) applySettings(settings)
+      }).catch(() => {})
+    }
+    const unlisten = subscribeToEvent<TraySyncPayload>('frost://tray-sync', payload => {
+      receivedSync = true
+      applySettings(payload)
+    }, loadSettings, loadSettings)
 
     const onStorage = () => {
       try {
@@ -80,12 +78,12 @@ export function TrayMenu() {
       active = false
       window.removeEventListener('storage', onStorage)
       window.removeEventListener('keydown', onKeyDown)
-      void unlisten.then(fn => fn()).catch(() => {})
+      unlisten()
     }
   }, [])
 
   const t = (text: string) => translate(language, text)
-  const trigger = (action: string) => {
+  const trigger = (action: TrayAction) => {
     void invoke('tray_menu_action', { action })
   }
 

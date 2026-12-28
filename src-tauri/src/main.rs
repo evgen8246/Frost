@@ -6,6 +6,7 @@ mod notifications;
 mod sources;
 mod startup;
 mod transfer;
+mod updates;
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -130,8 +131,10 @@ fn main() {
     let app = tauri::Builder::default()
         .manage(sources::PendingSources::new(initial))
         .manage(desktop::Shutdown::default())
+        .manage(updates::Updates::default())
         .plugin(tauri_plugin_single_instance::init(sources::receive))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().pubkey(updates::PUBLIC_KEY).build())
         .setup(|app| {
             // Do not return the error: Tauri turns it into a panic that the user never sees.
             if let Err(error) = initialize(app) {
@@ -156,6 +159,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             sources::take_pending_sources,
             desktop::shutdown,
+            updates::check_for_updates,
+            updates::install_update,
             desktop::prewarm_tray,
             desktop::tray_menu_action,
             desktop::qa_tray_action,

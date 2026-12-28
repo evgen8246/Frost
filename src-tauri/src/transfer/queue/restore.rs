@@ -36,11 +36,12 @@ fn read_legacy(saved: &mut serde_json::Value) -> Result<(Vec<(usize, Entry)>, bo
 
 // SQLite owns priority and explicit pauses. Append any missing engine entries in
 // session order, once per hash. Keep interrupted rechecks even without an engine handle.
-fn restored_entries(current: &[Entry], legacy: &[(usize, Entry)], state: &Path) -> Vec<Entry> {
+fn restored_entries(current: &[Entry], legacy: &[(usize, Entry)], state: &Path) -> Result<Vec<Entry>, String> {
     let mut missing: HashSet<_> = legacy.iter().map(|(_, entry)| entry.id.as_str()).collect();
     let mut entries = Vec::with_capacity(missing.len());
     for entry in current {
-        if missing.remove(entry.id.as_str()) || state.join(format!("{}.recheck", entry.id)).exists()
+        if missing.remove(entry.id.as_str())
+            || state.join(format!("{}.recheck", entry.id)).try_exists().map_err(message)?
         {
             entries.push(entry.clone());
         }
@@ -50,7 +51,7 @@ fn restored_entries(current: &[Entry], legacy: &[(usize, Entry)], state: &Path) 
             entries.push(entry.clone());
         }
     }
-    entries
+    Ok(entries)
 }
 
 // Read under the profile lock while WebView2 starts. Applying the plan is a
@@ -91,7 +92,28 @@ impl RestorePlan {
 
     pub(in crate::transfer) fn apply(self, store: &mut Store, state: &Path) -> Result<(), String> {
         let (legacy, original, rewrite) = match self {
-            Self::Missing => return Ok(()),
+            Self::Missing => {
+                let mut entries = Vec::with_capacity(store.entries.len());
+                for entry in &store.entries {
+                    let id = &entry.id;
+                    if parse_id(id).is_ok()
+                        && state.join(format!("{id}.adding")).try_exists().map_err(message)?
+                        && !state.join(format!("{id}.recheck")).try_exists().map_err(message)?
+                    {
+                        continue;
+                    }
+                    entries.push(entry.clone());
+                }
+                if entries == store.entries {
+                    return Ok(());
+                }
+                return store.replace_checked(entries, rusqlite::TransactionBehavior::Exclusive, || {
+                    if state.join("session.json").try_exists().map_err(message)? {
+                        return Err("Файл сессии появился во время запуска. Перезапустите Frost.".into());
+                    }
+                    Ok(())
+                });
+            }
             Self::Invalid(error) => {
                 store.warnings.push(format!(
                     "Не удалось разобрать сохранённую сессию librqbit ({error}). Очередь и паузы восстановлены из базы Frost."
@@ -113,7 +135,7 @@ impl RestorePlan {
             }
             Ok(())
         };
-        let entries = restored_entries(&store.entries, &legacy, state);
+        let entries = restored_entries(&store.entries, &legacy, state)?;
         let commit =
             || store.replace_checked(entries, rusqlite::TransactionBehavior::Exclusive, validate);
         let Some(saved) = rewrite else {

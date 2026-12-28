@@ -1,22 +1,22 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './ipc'
 import { Pause, Play } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createSelectionWriter } from './fileSelection'
 import { createFileRefresh } from './fileRefresh'
 import { useLocale } from './locale'
 import { setFileSelected, type Details } from './torrentPreview'
 import { fileProgressPercent, formatBytes, type Torrent } from './transfers'
 
-interface Props {
-  torrent: Torrent
+interface Props extends Pick<Torrent, 'id' | 'name' | 'downloadedBytes' | 'status'> {
   detailsOpen: boolean
   onToast: (message: string) => void
   onError: (message: string) => void
 }
 
-export function InspectorFiles({ torrent, detailsOpen, onError, onToast }: Props) {
+export const InspectorFiles = memo(function InspectorFiles({
+  id, name, downloadedBytes, status, detailsOpen, onError, onToast,
+}: Props) {
   const { language, t } = useLocale()
-  const { id, downloadedBytes, status } = torrent
   const [details, setDetails] = useState<Details | null>()
   const [updatingFiles, setUpdatingFiles] = useState(false)
   const writer = useRef<ReturnType<typeof createSelectionWriter> | null>(null)
@@ -34,7 +34,7 @@ export function InspectorFiles({ torrent, detailsOpen, onError, onToast }: Props
   useEffect(() => {
     if (detailsOpen || updatingFiles) return
     const loader = createFileRefresh(
-      () => invoke<Details>('get_torrent_details', { id }),
+      () => invoke('get_torrent_details', { id }),
       result => setDetails(previous => result ?? previous ?? null),
     )
     refresh.current = loader.refresh
@@ -55,13 +55,12 @@ export function InspectorFiles({ torrent, detailsOpen, onError, onToast }: Props
   async function toggleFileSelection(fileIndex: number, nextSelected: boolean) {
     if (!details || updatingFiles) return
     const indices = setFileSelected(selected.map(file => file.index), fileIndex, nextSelected)
-    if (!indices.size) return
 
     setUpdatingFiles(true)
     onError('')
     try {
       const saved = await writer.current?.save([...indices], onError, message => {
-        onToast(`${torrent.name} — ${t(message)}`)
+        onToast(`${name} — ${t(message)}`)
       })
       if (!saved) return
       // Keep the next click consistent while the effect refreshes progress.
@@ -87,19 +86,19 @@ export function InspectorFiles({ torrent, detailsOpen, onError, onToast }: Props
       {details ? (
         <div>
           {details.files.map(file => {
-            const disableToggle = updatingFiles || torrent.status === 'checking' || (file.selected && selectedFileCount <= 1)
+            const disableToggle = updatingFiles || status === 'checking'
             const fileDownloaded = file.downloadedBytes ?? 0
             const filePercent = fileProgressPercent(fileDownloaded, file.sizeBytes)
             const fileStatus = !file.selected
               ? 'paused'
               : filePercent >= 100
                 ? 'done'
-                : torrent.status === 'error'
+                : status === 'error'
                   ? 'error'
-                  : torrent.status === 'paused'
+                  : status === 'paused'
                     ? 'paused'
                     : 'down'
-            const fileRunning = file.selected && torrent.status === 'downloading' && filePercent < 100
+            const fileRunning = file.selected && status === 'downloading' && filePercent < 100
             const toggleLabel = t(file.selected ? 'Приостановить файл' : 'Возобновить файл')
             return (
               <div
@@ -146,4 +145,4 @@ export function InspectorFiles({ torrent, detailsOpen, onError, onToast }: Props
       )}
     </section>
   )
-}
+})

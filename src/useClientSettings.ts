@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './ipc'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { defaultAppearance, type Appearance } from './locale'
 import type { Settings } from './queueSettings'
@@ -12,7 +12,7 @@ export function useClientSettings(setError: (message: string) => void) {
 
   const refreshSettingsSnapshot = useCallback(async () => {
     try {
-      const settings = await invoke<Settings>('get_settings')
+      const settings = await invoke('get_settings')
       setSettingsSnapshot(settings)
       setAppearance({ language: settings.language, opacity: settings.opacity })
       if (!themeTouched.current && (settings.theme === 'light' || settings.theme === 'dark')) {

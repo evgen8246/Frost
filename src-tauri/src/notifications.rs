@@ -1,10 +1,14 @@
-use crate::transfer::Library;
 use std::collections::{HashMap, HashSet};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_winrt_notification::Toast;
 
-pub fn check(app: &AppHandle, observed: &mut HashSet<String>, enabled: bool, english: bool) {
-    let snapshot = app.state::<Library>().completed_downloads();
+pub fn check(
+    app: &AppHandle,
+    observed: &mut HashSet<String>,
+    snapshot: HashMap<String, Option<String>>,
+    enabled: bool,
+    english: bool,
+) {
     let completions = take_new(observed, snapshot);
     if completions.is_empty() || !enabled {
         return;

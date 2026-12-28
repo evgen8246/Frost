@@ -30,6 +30,7 @@ type Settings = {
   theme?: "dark" | "light"
   autostart: boolean
   notifications: boolean
+  autoUpdate: boolean
   maxActiveDownloads: number
   downloadLimitBps: number
   uploadLimitBps: number
@@ -47,6 +48,8 @@ type Stats = {
 
 | Команда | Аргументы | Результат |
 | --- | --- | --- |
+| initial_snapshot | — | { torrents: Torrent[], stats: Stats } либо null |
+| prewarm_tray | entryMs?, readyMs? | void |
 | inspect_torrent | source | Preview |
 | add_torrent | path, downloadDir, selectedFiles, expectedId? | Torrent |
 | add_magnet | magnet, downloadDir, selectedFiles, expectedId? | Torrent |
@@ -66,6 +69,8 @@ type Stats = {
 | take_pending_sources | — | string[] |
 | tray_menu_action | action (`open`, `add`, `pause`, `resume`, `settings`, `quit`) | void |
 | shutdown | — | void |
+| check_for_updates | `progress: Channel<number>` | Версия проверенного обновления или `null`. Канал передаёт процент загрузки от 0 до 100. |
+| install_update | — | `void`. Запрашивает завершение работы Frost, установку подготовленного обновления и перезапуск. |
 
 Параметр source принимает локальный путь к .torrent или Magnet URI. Параметр selectedFiles при добавлении принимает null для всех файлов либо массив индексов из Preview. Команда set_file_priority заменяет набор выбранных индексов. Во время проверки файлов изменение выбора отклоняется. get_torrent_details возвращает фактический каталог торрента в downloadDir. open_download_folder открывает этот каталог в Проводнике Windows. Параметр position задаёт индекс с нуля. При передаче direction сервер вычисляет соседнюю позицию по актуальной очереди. Если торрент уже на границе, команда оставляет порядок прежним. Значение opacity лежит в пределах 0–1, нулевой предел скорости снимает ограничение. Перед вызовом remove_torrent с deleteFiles=true интерфейс запрашивает явное подтверждение удаления содержимого. Frost сначала сохраняет удаление записи из сессии, затем удаляет файлы. При сбое сохранения записи торрент и файлы доступны для повторной попытки.
 

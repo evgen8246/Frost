@@ -170,6 +170,28 @@ impl OpenedFile {
         }
     }
 
+    pub(crate) fn unopened(path: PathBuf) -> Self {
+        Self {
+            file: RwLock::new(OpenedFileLocked { path, ..Default::default() }),
+        }
+    }
+
+    pub(crate) fn open_for_write(&self) -> anyhow::Result<()> {
+        let guard = self.file.read();
+        if guard.fd.is_some() {
+            return Ok(());
+        }
+        drop(guard);
+        let mut guard = self.file.write();
+        if guard.fd.is_none() {
+            let path = &guard.path;
+            std::fs::create_dir_all(path.parent().context("missing payload parent")?)?;
+            guard.fd = Some(File::options().create_new(true).read(true).write(true)
+                .open(path).with_context(|| format!("error creating {path:?}"))?);
+        }
+        Ok(())
+    }
+
     pub fn new_dummy() -> Self {
         Self {
             file: RwLock::new(Default::default()),

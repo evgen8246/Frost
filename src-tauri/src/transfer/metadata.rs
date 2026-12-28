@@ -39,9 +39,6 @@ pub(super) fn inspect_bytes(bytes: &[u8]) -> Result<Preview, String> {
 pub(super) fn selected_indices(files: &[TorrentFile], selection: Option<Vec<usize>>) -> Result<Vec<usize>, String> {
     let available: HashSet<_> = files.iter().map(|file| file.index).collect();
     let mut selection = selection.unwrap_or_else(|| files.iter().map(|file| file.index).collect());
-    if selection.is_empty() {
-        return Err("Выберите хотя бы один файл.".into());
-    }
     if selection.iter().any(|index| !available.contains(index)) {
         return Err("Выбор содержит файл, которого нет в торренте.".into());
     }

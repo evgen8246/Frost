@@ -1,5 +1,5 @@
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { errorMessage, invoke } from './ipc'
+import { retryDelay, subscribeToEvent } from './eventSubscription'
 import type { TorrentSource } from './torrentPreview'
 
 export function nextPendingSource(queue: string[], error: string): TorrentSource | null {
@@ -8,44 +8,52 @@ export function nextPendingSource(queue: string[], error: string): TorrentSource
   return { kind: /^magnet:\?/i.test(value) ? 'magnet' : 'file', value }
 }
 
-export function subscribeToSources(receive: (sources: string[]) => void, onError: (message: string) => void) {
+export function subscribeToSources(receive: (sources: string[]) => void, setSourceError: (message: string) => void) {
   let active = true
+  let connected = false
   let draining = false
   let signaled = false
-  let unsubscribe: (() => void) | undefined
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let failures = 0
 
   async function drain() {
     if (!active) return
+    clearTimeout(retry)
     signaled = true
     if (draining) return
     draining = true
     try {
       while (active && signaled) {
         signaled = false
-        const batch = await invoke<string[]>('take_pending_sources')
-        if (active && batch.length) receive(batch)
+        const batch = await invoke('take_pending_sources')
+        if (!active) return
+        if (connected) setSourceError('')
+        failures = 0
+        if (batch.length) receive(batch)
       }
     } catch (error) {
-      if (active) onError(typeof error === 'string' ? error : 'Не удалось получить внешние источники.')
+      if (active) {
+        failures++
+        if (failures === 1) setSourceError(errorMessage(error, 'Не удалось получить внешние источники.'))
+        retry = setTimeout(drain, retryDelay(failures))
+      }
     } finally {
       draining = false
       if (active && signaled) void drain()
     }
   }
 
-  void listen('frost://sources-changed', drain).then(stop => {
-    if (!active) { stop(); return }
-    unsubscribe = stop
+  const unsubscribe = subscribeToEvent('frost://sources-changed', drain, () => {
+    setSourceError('Не удалось подключить внешние источники.')
     void drain()
-  }).catch(() => {
-    if (active) {
-      onError('Не удалось подключить внешние источники.')
-      void drain()
-    }
+  }, () => {
+    connected = true
+    void drain()
   })
 
   return () => {
     active = false
-    unsubscribe?.()
+    clearTimeout(retry)
+    unsubscribe()
   }
 }

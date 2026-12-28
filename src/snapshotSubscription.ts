@@ -1,5 +1,5 @@
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { invoke } from './ipc'
+import { retryDelay, subscribeToEvent } from './eventSubscription'
 import type { TransferSnapshot } from './transferSnapshot'
 
 export function subscribeToSnapshots(
@@ -8,27 +8,32 @@ export function subscribeToSnapshots(
 ) {
   let active = true
   let receivedEvent = false
-  const subscription = listen<TransferSnapshot>('frost://snapshot', ({ payload }) => {
-    if (!active) return
-    receivedEvent = true
-    receive(payload)
-  }).then(unlisten => {
-    // The first periodic event may have fired before the WebView loaded.
-    // Never replace a live update with a slower startup response.
-    if (active && !receivedEvent) {
-      void invoke<TransferSnapshot | null>('initial_snapshot').then(snapshot => {
-        if (active && !receivedEvent && snapshot) receive(snapshot)
-      }).catch(() => {
-        // A busy library or failed initial read still has the regular update stream.
-      })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let failures = 0
+
+  async function readInitial() {
+    if (!active || receivedEvent) return
+    // Unchanged snapshots are suppressed, so a missed first event may be the last.
+    const snapshot = await invoke('initial_snapshot').catch(() => null)
+    if (!active || receivedEvent) return
+    if (snapshot) {
+      receive(snapshot)
+      return
     }
-    return unlisten
-  }, () => {
-    if (active) onError()
-  })
+    failures++
+    if (failures === 2) onError()
+    timer = setTimeout(readInitial, retryDelay(failures))
+  }
+
+  const unsubscribe = subscribeToEvent<TransferSnapshot>('frost://snapshot', payload => {
+    receivedEvent = true
+    clearTimeout(timer)
+    receive(payload)
+  }, onError, readInitial)
 
   return () => {
     active = false
-    void subscription.then(unlisten => unlisten?.())
+    clearTimeout(timer)
+    unsubscribe()
   }
 }

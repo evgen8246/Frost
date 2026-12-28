@@ -7,7 +7,7 @@ beforeEach(() => vi.resetAllMocks())
 
 const settings: Settings = {
   downloadDir: 'D:/Torrents', theme: 'dark', language: 'ru', opacity: 0.9, autostart: true, notifications: false,
-  maxActiveDownloads: 3, downloadLimitBps: 0, uploadLimitBps: 65_536,
+  maxActiveDownloads: 3, downloadLimitBps: 0, uploadLimitBps: 65_536, autoUpdate: false,
 }
 const fields = { maxActiveDownloads: '3', downloadLimitKib: '0', uploadLimitKib: '64' }
 
@@ -26,6 +26,11 @@ it('persists simultaneous changes together and preserves the other settings', as
 it('skips unchanged values', async () => {
   await saveQueueSettings(settings, fields)
   expect(invoke).not.toHaveBeenCalled()
+})
+
+it('saves the automatic update preference independently of startup and rate limits', async () => {
+  await saveQueueSettings(settings, { ...fields, autoUpdate: true })
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('save_settings', { settings: { ...settings, autoUpdate: true } })
 })
 
 it('saves both background preferences with queue and appearance changes in one request', async () => {

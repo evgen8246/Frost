@@ -1,4 +1,4 @@
-use std::{any::TypeId, collections::HashMap, path::PathBuf};
+use std::{any::TypeId, collections::HashMap, path::{Path, PathBuf}};
 
 use crate::{
     api::TorrentIdOrHash,
@@ -20,6 +20,34 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tracing::{debug, trace, warn};
 
 use super::{SerializedTorrent, SessionPersistenceStore};
+
+async fn write_atomic(path: &Path, temporary: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    let mut file = tokio::fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(temporary)
+        .await
+        .with_context(|| format!("error opening {temporary:?}"))?;
+    let written = async {
+        file.write_all(bytes).await.context("error writing temporary file")?;
+        file.sync_all().await.context("error syncing temporary file")
+    }
+    .await;
+    drop(file);
+    let result = match written {
+        Ok(()) => tokio::fs::rename(temporary, path).await.context("error renaming temporary file"),
+        Err(error) => Err(error),
+    };
+    if result.is_err() {
+        if let Err(error) = tokio::fs::remove_file(temporary).await {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                warn!(?temporary, %error, "could not remove temporary persistence file");
+            }
+        }
+    }
+    result.with_context(|| format!("error saving {path:?}"))
+}
 
 #[derive(Serialize, Deserialize, Default)]
 struct SerializedSessionDatabase {
@@ -85,30 +113,9 @@ impl JsonSessionPersistenceStore {
     }
 
     async fn flush(&self, db_content: &SerializedSessionDatabase) -> anyhow::Result<()> {
-        let tmp_filename = format!("{}.tmp", self.db_filename.to_str().unwrap());
-        let mut tmp = tokio::fs::OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(&tmp_filename)
-            .await
-            .with_context(|| format!("error opening {tmp_filename:?}"))?;
-        trace!(?tmp_filename, "opened temp file");
-
-        let mut buf = Vec::new();
-        serde_json::to_writer(&mut buf, db_content).context("error serializing")?;
-
-        trace!(?tmp_filename, "serialized DB as JSON");
-        tmp.write_all(&buf)
-            .await
-            .with_context(|| format!("error writing {tmp_filename:?}"))?;
-        trace!(?tmp_filename, "wrote to temp file");
-        tmp.sync_all().await.context("error syncing persistence file")?;
-        drop(tmp);
-
-        tokio::fs::rename(&tmp_filename, &self.db_filename)
-            .await
-            .context("error renaming persistence file")?;
+        let bytes = serde_json::to_vec(db_content).context("error serializing session database")?;
+        let temporary = self.db_filename.with_extension("json.tmp");
+        write_atomic(&self.db_filename, &temporary, &bytes).await?;
         trace!(filename=?self.db_filename, "wrote persistence");
         Ok(())
     }
@@ -159,27 +166,20 @@ impl JsonSessionPersistenceStore {
 
         if write_torrent_file && !torrent_bytes.is_empty() {
             let torrent_bytes_file = self.torrent_bytes_filename(&torrent.info_hash());
-            match tokio::fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .open(&torrent_bytes_file)
-                .await
-            {
-                Ok(mut f) => {
-                    if let Err(e) = f.write_all(&torrent_bytes).await {
-                        warn!(error=?e, file=?torrent_bytes_file, "error writing torrent bytes")
-                    }
-                }
-                Err(e) => {
-                    warn!(error=?e, file=?torrent_bytes_file, "error opening torrent bytes file")
-                }
-            }
+            let temp = torrent_bytes_file.with_extension("torrent.tmp");
+            write_atomic(&torrent_bytes_file, &temp, &torrent_bytes).await?;
         }
 
         let mut db = self.db_content.write().await;
-        db.torrents.insert(id, st);
-        self.flush(&db).await?;
+        let previous = db.torrents.insert(id, st);
+        if let Err(error) = self.flush(&db).await {
+            if let Some(previous) = previous {
+                db.torrents.insert(id, previous);
+            } else {
+                db.torrents.remove(&id);
+            }
+            return Err(error);
+        }
 
         Ok(())
     }
@@ -218,20 +218,8 @@ impl BitVFactory for JsonSessionPersistenceStore {
     ) -> anyhow::Result<Box<dyn BitV>> {
         let h = self.to_hash(id).await?;
         let filename = self.bitv_filename(&h);
-        let tmp_filename = format!("{}.tmp", filename.to_str().context("bug")?);
-        let mut dst = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&tmp_filename)
-            .await
-            .with_context(|| format!("error opening {filename:?}"))?;
-        tokio::io::copy(&mut b.as_raw_slice(), &mut dst)
-            .await
-            .context("error writing bitslice to {filename:?}")?;
-        tokio::fs::rename(&tmp_filename, &filename)
-            .await
-            .with_context(|| format!("error renaming {tmp_filename:?} to {filename:?}"))?;
+        let temporary = filename.with_extension("bitv.tmp");
+        write_atomic(&filename, &temporary, b.as_raw_slice()).await?;
         trace!(?filename, "stored initial check bitfield");
         Ok(DiskBackedBitV::new(filename.clone(), self.spawner.clone())
             .await

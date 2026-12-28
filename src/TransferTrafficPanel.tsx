@@ -31,7 +31,7 @@ export function TransferTrafficPanel({
       ]
         .filter(Boolean)
         .join(' · ') + ` ${t('КиБ/с')}`
-    : t('не задан')
+    : t('Не задан')
 
   return (
     <>

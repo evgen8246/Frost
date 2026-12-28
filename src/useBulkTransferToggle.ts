@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { errorMessage, invoke } from './ipc'
 import { useState } from 'react'
 import { availableTransferToggle, type Torrent } from './transfers'
 
@@ -24,7 +24,7 @@ export function useBulkTransferToggle(torrents: Torrent[], setError: (message: s
     try {
       await toggleTransfers(torrents, hasPausable)
     } catch (cause) {
-      setError(typeof cause === 'string' ? cause : 'Не удалось выполнить действие.')
+      setError(errorMessage(cause, 'Не удалось выполнить действие.'))
     } finally {
       setBulkBusy(false)
     }

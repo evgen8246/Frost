@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Layers, MountainSnow, Pause, Pencil, X } from 'lucide-react'
 import { libraryCounts, type LibraryFilter } from './library'
 import { useLocale } from './locale'
@@ -30,12 +31,15 @@ export function LibrarySidebar({
   torrents, uiPrefs, updateUiPrefs, filter, setFilter, effectiveTagFilter, setTagFilter, pushToast, children,
 }: Props) {
   const { language, t } = useLocale()
-  const counts = libraryCounts(torrents)
-  const tagCounts = new Map<string, number>()
-  for (const torrent of torrents) {
-    const id = uiPrefs.torrentTags[torrent.id]
-    if (id) tagCounts.set(id, (tagCounts.get(id) ?? 0) + 1)
-  }
+  const counts = useMemo(() => libraryCounts(torrents), [torrents])
+  const tagCounts = useMemo(() => {
+    const totals = new Map<string, number>()
+    for (const torrent of torrents) {
+      const id = uiPrefs.torrentTags[torrent.id]
+      if (id) totals.set(id, (totals.get(id) ?? 0) + 1)
+    }
+    return totals
+  }, [torrents, uiPrefs.torrentTags])
   const {
     tagComposerOpen, setTagComposerOpen, tagInput, setTagInput, editingTagId,
     setEditingTagId, editingTagName, setEditingTagName, submitNewTag,

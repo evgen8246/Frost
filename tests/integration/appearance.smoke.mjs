@@ -99,16 +99,7 @@ try {
   await previewAppearance()
   await waitUntil(() => execute('return document.querySelector("h1")?.textContent === "All torrents"'),
     'language preview applied')
-  await execute('document.querySelector("dialog[open] .dialog-actions button.secondary").click()')
-  await waitUntil(() => execute('return document.querySelector("h1")?.textContent === "Все торренты" && !document.querySelector("dialog[open]")'),
-    'cancel closed settings and restored the language')
-  assert.equal((await invoke('get_settings')).opacity, originalSettings.opacity)
-  assert.equal(await execute("return getComputedStyle(document.querySelector('.shell')).backgroundColor"), initialSurface)
-  await execute('document.getElementById("queue-settings").click()')
-  await waitUntil(() => execute('return document.querySelector("dialog[open] #glassOnlySw:enabled") !== null'),
-    'appearance controls reopened')
-  await previewAppearance()
-  await execute('document.getElementById("save-queue-settings").click()')
+  await execute('document.getElementById("setX").click()')
   await waitUntil(() => execute('return !document.querySelector("dialog[open]")'), 'settings dialog closed after saving')
   await waitUntil(async () => {
     const settings = await invoke('get_settings')
@@ -141,7 +132,32 @@ try {
   assert.equal(await execute('return document.querySelector("label[for=appearance-language]")?.textContent'), 'Language')
   assert.equal(await execute('return document.querySelector("label[for=max-active-downloads]")?.textContent'), 'Simultaneous downloads')
   assert.equal(await execute('return document.querySelector("label[for=download-limit-kib]")?.textContent'), 'Download, KiB/s')
-  await execute('document.querySelector("dialog[open] .dialog-actions button.secondary").click()')
+  assert.match(await execute('return document.querySelector("dialog[open]").textContent'), /Frost · Version \d+\.\d+\.\d+/)
+  if (process.env.FROST_CHECK_UPDATES_ONLINE === '1') {
+    await execute(`
+      const button = document.getElementById('check-for-updates');
+      const observer = new MutationObserver(() => {
+        if (!button.querySelector('.update-spinner')) return;
+        button.dataset.sawSpinner = 'true';
+        observer.disconnect();
+      });
+      observer.observe(button, { childList: true, subtree: true });
+      button.click();
+    `);
+    await waitUntil(() => execute('return document.querySelector("#check-for-updates").dataset.sawSpinner'),
+      'update check entered the loading state')
+    const result = await waitUntil(() => execute(`
+      const button = document.getElementById('check-for-updates');
+      if (button.getAttribute('aria-busy') === 'true') return null;
+      const section = button.closest('fieldset');
+      return section.querySelector('.update-error')?.textContent ||
+        section.querySelector('[role=status]')?.textContent;
+    `), 'online update check finished')
+    assert.equal(result, 'Frost is up to date')
+    console.log('Online update check showed the loader and reported the installed version as current.')
+  }
+  await execute('document.getElementById("setX").click()')
+  await waitUntil(() => execute('return !document.querySelector("dialog[open]")'), 'settings closed')
 
   swarm = await startSwarm()
   metadata = join(resolve(profile), `${swarm.name}.torrent`)

@@ -1,7 +1,10 @@
+import { version } from '../package.json'
 import { GlassCustomizer } from './GlassCustomizer'
 import { Check, ChevronDown, X } from 'lucide-react'
 import { useState } from 'react'
 import { useQueueSettingsDraft } from './useQueueSettingsDraft'
+import { UpdateSettings } from './UpdateSettings'
+import { installUpdate } from './updates'
 import { useLocale, type Appearance, type Language } from './locale'
 import { ACCENTS, type UiPrefs } from './uiPrefs'
 
@@ -33,8 +36,8 @@ export function QueueSettingsDialog({
 }) {
   const { language, t } = useLocale()
   const [langMenuOpen, setLangMenuOpen] = useState(false)
-  const { dialog, settings, appearance, fields, setFields, saving, error, chooseDownloadFolder, save, previewAppearance, cancel } =
-    useQueueSettingsDraft({ theme, uiPrefs, onSelectTheme, onUiPrefs, onAppearance, onClose })
+  const { dialog, settings, appearance, fields, setFields, saving, error, chooseDownloadFolder, save, previewAppearance, close } =
+    useQueueSettingsDraft({ theme, onAppearance, onClose })
 
   function preferenceSwitch(key: PreferenceKey) {
     const label = t(preferenceLabels[key])
@@ -71,7 +74,7 @@ export function QueueSettingsDialog({
         const target = event.target as HTMLElement
         if (target === dialog.current && !saving) {
           setLangMenuOpen(false)
-          cancel()
+          close()
           return
         }
         if (!target.closest('#langDd')) setLangMenuOpen(false)
@@ -82,7 +85,7 @@ export function QueueSettingsDialog({
           setLangMenuOpen(false)
           return
         }
-        if (!saving) cancel()
+        if (!saving) close()
       }}
     >
       <h2 id="setT">
@@ -94,12 +97,12 @@ export function QueueSettingsDialog({
           style={{ display: 'grid' }}
           disabled={saving}
           aria-label={t('Закрыть')}
-          onClick={cancel}
+          onClick={close}
         >
           <X size={14} aria-hidden="true" />
         </button>
       </h2>
-      <form onSubmit={event => { event.preventDefault(); void save() }}>
+      <form onSubmit={event => { event.preventDefault(); close() }}>
         <fieldset disabled={!settings || saving}>
           <legend>{t('Оформление')}</legend>
 
@@ -309,16 +312,14 @@ export function QueueSettingsDialog({
           </label>
         </fieldset>
 
-        <p className="hint" style={{ textAlign: 'center', opacity: 0.75 }}>Project by evgen8246</p>
+        <UpdateSettings
+          enabled={fields.autoUpdate ?? false}
+          disabled={!settings || saving}
+          onChange={autoUpdate => setFields({ ...fields, autoUpdate })}
+          onInstall={() => void save(installUpdate)}
+        />
+        <p className="hint" style={{ textAlign: 'center', opacity: 0.75 }}>Frost · {t('Версия')} {version} · Project by evgen8246</p>
         {error && <p className="error" role="alert">{t(error)}</p>}
-        <div className="dialog-actions end">
-          <button type="button" className="secondary" disabled={saving} onClick={cancel}>
-            {t('Отмена')}
-          </button>
-          <button id="save-queue-settings" type="submit" className="add go" disabled={!settings || saving}>
-            {t('Сохранить')}
-          </button>
-        </div>
       </form>
     </dialog>
   )

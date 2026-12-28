@@ -1,5 +1,5 @@
 # Run with pwsh from the repository root after installing the NSIS candidate.
-param([string]$Node = 'node')
+param([string]$Node = 'node', [string]$Binary)
 
 $ErrorActionPreference = 'Stop'
 trap {
@@ -75,8 +75,20 @@ function Find-Preview($name, $kind) {
     }
     throw "Missing $kind preview $name. Consent invoked=$consented. Magnet fixture $stats"
 }
-$exe = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
-$env:FROST_PROFILE_DIR = (New-Item -ItemType Directory ".qa-tmp/I14 пробел $(New-Guid)").FullName
+$exe = if ($Binary) {
+    (Resolve-Path -LiteralPath $Binary).Path
+} else {
+    Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
+}
+function Open-Source($source, $kind) {
+    if ($Binary) {
+        $launch = [Diagnostics.ProcessStartInfo]::new($exe)
+        $launch.ArgumentList.Add($source)
+        return [Diagnostics.Process]::Start($launch)
+    }
+    return Get-Process -Id ([Shell]::Open($source, "Frost.$kind")) -ErrorAction Ignore
+}
+$env:FROST_PROFILE_DIR = (New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "I14 пробел $(New-Guid)")).FullName
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
 $start = [Diagnostics.ProcessStartInfo]::new((Get-Command -CommandType Application $Node).Source)
 $start.WorkingDirectory = (Get-Location).Path
@@ -111,7 +123,8 @@ try {
     $fixtures = $line.Result | ConvertFrom-Json
     foreach ($first in 'Torrent','Magnet') {
         $second = if ($first -eq 'Torrent') { 'Magnet' } else { 'Torrent' }
-        $app = Get-Process -Id ([Shell]::Open($fixtures.$first[0], "Frost.$first"))
+        $app = Open-Source $fixtures.$first[0] $first
+        if (!$app) { throw "Cold $first handler process unavailable." }
         # ShellExecuteEx can return before the image path becomes available.
         # Retry only an empty path, never a different executable.
         $pathClock = [Diagnostics.Stopwatch]::StartNew()
@@ -125,7 +138,7 @@ try {
         $cancel = Find-Preview $fixtures.$first[1] $first
         if (!(Test-Path "$env:FROST_PROFILE_DIR/state")) { throw 'Unexpected Frost profile' }
         "PASS cold $first PID $($app.Id)"
-        $warm = Get-Process -Id ([Shell]::Open($fixtures.$second[0], "Frost.$second")) -ErrorAction Ignore
+        $warm = Open-Source $fixtures.$second[0] $second
         if ($warm -and !$warm.WaitForExit(5000)) { throw 'Unexpected second process' }
         $cancel.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         $null = Find-Preview $fixtures.$second[1] $second

@@ -1,3 +1,4 @@
+import { errorMessage } from './ipc'
 import { inspectSource, type TorrentDraft } from './inspectSource'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -22,7 +23,8 @@ export function useTorrentIntake({ details, error, showSettings, setError, setSh
   const [pendingSources, setPendingSources] = useState<string[]>([])
   const opening = useRef(false)
 
-  useEffect(() => subscribeToSources(batch => setPendingSources(current => [...current, ...batch]), setError), [])
+  const [sourceError, setSourceError] = useState('')
+  useEffect(() => subscribeToSources(batch => setPendingSources(current => [...current, ...batch]), setSourceError), [])
 
   useEffect(() => {
     const source = nextPendingSource(pendingSources, error)
@@ -52,7 +54,7 @@ export function useTorrentIntake({ details, error, showSettings, setError, setSh
       const source = await pick()
       if (source) setDraft(await inspectSource(source, confirmMagnet))
     } catch (cause) {
-      setError(typeof cause === 'string' ? cause : 'Не удалось добавить торрент.')
+      setError(errorMessage(cause, 'Не удалось добавить торрент.'))
     } finally {
       opening.current = false
       setAdding(false)
@@ -105,5 +107,5 @@ export function useTorrentIntake({ details, error, showSettings, setError, setSh
     }
   }, [])
 
-  return { adding, magnetConsent, draft, closeDraft: () => setDraft(null), dragging, addMagnet, chooseTorrent }
+  return { adding, magnetConsent, draft, closeDraft: () => setDraft(null), dragging, addMagnet, chooseTorrent, sourceError }
 }

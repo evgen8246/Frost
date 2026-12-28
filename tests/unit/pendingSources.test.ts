@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { nextPendingSource, subscribeToSources } from '../../src/pendingSources'
@@ -6,6 +6,22 @@ import { nextPendingSource, subscribeToSources } from '../../src/pendingSources'
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
 beforeEach(() => vi.resetAllMocks())
+afterEach(() => { vi.useRealTimers() })
+
+it('retries a failed source read without another launch or duplicate listeners', async () => {
+  vi.useFakeTimers()
+  vi.mocked(listen).mockResolvedValue(vi.fn())
+  vi.mocked(invoke).mockRejectedValueOnce('busy').mockResolvedValueOnce(['a.torrent'])
+  const receive = vi.fn()
+  const setSourceError = vi.fn()
+  const close = subscribeToSources(receive, setSourceError)
+  await vi.advanceTimersByTimeAsync(750)
+  expect(setSourceError.mock.calls).toEqual([['busy'], ['']])
+  expect(receive).toHaveBeenCalledExactlyOnceWith(['a.torrent'])
+  expect(listen).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+  close()
+})
 
 it('holds the next source until the previous error is cleared', () => {
   const queue = ['next.torrent', 'magnet:?xt=urn:btih:123']

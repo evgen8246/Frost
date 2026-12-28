@@ -43,7 +43,10 @@ impl Library {
         if previous.upload_limit_bps != settings.upload_limit_bps {
             self.session.ratelimits.set_upload_bps(limits.upload_bps);
         }
-        self.schedule_locked().await
+        if previous.max_active_downloads != settings.max_active_downloads {
+            self.schedule_locked().await?;
+        }
+        Ok(())
     }
 }
 
@@ -56,8 +59,11 @@ pub fn get_settings(library: State<'_, Library>) -> Result<Settings, String> {
 
 #[tauri::command]
 pub async fn save_settings(library: State<'_, Library>, settings: Settings) -> Result<(), String> {
-    let _guard = library.mutations.lock().await;
-    library.save_locked(settings, true).await
+    let _guard = library.begin_mutation().await?;
+    let result = library.save_locked(settings, true).await;
+    drop(_guard);
+    library.snapshot_requested.notify_one();
+    result
 }
 
 #[tauri::command]
@@ -66,7 +72,7 @@ pub async fn set_speed_limits(
     download_limit_bps: u32,
     upload_limit_bps: u32,
 ) -> Result<(), String> {
-    let _guard = library.mutations.lock().await;
+    let _guard = library.begin_mutation().await?;
     let mut settings = library.settings();
     settings.download_limit_bps = download_limit_bps;
     settings.upload_limit_bps = upload_limit_bps;
@@ -75,7 +81,7 @@ pub async fn set_speed_limits(
 
 #[tauri::command]
 pub async fn set_theme(library: State<'_, Library>, theme: String) -> Result<(), String> {
-    let _guard = library.mutations.lock().await;
+    let _guard = library.begin_mutation().await?;
     let mut settings = library.settings();
     settings.theme = theme;
     library.save_locked(settings, false).await
@@ -148,7 +154,11 @@ pub async fn move_torrent(
         _ => return Err("Укажите позицию или направление перемещения.".into()),
     };
     let id = parse_id(&id)?.as_string();
-    let _guard = library.mutations.lock().await;
+    #[cfg(feature = "qa-controls")]
+    let start = std::time::Instant::now();
+    let _guard = library.begin_mutation().await?;
+    #[cfg(feature = "qa-controls")]
+    let acquired = std::time::Instant::now();
     let members = library
         .rows()
         .into_iter()
@@ -160,7 +170,12 @@ pub async fn move_torrent(
         let next = reorder(&store.entries, &members, &id, movement)?;
         store.replace(next)?;
     }
-    library.schedule_locked().await
+    let result = library.schedule_locked().await;
+    drop(_guard);
+    library.snapshot_requested.notify_one();
+    #[cfg(feature = "qa-controls")]
+    super::stats::trace_latency("move", start, acquired);
+    result
 }
 
 #[cfg(test)]
@@ -269,7 +284,8 @@ mod tests {
                 row("b", "paused", 20),
                 row("a", "downloading", 30),
             ];
-            library.queue_snapshot(&mut rows);
+            library.annotate_queue(&mut rows);
+            Library::order_rows(&mut rows);
             let seen: Vec<_> = rows
                 .iter()
                 .map(|t| (t.id.as_str(), t.queue_position))

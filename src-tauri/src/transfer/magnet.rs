@@ -3,7 +3,7 @@ use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, Magnet};
 use std::{net::SocketAddr, time::Duration};
 use tauri::Url;
 
-const MAGNET_TIMEOUT: Duration = Duration::from_secs(25);
+const MAGNET_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
 pub(super) struct MagnetMetadata {
@@ -22,11 +22,20 @@ pub(super) fn magnet_url(source: &str) -> Result<Url, String> {
     }
     // Frost applies file selection after inspecting metadata. Do not let a query
     // parameter expand arbitrary index ranges inside the engine's parser.
-    let params: Vec<_> = url.query_pairs().filter(|(key, _)| key != "so").into_iter()
-        .map(|(key, value)| (key.into_owned(), value.into_owned())).collect();
+    let mut params = Vec::new();
+    for (key, value) in url.query_pairs() {
+        match key.as_ref() {
+            "xt" if value.get(..9).is_some_and(|prefix| prefix.eq_ignore_ascii_case("urn:btih:")) => {
+                if let Ok(hash) = value[9..].to_ascii_uppercase().parse::<librqbit::dht::Id20>() {
+                    params.push((key.into_owned(), format!("urn:btih:{}", hash.as_string())));
+                }
+            }
+            "xt" | "so" => {}
+            _ => params.push((key.into_owned(), value.into_owned())),
+        }
+    }
     url.query_pairs_mut().clear().extend_pairs(params);
-    let magnet = Magnet::parse(url.as_str()).map_err(|_| "Не удалось прочитать magnet-ссылку.")?;
-    if magnet.as_id20().is_none() {
+    if Magnet::parse(url.as_str()).ok().and_then(|magnet| magnet.as_id20()).is_none() {
         return Err("Magnet-ссылка должна содержать идентификатор BitTorrent v1.".into());
     }
     Ok(url)
@@ -51,7 +60,7 @@ pub(super) async fn resolve_magnet(library: &Library, source: &str) -> Result<Ma
         Some(AddTorrentOptions { list_only: true, ..Default::default() }),
     );
     let response = tokio::time::timeout(MAGNET_TIMEOUT, task).await
-        .map_err(|_| "Не удалось получить метаданные за 25 секунд. Попробуйте ещё раз.")?
+        .map_err(|_| "Не удалось получить метаданные за 60 секунд. Попробуйте ещё раз.")?
         .map_err(|error| format!("Не удалось получить метаданные. {error:#}"))?;
     let metadata = match response {
         AddTorrentResponse::ListOnly(data) => MagnetMetadata {

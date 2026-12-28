@@ -20,6 +20,8 @@ pub struct Settings {
     pub theme: String,
     pub autostart: bool,
     pub notifications: bool,
+    #[serde(default)]
+    pub auto_update: bool,
     pub max_active_downloads: u32,
     pub download_limit_bps: u32,
     pub upload_limit_bps: u32,
@@ -34,6 +36,7 @@ impl Settings {
             theme: default_theme(),
             autostart: false,
             notifications: true,
+            auto_update: false,
             max_active_downloads: 3,
             download_limit_bps: 0,
             upload_limit_bps: 0,
@@ -117,6 +120,7 @@ mod tests {
         assert_eq!(settings.theme, "dark");
         assert_eq!(settings.max_active_downloads, 2);
         assert!(settings.notifications);
+        assert!(!settings.auto_update);
         assert_eq!(settings.download_limit_bps, 0);
         assert!(Settings::from_saved("[]", root).is_err());
         assert!(Settings::from_saved(r#"{"maxActiveDownloads":0}"#, root).is_err());

@@ -25,6 +25,7 @@ jobs:
       installer: ${{ steps.stage.outputs.installer }}
       commit: ${{ steps.tag.outputs.commit }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
+      updater: ${{ steps.tag.outputs.updater }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -37,6 +38,8 @@ jobs:
       - name: Verify the release tag
         id: tag
         shell: pwsh
+        env:
+          FROST_UPDATER_PUBLIC_KEY: ${{ vars.FROST_UPDATER_PUBLIC_KEY }}
         run: |
           $tag = $env:GITHUB_REF_NAME
           if ($tag -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
@@ -55,10 +58,20 @@ jobs:
           $commit = git rev-parse --verify HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the checked-out commit.' }
           "commit=$commit" >> $env:GITHUB_OUTPUT
+          if ($env:FROST_UPDATER_PUBLIC_KEY) {
+            $key = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:FROST_UPDATER_PUBLIC_KEY))
+            if ($key -notmatch '^untrusted comment: .*public key' -or [Convert]::FromBase64String(($key -split "\n")[1]).Length -ne 42) {
+              throw 'Expected a Tauri updater public key.'
+            }
+            "updater=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Warning 'No FROST_UPDATER_PUBLIC_KEY. This release supports manual installation only.'
+          }
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - run: npm ci
       - name: Build the NSIS installer
         env:
+          FROST_UPDATER_PUBLIC_KEY: ${{ vars.FROST_UPDATER_PUBLIC_KEY }}
           RUSTUP_TOOLCHAIN: stable
           CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
         run: npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis -- --locked
@@ -91,10 +104,38 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: needs.build.outputs.updater == 'true'
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: needs.build.outputs.updater == 'true'
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install the locked Tauri signer
+        if: needs.build.outputs.updater == 'true'
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           artifact-ids: ${{ needs.build.outputs.artifact }}
           path: release
+      - name: Sign the update with its release version
+        if: needs.build.outputs.updater == 'true'
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          INSTALLER_NAME: ${{ needs.build.outputs.installer }}
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          node node_modules/@tauri-apps/cli/tauri.js signer sign --app-version "${GITHUB_REF_NAME#v}" "release/$INSTALLER_NAME"
+          test -s "release/$INSTALLER_NAME.sig"
       - name: Prepare a draft release
         shell: bash
         working-directory: release
@@ -102,12 +143,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
           INSTALLER_NAME: ${{ needs.build.outputs.installer }}
+          UPDATER: ${{ needs.build.outputs.updater }}
         run: |
           sha256sum "$INSTALLER_NAME" > "$INSTALLER_NAME.sha256"
+          assets=("$INSTALLER_NAME" "$INSTALLER_NAME.sha256")
+          if [[ "$UPDATER" == "true" ]]; then assets+=("$INSTALLER_NAME.sig"); fi
           current_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
           if [[ "$current_commit" != "$RELEASE_COMMIT" ]]; then
             echo "Release tag no longer points to the built commit." >&2
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" "$INSTALLER_NAME" "$INSTALLER_NAME.sha256" \
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Frost ${GITHUB_REF_NAME#v}"

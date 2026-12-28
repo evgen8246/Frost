@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { errorMessage, invoke } from './ipc'
 import { nextSpeedLimits, type Settings } from './queueSettings'
 import type { UiPrefs } from './uiPrefs'
 
@@ -30,7 +30,7 @@ export function createSpeedLimitSwitch({
       if (remembered) setLastLimits(remembered)
       await refreshSettingsSnapshot()
     } catch (cause) {
-      setError(typeof cause === 'string' ? cause : 'Не удалось выполнить действие.')
+      setError(errorMessage(cause, 'Не удалось выполнить действие.'))
     }
   }
 }

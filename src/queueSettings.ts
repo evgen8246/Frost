@@ -1,5 +1,5 @@
 import type { LastSpeedLimits } from './uiPrefs'
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './ipc'
 import type { Appearance } from './locale'
 
 export interface Settings {
@@ -9,6 +9,7 @@ export interface Settings {
   theme?: 'dark' | 'light'
   autostart: boolean
   notifications: boolean
+  autoUpdate: boolean
   maxActiveDownloads: number
   downloadLimitBps: number
   uploadLimitBps: number
@@ -21,6 +22,7 @@ export interface QueueFields {
   uploadLimitKib: string
   autostart?: boolean
   notifications?: boolean
+  autoUpdate?: boolean
 }
 
 const maxU32 = 4_294_967_295
@@ -49,9 +51,10 @@ export async function saveQueueSettings(
   const downloadDir = fields.downloadDir ?? current.downloadDir
   const autostart = fields.autostart ?? current.autostart
   const notifications = fields.notifications ?? current.notifications
+  const autoUpdate = fields.autoUpdate ?? current.autoUpdate
   const { language, opacity, theme = current.theme } = appearance
   // set_theme already persists the live preview. A full save must not restore the opening theme.
-  const preferences = { downloadDir, maxActiveDownloads, language, opacity, autostart, notifications }
+  const preferences = { downloadDir, maxActiveDownloads, language, opacity, autostart, notifications, autoUpdate }
   const keys = Object.keys(preferences) as (keyof typeof preferences)[]
   if (keys.some(key => preferences[key] !== current[key])) {
     await invoke('save_settings', { settings: { ...current, ...speeds, ...preferences, theme } })

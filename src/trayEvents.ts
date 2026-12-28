@@ -1,21 +1,15 @@
-import { listen } from '@tauri-apps/api/event'
+import { subscribeToEvent } from './eventSubscription'
 
 export function subscribeToTray(add: () => void, settings: () => void, showError: (message: string) => void) {
-  let active = true
-  const subscriptions = [
-    listen<string>('frost://action', ({ payload }) => {
-      if (active && payload === 'add') add()
-      if (active && payload === 'settings') settings()
-    }),
-    listen<string>('frost://error', ({ payload }) => {
-      if (active) showError(payload)
-    }),
-  ].map(subscription => subscription.catch(() => {
-    if (active) showError('Не удалось подключиться к меню трея.')
-  }))
+  const onError = () => showError('Не удалось подключиться к меню трея.')
+  const stopActions = subscribeToEvent<string>('frost://action', payload => {
+    if (payload === 'add') add()
+    if (payload === 'settings') settings()
+  }, onError)
+  const stopErrors = subscribeToEvent('frost://error', showError, onError)
 
   return () => {
-    active = false
-    for (const subscription of subscriptions) void subscription.then(unlisten => unlisten?.())
+    stopActions()
+    stopErrors()
   }
 }

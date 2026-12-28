@@ -135,7 +135,7 @@ async function saveBackgroundSettings({ autostart, notifications }) {
       if (input.checked !== checked) input.click();
     }
   `, { autostart, notifications })
-  await execute('document.getElementById("save-queue-settings").click()')
+  await execute('document.getElementById("setX").click()')
   await waitUntil(() => execute('return !document.querySelector("dialog[open]")'), 'background settings saved')
   await waitUntil(async () => {
     const settings = await invoke('get_settings')

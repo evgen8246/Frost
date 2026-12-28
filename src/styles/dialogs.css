@@ -348,6 +348,67 @@ dialog.add-dialog h2 {
   color: var(--sub);
 }
 
+.update-controls {
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.update-controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  background: var(--chip);
+  font-weight: 600;
+}
+
+.update-controls .update-install {
+  background: var(--a);
+  color: white;
+}
+
+.update-check[aria-busy="true"] {
+  opacity: 1;
+}
+
+.update-spinner {
+  color: var(--a);
+  animation: update-spin .8s linear infinite;
+}
+
+@keyframes update-spin {
+  to { transform: rotate(360deg); }
+}
+
+.update-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 0 108px;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-progress progress {
+  min-width: 0;
+  flex: 1;
+  width: 0;
+  height: 8px;
+  accent-color: var(--a);
+}
+
+.update-progress span {
+  min-width: 4ch;
+  text-align: right;
+}
+
+.update-error {
+  color: var(--error);
+}
+
 .checkbox-row {
   display: flex;
   align-items: center;
@@ -424,6 +485,16 @@ dialog.add-dialog h2 {
   background: var(--chip);
   border: 1px solid var(--edge);
   font-weight: 600;
+}
+
+.dialog-actions .destructive {
+  background: #b42318;
+  border-color: #b42318;
+  color: white;
+}
+
+.dialog-actions .destructive:hover {
+  background: #912018;
 }
 
 .dialog-actions .go,

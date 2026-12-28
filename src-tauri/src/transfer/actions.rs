@@ -1,5 +1,5 @@
 use super::{
-    inspect_bytes, message, parse_id, payload::Payload, selected_indices, Library, ManagedTorrent,
+    inspect_bytes, message, parse_id, payload::Payload, selected_indices, Library, ManagedTorrent, TorrentFile,
 };
 use librqbit::{dht::Id20, AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, TorrentStatsState};
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,32 @@ struct Recheck {
     order: usize,
 }
 
+impl Recheck {
+    fn mark_selected(&self, files: &mut [TorrentFile]) -> Result<(), String> {
+        let selected = selected_indices(files, self.selected.clone())?;
+        for file in files {
+            file.selected = selected.binary_search(&file.index).is_ok();
+        }
+        Ok(())
+    }
+}
+
+fn commit_journal(
+    file: std::fs::File,
+    temporary: &Path,
+    journal: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut file = file;
+    let written = write(&mut file).and_then(|()| file.sync_all().map_err(message));
+    drop(file);
+    let result = written.and_then(|()| std::fs::rename(temporary, journal).map_err(message));
+    if result.is_err() {
+        let _ = std::fs::remove_file(temporary);
+    }
+    result
+}
+
 fn output(library: &Library, handle: &ManagedTorrent) -> Result<PathBuf, String> {
     let details = Api::new(library.session.clone(), None)
         .api_torrent_details(handle.info_hash().into())
@@ -24,7 +50,7 @@ fn output(library: &Library, handle: &ManagedTorrent) -> Result<PathBuf, String>
 }
 
 fn require_ready(handle: &ManagedTorrent) -> Result<(), String> {
-    if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
+    if matches!(handle.summary_stats().state, TorrentStatsState::Initializing { .. }) {
         return Err("Дождитесь завершения проверки файлов.".into());
     }
     Ok(())
@@ -33,7 +59,7 @@ fn require_ready(handle: &ManagedTorrent) -> Result<(), String> {
 impl Library {
     pub(super) async fn remove(&self, id: &str, delete_files: bool) -> Result<(), String> {
         let hash = parse_id(id)?;
-        let _guard = self.mutations.lock().await;
+        let _guard = self.begin_mutation().await?;
         // A recheck does not hold the lock while it scans, so keep the torrent from being
         // removed underneath it.
         if self.rechecking.lock().unwrap().contains(&hash.as_string()) {
@@ -49,34 +75,60 @@ impl Library {
             std::fs::remove_file(&journal).map_err(message)?;
         }
         let handle = self.session.get(hash.into());
-        let payload = if let Some(handle) = handle.as_ref().filter(|_| delete_files) {
+        let cleanup = if let Some(handle) = handle.as_ref().filter(|_| delete_files) {
             require_ready(handle)?;
             let bytes = handle
                 .with_metadata(|m| m.torrent_bytes.clone())
                 .map_err(message)?;
             let preview = inspect_bytes(&bytes)?;
-            Some(Payload::open(&output(self, handle)?, &preview.id, &preview.files, true)?)
+            let folder = output(self, handle)?;
+            let payload = Payload::open(&folder, &preview.id, &preview.files, true)?;
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(message)?
+                .as_nanos();
+            let pending = self.state.join(format!("{}-{stamp}.cleanup", preview.id));
+            let temp = pending.with_extension("cleanup.tmp");
+            let file = std::fs::File::create_new(&temp).map_err(message)?;
+            commit_journal(file, &temp, &pending, |file| {
+                serde_json::to_writer(file, &folder).map_err(message)
+            })?;
+            Some((payload, pending, folder))
         } else {
             None
         };
         if handle.is_some() {
-            self.session.delete(hash.into(), false).await.map_err(|error| {
-                format!("Не удалось сохранить удаление торрента. {error:#}")
-            })?;
+            if let Err(error) = self.session.delete(hash.into(), false).await {
+                if let Some((_, pending, _)) = &cleanup {
+                    let _ = std::fs::remove_file(pending);
+                }
+                return Err(format!("Не удалось сохранить удаление торрента. {error:#}"));
+            }
         }
-        // The session on disk must already exclude this torrent before any files are unlinked.
-        let deleted_files = payload.map_or(Ok(()), |payload| {
-            payload.delete_files().map_err(|error| {
-                format!("Торрент удалён из библиотеки, но часть файлов могла остаться. {error}")
-            })
-        });
+        #[cfg(test)]
+        if cleanup.is_some()
+            && std::env::var_os("FROST_TEST_CRASH_CLEANUP").as_deref() == Some(self.state.as_os_str())
+        {
+            std::process::exit(65);
+        }
         let removed_from_queue = self.store.lock().unwrap().remove(&hash.as_string());
         self.recheck_errors.lock().unwrap().remove(&hash.as_string());
-        deleted_files?;
+        let scheduled = self.schedule_locked().await;
+        drop(_guard);
+        self.snapshot_requested.notify_one();
+        // The session on disk must already exclude this torrent before any files are unlinked.
+        if let Some((payload, pending, folder)) = cleanup {
+            tauri::async_runtime::spawn_blocking(move || {
+                payload.delete_files().map_err(|error| {
+                    format!("Торрент удалён из библиотеки, но часть файлов могла остаться в {}. {error}", folder.display())
+                })?;
+                std::fs::remove_file(pending).map_err(message)
+            }).await.map_err(message)??;
+        }
         removed_from_queue.map_err(|error| {
             format!("Торрент удалён из библиотеки, но не удалось обновить очередь. {error}")
         })?;
-        self.schedule_locked().await
+        scheduled
     }
 
     /// Rescans a torrent's files. The scan can take minutes on a large torrent, so the
@@ -89,10 +141,16 @@ impl Library {
             return Err("Проверка файлов уже выполняется.".into());
         }
         let result = self.recheck_inner(&hash).await;
-        let _guard = self.mutations.lock().await;
+        let guard = self.begin_mutation().await;
         self.rechecking.lock().unwrap().remove(&id);
-        result?;
-        self.schedule_locked().await
+        let _guard = guard?;
+        let outcome = match result {
+            Ok(()) => self.schedule_locked().await,
+            Err(error) => Err(error),
+        };
+        drop(_guard);
+        self.snapshot_requested.notify_one();
+        outcome
     }
 
     async fn recheck_inner(&self, hash: &Id20) -> Result<(), String> {
@@ -103,7 +161,7 @@ impl Library {
             return self.record_recheck(&id, result);
         }
         let (operation, bytes, payload) = {
-            let _guard = self.mutations.lock().await;
+            let _guard = self.begin_mutation().await?;
             let handle = self.session.get((*hash).into()).ok_or("Торрент не найден.")?;
             require_ready(&handle)?;
             let bytes = handle
@@ -115,18 +173,18 @@ impl Library {
                 paused: self.store.lock().unwrap().entries.iter().find(|e| e.id == id).is_some_and(|e| e.paused),
                 order: handle.id(),
             };
-            let preview = inspect_bytes(&bytes)?;
+            let mut preview = inspect_bytes(&bytes)?;
+            operation.mark_selected(&mut preview.files)?;
             let payload = Payload::open(&operation.output, &preview.id, &preview.files, false)?;
             // Persist metainfo and intent before the engine forgets the original row.
             let temp = journal.with_extension("recheck.tmp");
-            let mut file = std::fs::File::create(&temp).map_err(message)?;
-            serde_json::to_writer(&mut file, &operation).map_err(message)?;
-            file.write_all(b"\n")
-                .and_then(|_| file.write_all(&bytes))
-                .and_then(|_| file.sync_all())
-                .map_err(message)?;
-            drop(file);
-            std::fs::rename(temp, &journal).map_err(message)?;
+            let file = std::fs::File::create(&temp).map_err(message)?;
+            commit_journal(file, &temp, &journal, |file| {
+                serde_json::to_writer(&mut *file, &operation).map_err(message)?;
+                file.write_all(b"\n")
+                    .and_then(|_| file.write_all(&bytes))
+                    .map_err(message)
+            })?;
             (operation, bytes, payload)
         };
         let result = self
@@ -143,11 +201,11 @@ impl Library {
             .ok_or("Повреждена запись проверки.")?;
         let operation: Recheck = serde_json::from_slice(&data[..split]).map_err(message)?;
         let bytes = &data[split + 1..];
-        let preview = inspect_bytes(bytes)?;
+        let mut preview = inspect_bytes(bytes)?;
         if journal.file_stem().and_then(|n| n.to_str()) != Some(&preview.id) {
             return Err("Несовпадение идентификатора записи проверки.".into());
         }
-        selected_indices(&preview.files, operation.selected.clone())?;
+        operation.mark_selected(&mut preview.files)?;
         let payload = Payload::open(&operation.output, &preview.id, &preview.files, false)?;
         self.apply_recheck(journal, operation, bytes, payload).await
     }
@@ -171,12 +229,12 @@ impl Library {
         // After a crash the restored handle may still be scanning. Let it finish before the
         // handle is replaced, without blocking the rest of the app meanwhile.
         if let Some(handle) = self.session.get(hash.into()) {
-            if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
+            if matches!(handle.summary_stats().state, TorrentStatsState::Initializing { .. }) {
                 let _ = handle.wait_until_initialized().await;
             }
         }
         let handle = {
-            let _guard = self.mutations.lock().await;
+            let _guard = self.begin_mutation().await?;
             if self.session.get(hash.into()).is_some() {
                 self.session
                     .delete(hash.into(), false)
@@ -216,7 +274,7 @@ impl Library {
         // The scan runs without the lock. Keep the journal and the pinned payload until it
         // finishes: a crash mid-scan must restart it.
         handle.wait_until_initialized().await.map_err(message)?;
-        let _guard = self.mutations.lock().await;
+        let _guard = self.begin_mutation().await?;
         drop(payload);
         self.store.lock().unwrap().insert(id, paused)?;
         std::fs::remove_file(journal).map_err(message)
@@ -240,15 +298,33 @@ impl Library {
         for id in ids {
             let journal = self.state.join(format!("{id}.recheck"));
             let result = self.replay_recheck(&journal).await;
-            let _guard = self.mutations.lock().await;
+            let Ok(_guard) = self.begin_mutation().await else { return };
             self.rechecking.lock().unwrap().remove(&id);
-            let result = match result {
-                Ok(()) => self.schedule_locked().await,
-                Err(error) => Err(error),
-            };
             let _ = self.record_recheck(&id, result);
+            // The periodic queue tick retries and reports scheduling failures separately.
+            let _ = self.schedule_locked().await;
+            drop(_guard);
+            self.snapshot_requested.notify_one();
         }
     }
+}
+
+/// Report interrupted cleanup without deleting paths whose original handles were lost.
+pub(super) fn cleanup_warnings(state: &Path) -> Result<Vec<String>, String> {
+    let mut warnings = Vec::new();
+    for entry in std::fs::read_dir(state).map_err(message)? {
+        let path = entry.map_err(message)?.path();
+        if path.extension().is_some_and(|ext| ext == "cleanup") {
+            let folder = std::fs::read(&path).ok()
+                .and_then(|data| serde_json::from_slice::<PathBuf>(&data).ok());
+            let location = folder.as_deref().unwrap_or(&path);
+            warnings.push(format!(
+                "Удаление файлов могло прерваться. Проверьте {}. Запись операции: {}.",
+                location.display(), path.display()
+            ));
+        }
+    }
+    Ok(warnings)
 }
 
 /// Ids of the torrents that have an unfinished recheck journal in `state`.
@@ -438,7 +514,7 @@ mod tests {
             let hash = parse_id(&added.id).unwrap();
             library.session.get(hash.into()).unwrap().wait_until_initialized().await.unwrap();
             library.set_paused(Some(std::slice::from_ref(&added.id)), true).await.unwrap();
-            let file = library.details(&added.id).unwrap().download_dir.join("abc");
+            let file = library.details(&added.id).await.unwrap().download_dir.join("abc");
             std::fs::write(&file, b"abc").unwrap();
 
             // A directory at the temporary filename forces the JSON save to fail.
@@ -448,17 +524,62 @@ mod tests {
             assert!(error.contains("Не удалось сохранить удаление торрента."));
             assert!(library.session.get(hash.into()).is_some());
             assert_eq!(std::fs::read(&file).unwrap(), b"abc");
+            assert!(cleanup_warnings(&state).unwrap().is_empty());
             assert!(std::fs::read_to_string(state.join("session.json")).unwrap().contains(&added.id));
             std::fs::remove_dir(&blocked).unwrap();
 
             library.remove(&added.id, true).await.unwrap();
             assert!(!file.exists());
             assert!(library.rows().is_empty());
+            assert!(cleanup_warnings(&state).unwrap().is_empty());
             library.stop().await;
             drop(library);
 
             let restored = Library::new(output, state).await.unwrap();
             assert!(restored.rows().is_empty());
+            restored.stop().await;
+        });
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn restart_reports_interrupted_cleanup_and_preserves_remaining_files() {
+        let bytes = b"d4:infod6:lengthi3e4:name3:abc12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxee";
+        if let Some(state) = std::env::var_os("FROST_TEST_CRASH_CLEANUP").map(PathBuf::from) {
+            let output = state.parent().unwrap().join("downloads");
+            tauri::async_runtime::block_on(async {
+                let library = Library::new(output, state).await.unwrap();
+                let torrent = add_bytes(&library, bytes.to_vec(), None, None, None, None).await.unwrap();
+                let handle = library.torrent_handle(&torrent.id).unwrap();
+                handle.wait_until_initialized().await.unwrap();
+                library.set_paused(Some(std::slice::from_ref(&torrent.id)), true).await.unwrap();
+                std::fs::write(handle.output_folder().join("abc"), b"abc").unwrap();
+                library.remove(&torrent.id, true).await.unwrap();
+            });
+            panic!("the child must exit after detaching the torrent");
+        }
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("frost-cleanup-restart-{nonce}"));
+        let state = root.join("state");
+        let output = root.join("downloads");
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "transfer::actions::tests::restart_reports_interrupted_cleanup_and_preserves_remaining_files"])
+            .env("FROST_TEST_CRASH_CLEANUP", &state)
+            .output().unwrap();
+        assert_eq!(child.status.code(), Some(65), "{}", String::from_utf8_lossy(&child.stderr));
+        let folder = std::fs::read_dir(&output).unwrap().next().unwrap().unwrap()
+            .path().canonicalize().unwrap();
+        let id = inspect_bytes(bytes).unwrap().id;
+        assert!(crate::transfer::queue::Store::open(&state, &output)
+            .unwrap().entries.iter().any(|entry| entry.id == id));
+
+        tauri::async_runtime::block_on(async {
+            let restored = Library::new(output, state).await.unwrap();
+            assert!(restored.rows().is_empty());
+            assert!(restored.store.lock().unwrap().entries.is_empty());
+            assert!(restored.network_warning.as_deref().unwrap().contains(&*folder.to_string_lossy()));
+            assert_eq!(std::fs::read(folder.join("abc")).unwrap(), b"abc");
             restored.stop().await;
         });
         std::fs::remove_dir_all(root).unwrap();
@@ -489,6 +610,10 @@ mod tests {
                 .unwrap();
 
             let _ = library.record_recheck(&added.id, Err("Ошибка проверки.".into()));
+            library.tick_queue().await.unwrap();
+            let handle = library.session.get(hash.into()).unwrap();
+            assert!(matches!(handle.stats().state, TorrentStatsState::Paused));
+            drop(handle);
             assert!(!library.state.join(format!("{}.recheck", added.id)).exists());
             assert_eq!(library.rows().len(), 1);
             assert_eq!(library.rows()[0].status, "error");

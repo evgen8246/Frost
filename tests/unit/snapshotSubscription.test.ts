@@ -5,7 +5,10 @@ import { subscribeToSnapshots } from '../../src/snapshotSubscription'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
-afterEach(() => vi.resetAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.resetAllMocks()
+})
 
 const snapshot = {
   torrents: [],
@@ -85,4 +88,31 @@ it('surfaces a failed registration without requesting data', async () => {
   await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
   expect(invoke).not.toHaveBeenCalled()
   stop()
+})
+
+it('recovers a quiet library after failed registration and initial reads', async () => {
+  vi.useFakeTimers()
+  vi.mocked(listen).mockRejectedValueOnce(new Error('offline'))
+  vi.mocked(invoke).mockRejectedValueOnce('busy').mockResolvedValueOnce(null).mockResolvedValue(snapshot)
+  const { receive, stop, unlisten } = start()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(listen).toHaveBeenCalledTimes(2)
+  expect(invoke).toHaveBeenCalledTimes(3)
+  expect(receive).toHaveBeenCalledExactlyOnceWith(snapshot)
+  expect(vi.getTimerCount()).toBe(0)
+  stop()
+  expect(unlisten).toHaveBeenCalledOnce()
+})
+
+it('cancels pending reads on a live event or unmount', async () => {
+  vi.useFakeTimers()
+  vi.mocked(invoke).mockResolvedValue(null)
+  const first = start()
+  const second = start()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(vi.getTimerCount()).toBe(2)
+  first.publish()
+  second.stop()
+  expect(vi.getTimerCount()).toBe(0)
+  first.stop()
 })

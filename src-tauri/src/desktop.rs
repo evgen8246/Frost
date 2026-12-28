@@ -49,6 +49,14 @@ pub(crate) fn on_exit_requested(app: &AppHandle, api: ExitRequestApi, code: Opti
         trace_shutdown("stopping library");
         app.state::<Library>().stop().await;
         trace_shutdown("library stopped");
+        if code == Some(0) && crate::updates::install_on_exit(&app).is_err() {
+            let message = if app.state::<Library>().settings().language == "en" {
+                "Could not start the Frost update. Please try again next time."
+            } else {
+                "Не удалось запустить обновление Frost. Повторите попытку при следующем запуске."
+            };
+            app.dialog().message(message).title("Frost").blocking_show();
+        }
         *app.state::<Shutdown>().0.lock().unwrap() = ShutdownState::Stopped;
         app.exit(code.unwrap_or(0));
     });
@@ -239,13 +247,27 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     tauri::async_runtime::spawn(async move {
         let mut timer = tokio::time::interval(Duration::from_millis(750));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut previous = None;
         loop {
-            timer.tick().await;
+            let library = snapshots.state::<Library>();
+            let requested = tokio::select! {
+                _ = timer.tick() => false,
+                _ = library.wait_snapshot_request() => true,
+            };
             if *snapshots.state::<Shutdown>().0.lock().unwrap() != ShutdownState::Running {
                 break;
             }
-            if let Some(snapshot) = snapshots.state::<Library>().try_snapshot() {
-                let _ = snapshots.emit_to("main", "frost://snapshot", snapshot);
+            let snapshot = if requested {
+                Some(library.initial_snapshot().await)
+            } else {
+                library.try_snapshot()
+            };
+            if let Some(snapshot) = snapshot {
+                if previous.as_ref() != Some(&snapshot)
+                    && snapshots.emit_to("main", "frost://snapshot", &snapshot).is_ok()
+                {
+                    previous = Some(snapshot);
+                }
             }
         }
     });
@@ -272,7 +294,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             }
             let settings = library.settings();
             let english = settings.language == "en";
-            crate::notifications::check(&app, &mut completed, settings.notifications, english);
+            let (count, activity) = library.desktop_activity(&completed);
+            crate::notifications::check(&app, &mut completed, activity, settings.notifications, english);
             let appearance = (
                 settings.language.clone(),
                 settings.theme.clone(),
@@ -282,7 +305,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                 tray::sync(&app, &settings);
                 previous_appearance = appearance;
             }
-            let count = library.active_downloads();
             if previous != Some((english, count))
                 && tray.set_tooltip(Some(tooltip(english, count))).is_ok()
             {

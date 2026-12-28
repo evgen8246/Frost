@@ -69,9 +69,9 @@ export function adjacentQueuePosition(current: number | null, direction: 'up' | 
 
 export function transferRequest(action: 'pause' | 'resume' | 'recheck' | 'remove' | 'deleteConfirmed', id: string) {
   if (action === 'remove' || action === 'deleteConfirmed') {
-    return { command: 'remove_torrent', args: { id, deleteFiles: action === 'deleteConfirmed' } }
+    return { command: 'remove_torrent' as const, args: { id, deleteFiles: action === 'deleteConfirmed' } }
   }
-  return { command: `${action}_torrent`, args: { id } }
+  return { command: `${action}_torrent` as const, args: { id } }
 }
 
 const formatters = {

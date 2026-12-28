@@ -73,6 +73,7 @@ let mockSettings = {
   theme: 'dark' as 'dark' | 'light',
   autostart: false,
   notifications: true,
+  autoUpdate: false,
   maxActiveDownloads: 3,
   downloadLimitBps: 0,
   uploadLimitBps: 0,
@@ -169,6 +170,12 @@ g.__TAURI_INTERNALS__ = {
     if (cmd.startsWith('plugin:window|is_maximized')) return false
     if (cmd.startsWith('plugin:window|')) return null
     switch (cmd) {
+      case 'check_for_updates': {
+        const progress = args.progress as { id: number }
+        await new Promise(resolve => setTimeout(resolve, 700))
+        callbacks.delete(progress.id)
+        return null
+      }
       case 'prewarm_tray':
         return null
       case 'initial_snapshot':
@@ -177,6 +184,8 @@ g.__TAURI_INTERNALS__ = {
         return []
       case 'list_torrents':
         return mockTorrents.map(t => ({ ...t }))
+      case 'get_session_stats':
+        return currentSnapshot().stats
       case 'library_stats':
         return {
           downloadBps: mockTorrents.reduce((s, t) => s + t.downloadBps, 0),

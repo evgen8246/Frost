@@ -1,13 +1,12 @@
 import { saveFileSelection } from './fileSelection'
 import { useLocale } from './locale'
-import { invoke } from '@tauri-apps/api/core'
+import { errorMessage, invoke } from './ipc'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useRef, useState } from 'react'
 import { selectedFiles, setFileSelected, type Details, type Preview, type TorrentSource } from './torrentPreview'
 import { formatBytes } from './transfers'
 import type { FrostTag } from './uiPrefs'
 
-import type { Settings } from './queueSettings'
 
 const lastDownloadFolderKey = 'frost.lastDownloadFolder'
 
@@ -54,7 +53,7 @@ export function AddTorrentDialog(
   useEffect(() => {
     if (details) return
     let active = true
-    void invoke<Settings>('get_settings').then(settings => {
+    void invoke('get_settings').then(settings => {
       if (active) setDefaultDir(settings.downloadDir)
     }).catch(() => {})
     return () => { active = false }
@@ -79,13 +78,12 @@ export function AddTorrentDialog(
     try {
       const chosenFiles = selection.map(file => file.index)
       if ('source' in props) {
-        const fromMagnet = props.source.kind === 'magnet'
-        await invoke(fromMagnet ? 'add_magnet' : 'add_torrent', {
-          [fromMagnet ? 'magnet' : 'path']: props.source.value,
-          downloadDir: destination,
-          selectedFiles: chosenFiles,
-          expectedId: props.preview.id,
-        })
+        const options = { downloadDir: destination, selectedFiles: chosenFiles, expectedId: props.preview.id }
+        if (props.source.kind === 'magnet') {
+          await invoke('add_magnet', { ...options, magnet: props.source.value })
+        } else {
+          await invoke('add_torrent', { ...options, path: props.source.value })
+        }
         if (destination) {
           try {
             localStorage.setItem(lastDownloadFolderKey, destination)
@@ -101,7 +99,7 @@ export function AddTorrentDialog(
       }
       onClose()
     } catch (cause) {
-      setError(typeof cause === 'string' ? cause : (details ? 'Не удалось изменить выбор файлов.' : 'Не удалось добавить торрент.'))
+      setError(errorMessage(cause, (details ? 'Не удалось изменить выбор файлов.' : 'Не удалось добавить торрент.')))
     } finally {
       setBusy(false)
     }
@@ -199,7 +197,7 @@ export function AddTorrentDialog(
           className="add go"
           type="button"
           aria-label={t(submitLabel)}
-          disabled={busy || selection.length === 0}
+          disabled={busy || (!details && selection.length === 0)}
           onClick={() => void submit()}
         >
           {t(submitLabel)}

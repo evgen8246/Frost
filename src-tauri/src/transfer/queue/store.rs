@@ -149,6 +149,28 @@ impl Store {
         Ok(())
     }
 
+    pub(super) fn update_paused(&mut self, indices: &[usize], paused: bool) -> Result<(), String> {
+        if indices.is_empty() {
+            return Ok(());
+        }
+        let transaction = self.db.transaction().map_err(message)?;
+        {
+            let mut update = transaction
+                .prepare("UPDATE queue SET paused=?1 WHERE hash=?2")
+                .map_err(message)?;
+            for &index in indices {
+                if update.execute(params![paused, self.entries[index].id]).map_err(message)? != 1 {
+                    return Err("Запись очереди не найдена.".into());
+                }
+            }
+        }
+        transaction.commit().map_err(message)?;
+        for &index in indices {
+            self.entries[index].paused = paused;
+        }
+        Ok(())
+    }
+
     // Publish the new order only after all rows have committed together.
     pub fn replace(&mut self, entries: Vec<Entry>) -> Result<(), String> {
         self.replace_checked(entries, rusqlite::TransactionBehavior::Deferred, || Ok(()))
@@ -167,15 +189,31 @@ impl Store {
             .db
             .transaction_with_behavior(behavior)
             .map_err(message)?;
-        transaction
-            .execute("DELETE FROM queue", [])
-            .map_err(message)?;
+        // Release changed positions before reusing them: position is UNIQUE and
+        // gaps left by removals mean a vector index is not a database position.
+        let mut writes = Vec::new();
+        if entries.len() == self.entries.len() {
+            let mut remove = transaction
+                .prepare("DELETE FROM queue WHERE hash=?1 RETURNING position")
+                .map_err(message)?;
+            for (old, new) in self.entries.iter().zip(&entries) {
+                if old != new {
+                    let position: i64 = remove
+                        .query_row([&old.id], |row| row.get(0))
+                        .map_err(message)?;
+                    writes.push((position, new));
+                }
+            }
+        } else {
+            transaction.execute("DELETE FROM queue", []).map_err(message)?;
+            writes.extend((0_i64..).zip(&entries));
+        }
         {
             let mut stmt = transaction
                 .prepare("INSERT INTO queue(hash,position,paused) VALUES(?1,?2,?3)")
                 .map_err(message)?;
-            for (index, entry) in entries.iter().enumerate() {
-                stmt.execute(params![entry.id, index as i64, entry.paused])
+            for (position, entry) in writes {
+                stmt.execute(params![entry.id, position, entry.paused])
                     .map_err(message)?;
             }
         }
@@ -189,18 +227,29 @@ impl Store {
         if self.entries.iter().any(|e| e.id == id) {
             return Ok(());
         }
-        let mut entries = self.entries.clone();
-        entries.push(Entry {
+        // Deletion can leave gaps. Append after the last saved position, not the row count.
+        self.db
+            .execute(
+                "INSERT INTO queue(hash,position,paused)
+                 SELECT ?1, COALESCE(MAX(position), -1) + 1, ?2 FROM queue",
+                params![id, paused],
+            )
+            .map_err(message)?;
+        self.entries.push(Entry {
             id: id.into(),
             paused,
         });
-        self.replace(entries)
+        Ok(())
     }
 
     pub fn remove(&mut self, id: &str) -> Result<(), String> {
-        let mut entries = self.entries.clone();
-        entries.retain(|e| e.id != id);
-        self.replace(entries)
+        if let Some(index) = self.entries.iter().position(|entry| entry.id == id) {
+            self.db
+                .execute("DELETE FROM queue WHERE hash=?1", [id])
+                .map_err(message)?;
+            self.entries.remove(index);
+        }
+        Ok(())
     }
 }
 
@@ -217,6 +266,88 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("frost-{name}-{}-{nonce}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn reorder_writes_only_changed_rows_and_rolls_back_failed_insert() {
+        let state = temp_profile("reorder");
+        let output = state.join("downloads");
+        let mut store = Store::open(&state, &output).unwrap();
+        for id in ["a", "b", "c", "d"] {
+            store.insert(id, id == "c").unwrap();
+        }
+        store.remove("b").unwrap();
+        let original = store.entries.clone();
+        let mut next = original.clone();
+        next.swap(0, 1);
+        store.db.execute_batch(
+            "CREATE TEMP TRIGGER protect_d BEFORE DELETE ON queue WHEN OLD.hash='d'
+             BEGIN SELECT RAISE(ABORT, 'unrelated row'); END;
+             CREATE TEMP TRIGGER fail_insert BEFORE INSERT ON queue WHEN NEW.hash='a'
+             BEGIN SELECT RAISE(ABORT, 'test'); END;"
+        ).unwrap();
+        assert!(store.replace(next.clone()).is_err());
+        assert_eq!(store.entries, original);
+        store.db.execute_batch("DROP TRIGGER fail_insert").unwrap();
+        store.replace(next.clone()).unwrap();
+        drop(store);
+        let reopened = Store::open(&state, &output).unwrap();
+        assert_eq!(reopened.entries, next);
+        drop(reopened);
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn pause_batch_rolls_back_and_preserves_position_gaps() {
+        let state = temp_profile("pause-batch");
+        let output = state.join("downloads");
+        let mut store = Store::open(&state, &output).unwrap();
+        for id in ["a", "b", "c"] {
+            store.insert(id, false).unwrap();
+        }
+        store.remove("b").unwrap();
+        store.db.execute_batch(
+            "CREATE TEMP TRIGGER fail_pause BEFORE UPDATE ON queue WHEN OLD.hash='c'
+             BEGIN SELECT RAISE(ABORT, 'test'); END;"
+        ).unwrap();
+        assert!(store.update_paused(&[0, 1], true).is_err());
+        assert!(store.entries.iter().all(|entry| !entry.paused));
+        store.db.execute_batch("DROP TRIGGER fail_pause").unwrap();
+        store.update_paused(&[1], true).unwrap();
+        let position: i64 = store.db.query_row(
+            "SELECT position FROM queue WHERE hash='c'", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(position, 2);
+        drop(store);
+        let reopened = Store::open(&state, &output).unwrap();
+        assert!(!reopened.entries[0].paused);
+        assert!(reopened.entries[1].paused);
+        drop(reopened);
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn appending_after_a_queue_deletion_preserves_order_and_pause_on_reopen() {
+        let state = temp_profile("queue-append");
+        let output = state.join("downloads");
+        let mut store = Store::open(&state, &output).unwrap();
+        store.insert("a", false).unwrap();
+        store.insert("b", false).unwrap();
+        store.insert("c", true).unwrap();
+        store.remove("b").unwrap();
+        store.insert("d", false).unwrap();
+        let before = store.entries.clone();
+        assert_eq!(
+            before.iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(),
+            ["a", "c", "d"]
+        );
+        assert!(before[1].paused);
+        drop(store);
+
+        let reopened = Store::open(&state, &output).unwrap();
+        assert_eq!(reopened.entries, before);
+        drop(reopened);
+        std::fs::remove_dir_all(state).unwrap();
     }
 
     #[test]
