@@ -9,7 +9,7 @@ export function createSelectionWriter(id: string) {
   let active = true
 
   async function save(indices: number[], onError: (message: string) => void, onLateError: (message: string) => void) {
-    if (!active || !indices.length) return false
+    if (!active) return false
     try {
       await saveFileSelection(id, indices)
       return active
