@@ -522,12 +522,21 @@ async function verifySelection() {
     assert.deepEqual((await details()).files.map(file => file.selected), [false, true])
     await clickButton('Приостановить')
     await waitUntil(async () => await status() === 'Пауза', 'snapshot shows the paused transfer')
-    assert.match((await invoke('set_file_priority', { id, selectedFiles: [] })).error, /хотя бы один/)
     assert.match((await invoke('set_file_priority', { id, selectedFiles: [2] })).error, /нет в торренте/)
     await waitUntil(() => execute('return document.querySelectorAll("#ifiles input[type=checkbox]").length === 2'),
       'inspector file checkboxes became available')
     await waitUntil(() => execute('return document.querySelectorAll("#ifiles .fl .trk .bar").length === 2 && document.querySelectorAll("#ifiles .fl .fl-act").length === 2'),
       'inspector file progress bars and pause buttons are rendered')
+    await execute('document.querySelectorAll("#ifiles .fl .fl-act")[1].click()')
+    await waitUntil(async () => (await details()).files.map(file => file.selected).join() === 'false,false' &&
+      await status() === 'Пауза', 'pausing the last selected file leaves the transfer paused')
+    await waitUntil(() => execute('return document.querySelectorAll("#ifiles .fl .fl-act")[1].matches(":enabled")'),
+      'last file can be resumed after its selection was saved')
+    await execute('document.querySelectorAll("#ifiles .fl .fl-act")[1].click()')
+    await waitUntil(async () => (await details()).files.map(file => file.selected).join() === 'false,true',
+      'resuming the last file restores the selection')
+    await waitUntil(() => execute('return document.querySelectorAll("#ifiles .fl .fl-act")[0].matches(":enabled")'),
+      'first file can be selected after the last file was resumed')
     await execute('document.querySelectorAll("#ifiles .fl .fl-act")[0].click()')
     await waitUntil(async () => (await details()).files.map(file => file.selected).join() === 'true,true',
       'resuming first file via per-file button persisted in inspector')
