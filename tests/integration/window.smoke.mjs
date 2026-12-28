@@ -496,7 +496,7 @@ async function verifySelection() {
     const downloaded = await readFile(join(output, 'second.bin'))
     const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
     assert.equal(sha256(downloaded), sha256(swarm.files[1].bytes))
-    assert.equal((await readFile(join(output, 'first.bin'))).length, 0)
+    await assert.rejects(readFile(join(output, 'first.bin')), { code: 'ENOENT' })
     assert.equal(swarm.counters.blocks, 1)
     const status = () => execute('return document.querySelector(".transfer-status")?.textContent')
     await clickButton('Приостановить')
@@ -513,7 +513,7 @@ async function verifySelection() {
     await clickButton('Возобновить')
     await waitUntil(async () => await status() === 'Раздаётся', 'selected file recovered after resume')
     assert.equal(sha256(await readFile(join(output, 'second.bin'))), sha256(swarm.files[1].bytes))
-    assert.equal((await readFile(join(output, 'first.bin'))).length, 0)
+    await assert.rejects(readFile(join(output, 'first.bin')), { code: 'ENOENT' })
     assert.equal(swarm.counters.blocks, 2, 'resume fetched only the selected piece')
     console.log('Paused recheck retained the selection and destination; resume repaired only second.bin.')
 
