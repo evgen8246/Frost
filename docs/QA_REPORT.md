@@ -1,5 +1,11 @@
 # Результаты проверки Frost
 
+## Frost 1.1.12
+
+- [Windows CI](https://github.com/evgen8246/Frost/actions/runs/52379728660) подтвердил проверку IPC, нативные сценарии WebView2 и паузу последнего выбранного файла.
+- [Релизный workflow](https://github.com/evgen8246/Frost/actions/runs/52381143015) собрал NSIS и подписал пакет обновления. SHA-256 опубликованного EXE — 545cb49eb8ae5ca26b8e158237c355377c089fcccba2d5ae086cd06a126794b7.
+- На Windows тестовая сборка с версией установщика 1.1.9 получила пакет из публичного GitHub Releases, показала прогресс 100% после проверки подписи, тихо установила 1.1.12 и перезапустилась. Тестовая установка удалена.
+
 ## Frost 1.1.5 (7 декабря 2026 г.)
 
 - Патч-релиз `v1.1.5`: в собранном клиенте и локализации закреплено переименование переключателя в «Frosted Glass» ([QueueSettingsDialog.tsx](../src/QueueSettingsDialog.tsx), [locale.ts](../src/locale.ts)), а также обновлён [README.md](../README.md) со скриншотами тёмной, светлой и Frosted Glass тем.
