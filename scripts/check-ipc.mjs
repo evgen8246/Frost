@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import ts from 'typescript'
 
 const read = path => readFileSync(path, 'utf8')
-const program = ts.createProgram(['src/ipc.ts'], {
+const program = ts.createProgram(['src/ipc.ts', 'src/events.ts'], {
   strict: true, target: ts.ScriptTarget.ES2022,
   module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
 })
@@ -92,3 +92,18 @@ checkPayload('transfer', 'Torrent', 'transfers', 'Torrent', [], ['sort_key', 'up
 checkPayload('transfer', 'TorrentFile', 'torrentPreview', 'TorrentFile', ['downloaded_bytes'])
 checkPayload('transfer', 'Preview', 'torrentPreview', 'Preview')
 checkPayload('transfer', 'Details', 'torrentPreview', 'Details')
+checkPayload('desktop/tray', 'TraySyncPayload', 'events', 'TraySyncPayload')
+
+// Production events use string literals in emit_to. The notification probe is QA-only.
+const events = program.getSourceFile('src/events.ts').statements.find(node => node.name?.text === 'FrostEvents')
+const declared = new Set(events.members.map(member => member.name.text))
+const emitted = new Set()
+for (const file of readdirSync('src-tauri/src', { recursive: true })) {
+  if (!file.endsWith('.rs')) continue
+  const rust = read('src-tauri/src/' + file)
+  for (const [, name] of rust.matchAll(/\.emit_to\(\s*"[^"]+",\s*"(frost:\/\/[^"]+)"/g)) {
+    if (name !== 'frost://completion-notified') emitted.add(name)
+  }
+}
+for (const name of emitted) if (!declared.has(name)) throw new Error('Missing IPC event: ' + name)
+for (const name of declared) if (!emitted.has(name)) throw new Error('No Rust emitter for ' + name)

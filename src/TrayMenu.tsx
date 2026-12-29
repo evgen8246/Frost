@@ -1,3 +1,4 @@
+import type { TraySyncPayload } from './events'
 import { invoke, type TrayAction } from './ipc'
 import { subscribeToEvent } from './eventSubscription'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -6,12 +7,6 @@ import { useEffect, useState } from 'react'
 import { attachLiquidGlassPointerTracking } from './liquidGlass'
 import { defaultAppearance, Language, translate } from './locale'
 import { ACCENTS, loadUiPrefs } from './uiPrefs'
-
-interface TraySyncPayload {
-  language?: string
-  theme?: string
-  opacity?: number
-}
 
 function applyAppearance(theme: string, opacity: number) {
   const root = document.documentElement
@@ -41,7 +36,7 @@ export function TrayMenu() {
     syncInitialTheme()
 
     let receivedSync = false
-    function applySettings(payload: TraySyncPayload) {
+    function applySettings(payload: Partial<TraySyncPayload>) {
       if (payload.language === 'en' || payload.language === 'ru') setLanguage(payload.language)
       const theme = payload.theme === 'light' || payload.theme === 'dark'
         ? payload.theme
@@ -53,7 +48,7 @@ export function TrayMenu() {
         if (active && !receivedSync) applySettings(settings)
       }).catch(() => {})
     }
-    const unlisten = subscribeToEvent<TraySyncPayload>('frost://tray-sync', payload => {
+    const unlisten = subscribeToEvent('frost://tray-sync', payload => {
       receivedSync = true
       applySettings(payload)
     }, loadSettings, loadSettings)
