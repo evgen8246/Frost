@@ -72,7 +72,7 @@ impl Library {
             state,
             mutations: Mutex::default(),
             snapshot_requested: Default::default(),
-            magnet_preview: Mutex::new(None),
+            magnet_previews: Default::default(),
             _profile_lock: profile_lock,
         };
         library.schedule_locked().await?;

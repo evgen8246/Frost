@@ -8,7 +8,7 @@ mod metadata;
 mod paths;
 #[cfg(test)]
 use magnet::magnet_url;
-use magnet::{resolve_magnet, MagnetMetadata};
+use magnet::{resolve_magnet, MagnetPreviews};
 use metadata::{inspect_bytes, read_source, selected_indices};
 use paths::{is_regular_directory, open_folder_in_shell, valid_component};
 mod stats;
@@ -24,7 +24,7 @@ use std::{
     path::PathBuf,
     sync::Arc,
 };
-use tauri::{Emitter, State, Url};
+use tauri::{Emitter, State};
 use tokio::sync::Mutex;
 
 #[derive(Default, PartialEq)]
@@ -48,7 +48,7 @@ pub struct Library {
     rechecking: std::sync::Mutex<HashSet<String>>,
     /// Journalled rechecks from a previous run, waiting for `recover_rechecks`.
     pending_recovery: std::sync::Mutex<Vec<String>>,
-    magnet_preview: Mutex<Option<(Url, MagnetMetadata)>>,
+    magnet_previews: MagnetPreviews,
     _profile_lock: File,
 }
 
