@@ -90,7 +90,28 @@ impl RestorePlan {
         }
     }
 
-    pub(in crate::transfer) fn apply(self, store: &mut Store, state: &Path) -> Result<(), String> {
+    // Only discard add journals after a successful restore from a trusted session.
+    pub(in crate::transfer) fn apply(
+        self,
+        store: &mut Store,
+        state: &Path,
+    ) -> Result<(), String> {
+        let restore_additions = !matches!(&self, Self::Invalid(_));
+        self.apply_queue(store, state)?;
+        if restore_additions {
+            for entry in std::fs::read_dir(state).map_err(message)? {
+                let path = entry.map_err(message)?.path();
+                if path.extension().is_some_and(|extension| extension == "adding")
+                    && path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|id| parse_id(id).is_ok())
+                {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_queue(self, store: &mut Store, state: &Path) -> Result<(), String> {
         let (legacy, original, rewrite) = match self {
             Self::Missing => {
                 let mut entries = Vec::with_capacity(store.entries.len());

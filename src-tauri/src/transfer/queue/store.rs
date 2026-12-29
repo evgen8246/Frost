@@ -545,6 +545,35 @@ mod tests {
     }
 
     #[test]
+    fn restore_add_journals_respects_rechecks_and_invalid_sessions() {
+        let state = temp_profile("add-journals");
+        let mut store = Store::open(&state, &state.join("downloads")).unwrap();
+        let pending = Entry { id: "a".repeat(40), paused: true };
+        let interrupted = Entry { id: "b".repeat(40), paused: false };
+        store.replace(vec![pending.clone(), interrupted.clone()]).unwrap();
+        let first = state.join(format!("{}.adding", pending.id));
+        let second = state.join(format!("{}.adding", interrupted.id));
+        let recheck = state.join(format!("{}.recheck", pending.id));
+        let unrelated = state.join("notes.adding");
+        for path in [&first, &second, &recheck, &unrelated] {
+            std::fs::write(path, "").unwrap();
+        }
+        let session = state.join("session.json");
+        std::fs::write(&session, "{").unwrap();
+        RestorePlan::read(&state).unwrap().apply(&mut store, &state).unwrap();
+        assert_eq!(store.entries, [pending.clone(), interrupted]);
+        assert!(first.exists() && second.exists());
+
+        std::fs::remove_file(session).unwrap();
+        RestorePlan::read(&state).unwrap().apply(&mut store, &state).unwrap();
+        assert_eq!(store.entries, [pending]);
+        assert!(!first.exists() && !second.exists());
+        assert!(recheck.exists() && unrelated.exists());
+        drop(store);
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
     fn restore_preserves_priority_pauses_and_pending_rechecks_across_restarts() {
         let state = temp_profile("restore");
         let output = state.join("downloads");
