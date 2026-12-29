@@ -1,5 +1,5 @@
 use super::{
-    inspect_bytes, message, parse_id, payload::Payload, selected_indices, Library, ManagedTorrent, TorrentFile,
+    inspect_bytes, message, parse_id, payload::Payload, selected_indices, Library, ManagedTorrent, Preview,
 };
 use librqbit::{dht::Id20, AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, TorrentStatsState};
 use serde::{Deserialize, Serialize};
@@ -17,12 +17,12 @@ struct Recheck {
 }
 
 impl Recheck {
-    fn mark_selected(&self, files: &mut [TorrentFile]) -> Result<(), String> {
-        let selected = selected_indices(files, self.selected.clone())?;
-        for file in files {
+    fn open_payload(&self, mut preview: Preview) -> Result<Payload, String> {
+        let selected = selected_indices(&preview.files, self.selected.clone())?;
+        for file in &mut preview.files {
             file.selected = selected.binary_search(&file.index).is_ok();
         }
-        Ok(())
+        Payload::open(&self.output, &preview.id, &preview.files, false)
     }
 }
 
@@ -132,9 +132,7 @@ impl Library {
                 paused: self.store.lock().unwrap().entries.iter().find(|e| e.id == id).is_some_and(|e| e.paused),
                 order: handle.id(),
             };
-            let mut preview = inspect_bytes(&bytes)?;
-            operation.mark_selected(&mut preview.files)?;
-            let payload = Payload::open(&operation.output, &preview.id, &preview.files, false)?;
+            let payload = operation.open_payload(inspect_bytes(&bytes)?)?;
             // Persist metainfo and intent before the engine forgets the original row.
             let temp = journal.with_extension("recheck.tmp");
             let file = std::fs::File::create(&temp).map_err(message)?;
@@ -160,12 +158,11 @@ impl Library {
             .ok_or("Повреждена запись проверки.")?;
         let operation: Recheck = serde_json::from_slice(&data[..split]).map_err(message)?;
         let bytes = &data[split + 1..];
-        let mut preview = inspect_bytes(bytes)?;
+        let preview = inspect_bytes(bytes)?;
         if journal.file_stem().and_then(|n| n.to_str()) != Some(&preview.id) {
             return Err("Несовпадение идентификатора записи проверки.".into());
         }
-        operation.mark_selected(&mut preview.files)?;
-        let payload = Payload::open(&operation.output, &preview.id, &preview.files, false)?;
+        let payload = operation.open_payload(preview)?;
         self.apply_recheck(journal, operation, bytes, payload).await
     }
 
@@ -346,13 +343,13 @@ mod tests {
             let library = Library::new(root.join("downloads"), root.join("state"))
                 .await
                 .unwrap();
-            let mut bytes =
-                b"d4:infod6:lengthi3e4:name3:abc12:piece lengthi16384e6:pieces20:".to_vec();
+            let mut bytes = b"d4:infod5:filesld6:lengthi16384e4:pathl1:aeed6:lengthi3e4:pathl4:skip1:beee4:name5:group12:piece lengthi16384e6:pieces40:".to_vec();
+            // SHA-1 of the first piece, consisting of 16 KiB of the byte 'a'.
             bytes.extend([
-                0xa9, 0x99, 0x3e, 0x36, 0x47, 0x06, 0x81, 0x6a, 0xba, 0x3e, 0x25, 0x71, 0x78, 0x50,
-                0xc2, 0x6c, 0x9c, 0xd0, 0xd8, 0x9d,
+                0x12, 0xff, 0x34, 0x7b, 0x4f, 0x27, 0xd6, 0x9e, 0x1f, 0x32, 0x8e, 0x6f, 0x4b,
+                0x55, 0x73, 0xe3, 0x66, 0x6e, 0x12, 0x2f,
             ]);
-            bytes.extend(b"ee");
+            bytes.extend(b"xxxxxxxxxxxxxxxxxxxxee");
             let added = add_bytes(&library, bytes, None, Some(vec![0]), None, None)
                 .await
                 .unwrap();
@@ -361,13 +358,18 @@ mod tests {
             handle.wait_until_initialized().await.unwrap();
             library.set_paused(Some(std::slice::from_ref(&added.id)), true).await.unwrap();
             let folder = output(&library, &handle).unwrap();
-            std::fs::write(folder.join("abc"), b"abc").unwrap();
+            let selected_file = folder.join("a");
+            let excluded_dir = folder.join("skip");
+            let excluded_file = excluded_dir.join("b");
+            std::fs::write(&selected_file, vec![b'a'; 16384]).unwrap();
+            assert!(!excluded_dir.exists());
             library.recheck(&added.id).await.unwrap();
             let handle = library.session.get(hash.into()).unwrap();
-            assert_eq!(handle.stats().progress_bytes, 3);
+            assert_eq!(handle.stats().progress_bytes, 16384);
+            assert!(!excluded_dir.exists());
             assert!(matches!(handle.stats().state, TorrentStatsState::Paused));
             assert_eq!(handle.only_files(), Some(vec![0]));
-            std::fs::write(folder.join("abc"), b"bad").unwrap();
+            std::fs::write(&selected_file, b"bad").unwrap();
             library.recheck(&added.id).await.unwrap();
             assert_eq!(
                 library
@@ -378,6 +380,8 @@ mod tests {
                     .progress_bytes,
                 0
             );
+            std::fs::create_dir(&excluded_dir).unwrap();
+            std::fs::write(&excluded_file, b"keep these bytes").unwrap();
             // Simulate process loss between engine detach and re-add.
             let operation = Recheck {
                 output: folder.clone(),
@@ -407,8 +411,9 @@ mod tests {
             assert!(matches!(restored.stats().state, TorrentStatsState::Paused));
             assert_eq!(restored.only_files(), Some(vec![0]));
             assert!(!journal.exists());
+            assert_eq!(std::fs::read(&excluded_file).unwrap().as_slice(), b"keep these bytes");
             library.remove(&added.id, true).await.unwrap();
-            assert!(!folder.join("abc").exists());
+            assert!(!selected_file.exists());
             assert!(library.session.get(hash.into()).is_none());
             library.stop().await;
         });
