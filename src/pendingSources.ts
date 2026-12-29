@@ -8,6 +8,28 @@ export function nextPendingSource(queue: string[], error: string): TorrentSource
   return { kind: /^magnet:\?/i.test(value) ? 'magnet' : 'file', value }
 }
 
+// Rust removes sources when it answers the read. Serialize these reads across
+// subscriptions and hand an unread batch to the next subscription in this window.
+let lastRead: Promise<void> = Promise.resolve()
+let undelivered: string[] = []
+
+function readSources(isActive: () => boolean, receive: (sources: string[]) => void) {
+  const read = lastRead.then(async () => {
+    if (!isActive()) return
+    if (undelivered.length) {
+      const batch = undelivered
+      undelivered = []
+      receive(batch)
+    }
+    const batch = await invoke('take_pending_sources')
+    if (!batch.length) return
+    if (isActive()) receive(batch)
+    else undelivered = batch
+  })
+  lastRead = read.catch(() => {})
+  return read
+}
+
 export function subscribeToSources(receive: (sources: string[]) => void, setSourceError: (message: string) => void) {
   let active = true
   let connected = false
@@ -25,11 +47,10 @@ export function subscribeToSources(receive: (sources: string[]) => void, setSour
     try {
       while (active && signaled) {
         signaled = false
-        const batch = await invoke('take_pending_sources')
+        await readSources(() => active, receive)
         if (!active) return
         if (connected) setSourceError('')
         failures = 0
-        if (batch.length) receive(batch)
       }
     } catch (error) {
       if (active) {
