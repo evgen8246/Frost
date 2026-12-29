@@ -1,5 +1,7 @@
 mod add;
+#[cfg(test)]
 use add::add_bytes;
+use add::commit_add;
 mod files;
 mod session;
 pub(crate) use session::PreparedProfile;
@@ -227,18 +229,19 @@ pub async fn open_download_folder(
 
 #[tauri::command]
 pub async fn add_torrent(
-    library: State<'_, Library>,
+    app: tauri::AppHandle,
     path: PathBuf,
     download_dir: Option<PathBuf>,
     selected_files: Option<Vec<usize>>,
     expected_id: Option<String>,
 ) -> Result<Torrent, String> {
     let bytes = read_source(path).await?;
-    add_bytes(&library, bytes, download_dir, selected_files, expected_id, None).await
+    commit_add(app, bytes, download_dir, selected_files, expected_id, None).await
 }
 
 #[tauri::command]
 pub async fn add_magnet(
+    app: tauri::AppHandle,
     library: State<'_, Library>,
     magnet: String,
     download_dir: Option<PathBuf>,
@@ -246,7 +249,7 @@ pub async fn add_magnet(
     expected_id: Option<String>,
 ) -> Result<Torrent, String> {
     let metadata = resolve_magnet(&library, &magnet).await?;
-    add_bytes(&library, metadata.bytes, download_dir, selected_files, expected_id, metadata.peers).await
+    commit_add(app, metadata.bytes, download_dir, selected_files, expected_id, metadata.peers).await
 }
 
 #[cfg(test)]
