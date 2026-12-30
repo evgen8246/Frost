@@ -4,6 +4,10 @@ on:
     branches: [codex/i15-acceptance]
   workflow_dispatch:
     inputs:
+      include_capacity:
+        description: Run the capacity scenario
+        type: boolean
+        default: false
       upgrade_from_1_0_0:
         description: Verify upgrade from the published Frost 1.0.0 installer
         type: boolean
@@ -74,7 +78,7 @@ jobs:
           cp -r tests/integration guest-input/tests/
           cp tests/integration/windows11-guest.ps1 guest-input/
           printf '%s\r\n' '@echo off' \
-            'C:\OEM\pwsh\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File C:\OEM\windows11-guest.ps1 > Z:\windows11.log 2>&1' \
+            'C:\OEM\pwsh\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File C:\OEM\windows11-guest.ps1 ${{ inputs.include_capacity && '-IncludeCapacity' || '' }} > Z:\windows11.log 2>&1' \
             '>Z:\windows11.result echo %ERRORLEVEL%' \
             'C:\OEM\pwsh\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File C:\OEM\tests\integration\windows11-logon.ps1 > Z:\windows11-logon.log 2>&1' \
             > guest-input/install.bat

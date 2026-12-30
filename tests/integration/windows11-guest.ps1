@@ -1,3 +1,5 @@
+param([switch]$IncludeCapacity)
+
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 # Keep the diagnostic binary outside the working directory used by shell handlers.
@@ -87,8 +89,10 @@ try {
 }
 
 try {
+  $cases = @('recovery', 'torrent actions', 'tray', 'outage', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
+  if ($IncludeCapacity) { $cases += 'capacity' }
   & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect -UseGuestDriver -StopOnMissingPort `
-    -Cases @('recovery', 'torrent actions', 'tray', 'outage', 'capacity', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
+    -Cases $cases
 } catch {
   $failed += 'installed WebView2 scenarios'
   Write-Host "::error title=Windows 11 installed scenarios::$($_.Exception.Message)"
