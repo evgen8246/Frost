@@ -64,14 +64,12 @@ type Stats = {
 | set_theme | theme | void |
 | get_settings | — | Settings |
 | save_settings | settings | void |
-| check_for_updates | progress (Channel<number>) | Версия проверенного пакета либо null, если обновления нет |
-| install_update | — | void, инициирует выход, тихую установку проверенного пакета и перезапуск |
 | get_session_stats | — | Stats |
 | open_download_folder | id | void |
 | take_pending_sources | — | string[] |
 | tray_menu_action | action (`open`, `add`, `pause`, `resume`, `settings`, `quit`) | void |
 | shutdown | — | void |
-| check_for_updates | `progress: Channel<number>` | Версия проверенного обновления или `null`. Канал передаёт процент загрузки от 0 до 100. |
+| check_for_updates | `progress: Channel<number>` | Версия проверенного обновления или `null`. Канал передаёт процент от 0 до 100. Событие 100 отправляется после проверки подписи. Для показа 100% и доступа к установке интерфейс дожидается версии из результата команды. |
 | install_update | — | `void`. Запрашивает завершение работы Frost, установку подготовленного обновления и перезапуск. |
 
 Параметр source принимает локальный путь к .torrent или Magnet URI. Параметр selectedFiles при добавлении принимает null для всех файлов либо массив индексов из Preview. Команда set_file_priority заменяет набор выбранных индексов. Во время проверки файлов изменение выбора отклоняется. get_torrent_details возвращает фактический каталог торрента в downloadDir. open_download_folder открывает этот каталог в Проводнике Windows. Параметр position задаёт индекс с нуля. При передаче direction сервер вычисляет соседнюю позицию по актуальной очереди. Если торрент уже на границе, команда оставляет порядок прежним. Значение opacity лежит в пределах 0–1, нулевой предел скорости снимает ограничение. Перед вызовом remove_torrent с deleteFiles=true интерфейс запрашивает явное подтверждение удаления содержимого. Frost сначала сохраняет удаление записи из сессии, затем удаляет файлы. При сбое сохранения записи торрент и файлы доступны для повторной попытки.
