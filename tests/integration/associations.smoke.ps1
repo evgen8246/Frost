@@ -90,7 +90,7 @@ function Open-Source($source, $kind) {
 }
 $env:FROST_PROFILE_DIR = (New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "I14 пробел $(New-Guid)")).FullName
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
-$start = [Diagnostics.ProcessStartInfo]::new((Get-Command -CommandType Application $Node).Source)
+$start = [Diagnostics.ProcessStartInfo]::new((Get-Command -CommandType Application $Node | Select-Object -First 1).Source)
 $start.WorkingDirectory = (Get-Location).Path
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardInput = $true
