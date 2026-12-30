@@ -56,9 +56,9 @@ function command(method, path, body) {
   return webdriverRequest(driver, method, path, body)
 }
 
-async function openSession(args = []) {
+async function openSession() {
   const session = await command('POST', '/session', {
-    capabilities: { alwaysMatch: webdriverCapabilities(binary, args) },
+    capabilities: { alwaysMatch: webdriverCapabilities(binary) },
   })
   const nextPath = `/session/${session.sessionId}`
   await waitUntil(async () => {
@@ -1150,12 +1150,8 @@ async function verifyFullDisk(reserve) {
 async function verifyMagnetLaunch(swarm) {
   const consent = () => execute('return !!document.querySelector("#magnet-consent-title")')
   await assert.rejects(access(join(resolve(profile), 'downloads')), { code: 'ENOENT' })
-  if (process.env.FROST_EDGE_DIRECT !== '1') {
-    await waitUntil(consent, 'magnet opened the consent dialog on cold launch')
-    assert.equal(swarm.counters.announces, 0)
-    await execute('document.querySelector("dialog[open] .dialog-actions .secondary").click()')
-    await waitUntil(async () => !await consent(), 'cold launch consent was dismissed')
-  }
+  // associations.smoke.ps1 exercises cold argv delivery outside WebDriver.
+  assert.equal(await consent(), false)
   const initial = await tray()
   assert.equal(initial.visible, true)
   await clickButton('Закрыть')
@@ -1183,7 +1179,7 @@ let scenarioFailed = false
 let magnetSwarm
 try {
   if (profile && process.env.FROST_MAGNET_ONLY === '1') magnetSwarm = await startSwarm()
-  path = await openSession(magnetSwarm && process.env.FROST_EDGE_DIRECT !== '1' ? [magnetSwarm.magnet] : [])
+  path = await openSession()
   const deadline = Date.now() + 15000
   let windowText
   do {

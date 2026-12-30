@@ -66,3 +66,8 @@ jobs:
         run: |
           & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
             -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP -UseEdgeDirect -Cases 'DHT'
+      - name: Verify cold and warm torrent and magnet arguments
+        if: ${{ !cancelled() && steps.edge_driver.outcome == 'success' }}
+        timeout-minutes: 4
+        shell: pwsh
+        run: ./tests/integration/associations.smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe)
