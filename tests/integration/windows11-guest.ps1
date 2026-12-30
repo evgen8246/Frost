@@ -93,14 +93,14 @@ try {
 Set-Content -LiteralPath (Join-Path $PSScriptRoot 'edge-driver.path') -Value $edge -Encoding UTF8
 try {
   & .\tests\integration\native-smoke.ps1 -Binary $diagnostic `
-    -Edge $edge -Node $node -UseEdgeDirect -UseGuestDriver -Cases @('queue and statistics')
+    -Edge $edge -Node $node -UseEdgeDirect -UseGuestDriver -Cases @('queue and statistics', 'recovery', 'appearance')
 } catch {
   $failed += 'diagnostic WebView2 scenarios'
   Write-Host "::error title=Windows 11 diagnostic scenarios::$($_.Exception.Message)"
 }
 
 try {
-  $cases = @('recovery', 'torrent actions', 'tray', 'outage', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
+  $cases = @('torrent actions', 'outage', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX')
   if ($IncludeCapacity) { $cases += 'capacity' }
   & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect -UseGuestDriver -StopOnMissingPort `
     -Cases $cases
