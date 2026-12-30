@@ -133,6 +133,16 @@ try {
   assert.equal(await execute('return document.querySelector("label[for=max-active-downloads]")?.textContent'), 'Simultaneous downloads')
   assert.equal(await execute('return document.querySelector("label[for=download-limit-kib]")?.textContent'), 'Download, KiB/s')
   assert.match(await execute('return document.querySelector("dialog[open]").textContent'), /Frost · Version \d+\.\d+\.\d+/)
+  assert.equal(await execute('return document.querySelector("#darkSw").getAttribute("aria-label")'), 'Dark theme')
+  for (const theme of ['dark', 'light']) {
+    await execute('document.querySelector("#darkSw").click()')
+    await waitUntil(() => execute(`
+      return ['darkSw', 'themeBtn'].every(id =>
+        document.getElementById(id).getAttribute('aria-checked') === arguments[0])
+    `, String(theme === 'dark')), `both switches reflect the ${theme} theme`)
+    await waitUntil(async () => (await invoke('get_settings')).theme === theme,
+      `settings switch persisted the ${theme} theme`)
+  }
   if (process.env.FROST_CHECK_UPDATES_ONLINE === '1') {
     await execute(`
       const button = document.getElementById('check-for-updates');

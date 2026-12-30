@@ -27,7 +27,8 @@ export function useClientSettings(setError: (message: string) => void) {
     void refreshSettingsSnapshot()
   }, [refreshSettingsSnapshot])
 
-  function selectTheme(next: Theme) {
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark'
     themeTouched.current = true
     setTheme(next)
     void invoke('set_theme', { theme: next }).catch(() => {
@@ -35,5 +36,5 @@ export function useClientSettings(setError: (message: string) => void) {
     })
   }
 
-  return { appearance, setAppearance, theme, selectTheme, settingsSnapshot, refreshSettingsSnapshot }
+  return { appearance, setAppearance, theme, toggleTheme, settingsSnapshot, refreshSettingsSnapshot }
 }
