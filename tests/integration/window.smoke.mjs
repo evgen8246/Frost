@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
-import { access, mkdir, open, readFile, statfs, unlink, writeFile } from 'node:fs/promises'
+import { access, cp, mkdir, open, readFile, rename, statfs, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { encode, startLeecher, startSwarm } from './swarm.mjs'
@@ -56,9 +56,9 @@ function command(method, path, body) {
   return webdriverRequest(driver, method, path, body)
 }
 
-async function openSession() {
+async function openSession(application = binary) {
   const session = await command('POST', '/session', {
-    capabilities: { alwaysMatch: webdriverCapabilities(binary) },
+    capabilities: { alwaysMatch: webdriverCapabilities(application) },
   })
   const nextPath = `/session/${session.sessionId}`
   await waitUntil(async () => {
@@ -206,6 +206,39 @@ async function torrentOutput(id) {
   return details.downloadDir
 }
 
+async function exitForRestart() {
+  const pid = await getProcessId()
+  assert.ok(processIsRunning(pid), 'the original Frost process is running')
+  await tray('quit')
+  try {
+    await waitUntil(() => !processIsRunning(pid), `tray exit stopped Frost PID ${pid} before restarting`)
+  } catch (error) {
+    const trace = await readFile(join(resolve(profile), 'shutdown.trace'), 'utf8')
+      .catch(() => 'No shutdown events recorded')
+    throw new Error(`${error.message}\nFrost shutdown trace:\n${trace}`, { cause: error })
+  }
+  console.log(`Tray exit stopped Frost PID ${pid}; reopening the same profile.`)
+  await command('DELETE', path).catch(error => {
+    if (error.webdriverCode !== 'invalid session id') throw error
+  })
+  path = null
+  return pid
+}
+
+async function checkSavedProfile(paused, active, expectedOrder) {
+  const invoke = (name, args) => execute('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', name, args ?? {})
+  const rows = await waitUntil(async () => {
+    const list = await invoke('list_torrents')
+    return list.some(row => row.id === paused && row.status === 'paused') &&
+      list.some(row => row.id === active && row.status === 'downloading') && list
+  }, 'restored manual pause and active download')
+  assert.deepEqual(rows.map(row => row.id), expectedOrder)
+  assert.deepEqual(rows.map(row => row.queuePosition), [0, 1])
+  const details = await invoke('get_torrent_details', { id: paused })
+  assert.deepEqual(details.files.map(file => file.selected), [true, true, false])
+  assert.equal((await invoke('get_settings')).theme, 'light')
+}
+
 async function verifyDownload() {
   const swarm = await startSwarm({ holdSecondPiece: true, pieceCount: 3 })
   const active = await startSwarm({ holdSecondPiece: true })
@@ -274,21 +307,13 @@ async function verifyDownload() {
       row.id === active.id && row.status === 'downloading' && row.downloadedBytes > 0 && row.downloadedBytes < row.totalBytes),
     'second torrent was actively downloading when Frost quit')
     await waitUntil(() => active.counters.pieceRequests[1] > 0, 'the active torrent requested its missing piece')
-    const pid = await getProcessId()
-    assert.ok(processIsRunning(pid), 'the original Frost process is running')
-    await tray('quit')
-    try {
-      await waitUntil(() => !processIsRunning(pid), `tray exit stopped Frost PID ${pid} before restarting`)
-    } catch (error) {
-      const trace = await readFile(join(resolve(profile), 'shutdown.trace'), 'utf8')
-        .catch(() => 'No shutdown events recorded')
-      throw new Error(`${error.message}\nFrost shutdown trace:\n${trace}`, { cause: error })
+    const candidate = process.env.FROST_QA_CANDIDATE
+    if (candidate) {
+      assert.equal(resolve(profile), resolve(process.env.FROST_PROFILE_DIR))
+      assert.equal(await nativeProfilePid(binary, resolve(profile)), await getProcessId())
+      await execute('return window.__TAURI_INTERNALS__.invoke("set_theme", { theme: "light" })')
     }
-    console.log(`Tray exit stopped Frost PID ${pid}; reopening the same profile.`)
-    await command('DELETE', path).catch(error => {
-      if (error.webdriverCode !== 'invalid session id') throw error
-    })
-    path = null
+    const pid = await exitForRestart()
     await unlink(metadata)
     await unlink(activeMetadata)
     if (process.env.FROST_QA_UPGRADE_INSTALLER) {
@@ -310,9 +335,27 @@ async function verifyDownload() {
       ], { env: { ...process.env, FROST_QA_UPGRADE_BINARY: binary }, timeout: 120000, windowsHide: true })
       console.log(stdout.trim())
     }
+    if (candidate) {
+      // Keep the original fixture intact. Reopen a copy at the same path for absolute session paths.
+      const original = join(profile, 'before-upgrade')
+      const state = join(profile, 'state')
+      await rename(state, original)
+      await cp(original, state, { recursive: true, force: false, errorOnExist: true })
+      path = await openSession(candidate)
+      assert.equal(await nativeProfilePid(candidate, resolve(profile)), await getProcessId())
+      await checkSavedProfile(swarm.id, active.id, [swarm.id, active.id])
+      await waitUntil(() => active.counters.pieceRequests[1] >= 2, 'candidate resumed the active transfer')
+      await execute('return window.__TAURI_INTERNALS__.invoke("move_torrent", { id: arguments[0], position: 0 })', active.id)
+      await exitForRestart()
+    }
     path = await openSession()
     assert.notEqual(await getProcessId(), pid, 'restart opened the profile in a new process')
-    await waitUntil(() => active.counters.pieceRequests[1] >= 2,
+    if (candidate) {
+      assert.equal(await nativeProfilePid(binary, resolve(profile)), await getProcessId())
+      await checkSavedProfile(swarm.id, active.id, [active.id, swarm.id])
+      console.log('Baseline to candidate and back: queue change, theme, selection and pause verified.')
+    }
+    await waitUntil(() => active.counters.pieceRequests[1] >= (candidate ? 3 : 2),
       'restored active torrent reconnected and requested its missing piece')
     active.releaseSecondPiece()
     await waitUntil(async () => {

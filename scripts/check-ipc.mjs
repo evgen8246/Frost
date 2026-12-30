@@ -11,6 +11,22 @@ const source = program.getSourceFile('src/ipc.ts')
 const contract = source.statements.find(node => ts.isTypeAliasDeclaration(node) && node.name.text === 'Commands')
 const commands = new Map(contract.type.members.map(member => [member.name.text, member.type.elements]))
 
+// The IPC tables use one cell for one or several command names, or an event URI.
+const api = read('docs/API_CONTRACT.md')
+const documented = new Set()
+const targets = new Map()
+for (const [, names, target] of api.matchAll(/^\| ([a-z][^|]+?) \| ([^|]+?) \|/gm)) {
+  for (const name of names.split(', ')) {
+    if (documented.has(name)) throw new Error('Duplicate IPC documentation: ' + name)
+    documented.add(name)
+    if (name.startsWith('frost://')) targets.set(name, target)
+  }
+}
+
+function checkDocumented(name) {
+  if (!documented.delete(name)) throw new Error('Missing IPC documentation: ' + name)
+}
+
 // Translate the wire types used by Frost. Stop on an unfamiliar Rust signature.
 function wireType(type) {
   const wrapper = /^(Option|Vec)<(.+)>$/.exec(type)
@@ -47,6 +63,7 @@ for (const handler of handlers.split(',').map(entry => entry.trim()).filter(Bool
   if (name.startsWith('qa_')) continue
   if (!commands.has(name)) throw new Error('Missing IPC contract for ' + name)
   const [args, output] = commands.get(name)
+  checkDocumented(name)
   commands.delete(name)
   const rust = read('src-tauri/src/' + path.join('/') + '.rs')
   const signature = new RegExp('\\bfn\\s+' + name + '\\s*\\(([^)]*)\\)\\s*(?:->\\s*([^{]+))?\\{').exec(rust)
@@ -97,13 +114,17 @@ checkPayload('desktop/tray', 'TraySyncPayload', 'events', 'TraySyncPayload')
 // Production events use string literals in emit_to. The notification probe is QA-only.
 const events = program.getSourceFile('src/events.ts').statements.find(node => node.name?.text === 'FrostEvents')
 const declared = new Set(events.members.map(member => member.name.text))
+for (const name of declared) checkDocumented(name)
+if (documented.size) throw new Error('Unknown documented IPC entries: ' + [...documented].join(', '))
 const emitted = new Set()
 for (const file of readdirSync('src-tauri/src', { recursive: true })) {
   if (!file.endsWith('.rs')) continue
   const rust = read('src-tauri/src/' + file)
-  for (const [, name] of rust.matchAll(/\.emit_to\(\s*"[^"]+",\s*"(frost:\/\/[^"]+)"/g)) {
-    if (name !== 'frost://completion-notified') emitted.add(name)
+  for (const [, target, name] of rust.matchAll(/\.emit_to\(\s*"([^"]+)",\s*"(frost:\/\/[^"]+)"/g)) {
+    if (name === 'frost://completion-notified') continue
+    if (!declared.has(name)) throw new Error('Missing IPC event: ' + name)
+    if (targets.get(name) !== target) throw new Error(file + ': unexpected target for ' + name + ': ' + target)
+    emitted.add(name)
   }
 }
-for (const name of emitted) if (!declared.has(name)) throw new Error('Missing IPC event: ' + name)
 for (const name of declared) if (!emitted.has(name)) throw new Error('No Rust emitter for ' + name)
