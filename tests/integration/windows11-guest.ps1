@@ -29,6 +29,17 @@ $firstInstaller = if ($verifyUpgrade) { $previous } else { $installer }
 $setup = Start-Process $firstInstaller -ArgumentList '/S' -PassThru -Wait
 if ($setup.ExitCode -ne 0) { throw "Frost NSIS installation exited with $($setup.ExitCode)." }
 $installed = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
+# The Windows image ships a snapshot of Evergreen. Refresh it before pairing
+# EdgeDriver, so the acceptance run uses the currently serviced runtime.
+$bootstrapper = Join-Path $env:TEMP "frost-webview2-$PID.exe"
+try {
+  Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrapper -TimeoutSec 90
+  $runtimeSetup = Start-Process $bootstrapper -ArgumentList '/silent', '/install' -PassThru
+  if (!$runtimeSetup.WaitForExit(180000)) { throw 'WebView2 Evergreen setup timed out.' }
+  if ($runtimeSetup.ExitCode -ne 0) { throw "WebView2 Evergreen setup exited with $($runtimeSetup.ExitCode)." }
+} finally {
+  Remove-Item -LiteralPath $bootstrapper -ErrorAction SilentlyContinue
+}
 $edge = & .\tests\integration\edge-driver.ps1 -Directory $env:RUNNER_TEMP
 $node = Join-Path $PSScriptRoot 'node.exe'
 if ($verifyUpgrade) {

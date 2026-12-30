@@ -60,8 +60,10 @@ if (!$icon) {
   $buttonType = [Windows.Automation.PropertyCondition]::new(
     [Windows.Automation.AutomationElement]::ControlTypeProperty,
     [Windows.Automation.ControlType]::Button)
-  $chevron = $taskbar.FindFirst($descendants,
-    [Windows.Automation.AndCondition]::new($automationId, $buttonType))
+  $chevron = $taskbar.FindAll($descendants,
+    [Windows.Automation.AndCondition]::new($automationId, $buttonType)) |
+    Where-Object { $_.Current.Name -in @('Show hidden icons', 'Hide hidden icons', 'Показать скрытые значки', 'Скрыть скрытые значки') } |
+    Select-Object -First 1
   if ($chevron) {
     $invoke = $null
     if ($chevron.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
