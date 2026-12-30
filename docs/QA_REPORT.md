@@ -1,5 +1,18 @@
 # Результаты проверки Frost
 
+## №25 · Проверка установщика 30 декабря 2026 года
+
+Сборка 81b30042f05d8fc9f4878bc362944f263dd96f5d. [Windows 11 guest acceptance](https://github.com/evgen8246/Frost/actions/runs/52762997780) с `include_capacity=false` и `upgrade_from_1_0_0=false` завершилась ошибкой. NSIS x64 занимает 6 984 951 байт, SHA-256 `E2E3B7F8E0458194D453C6D0E77C2105A6CB6B197AF094C07EF9041D613319DD`. Хеш скачанного установщика совпал.
+
+| Среда и проверка | Результат |
+| --- | --- |
+| Windows 11 Enterprise Evaluation 26300.9457, 3 vCPU, 6 ГБ, WebView2 и EdgeDriver 152.0.4191.66 | Q09 пройден. Обработчики torrent и magnet с закрытым и открытым клиентом прошли. WebDriver не создал сессию (DevToolsActivePort), автозапуск и часть сценариев заблокированы. |
+| Q01, `installed-resources.ps1 -Binary <exe>` | ВМ — 8470, 4212, 2564, 1489, 2245 мс. Windows 11 Pro 26300, 16 логических процессоров, EXE из того же NSIS без установки — 3082, 1109, 1026, 1338, 1184 мс. Обе серии не прошли порог 3000 мс. Пик частной резидентной памяти 139 456 512 и 118 534 144 байт соответственно, CPU в простое 0,00% по округлённым замерам. |
+| Windows 11 Pro, WebView2 и EdgeDriver 159.0.4402.78, `native-smoke.ps1 -Binary <exe> -Edge <driver> -UseEdgeDirect -UseGuestDriver` | На релизном EXE прошёл `-Cases appearance`. Без `-UseNativeTray` команды QA для recovery и magnet отклонены. Первый torrent actions не дождался диалога удаления. С ожиданием доступной кнопки и `-UseNativeTray -Cases 'torrent actions',magnet,recovery` первые два прошли. Recovery не нашёл значок, после вызова InvokePattern нашёл его, но не нашёл пункт выхода. Нативное меню требует проверки. |
+| Та же команда на диагностическом EXE, `-Cases recovery,'queue and statistics',tray` | 3/3 через QA-команды. После выхода и смены PID загрузка продолжилась с 50%, SHA-256 двух файлов совпали. |
+
+Правки тестов закреплены в da20abf. Проверки выполнялись по мере правок. Независимые ревью и разбор журналов QA проведены. `node --check tests/integration/window.smoke.mjs` и `git diff --check` прошли. Тяжёлый сценарий не запускался. Релизная приёмка открыта.
+
 ## Рефакторинг №25 · техническая приёмка
 
 Ветка `refactor/frost-architecture`, база `4f5c8ce` (1.1.12). Формат IPC, версия программы и схема данных сохранены. Результаты относятся к коду ветки. Решения о слиянии и выпуске остаются за владельцем.
