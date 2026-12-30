@@ -19,7 +19,8 @@ export async function checkForUpdates() {
   let active = true
   try {
     const progress = new Channel<number>(percent => {
-      if (active) set({ phase: 'downloading', percent })
+      // Only the command result supplies the verified version and enables installation.
+      if (active) set({ phase: 'downloading', percent: Math.min(percent, 99) })
     })
     const version = await invoke('check_for_updates', { progress })
     set(version ? { phase: 'ready', version } : { phase: 'current' })
