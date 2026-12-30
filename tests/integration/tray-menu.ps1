@@ -62,7 +62,14 @@ if (!$icon) {
     [Windows.Automation.ControlType]::Button)
   $chevron = $taskbar.FindFirst($descendants,
     [Windows.Automation.AndCondition]::new($automationId, $buttonType))
-  if ($chevron) { Click-Element $chevron }
+  if ($chevron) {
+    $invoke = $null
+    if ($chevron.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+      $invoke.Invoke()
+    } else {
+      Click-Element $chevron
+    }
+  }
   for ($attempt = 0; !$icon -and $attempt -lt 30; $attempt++) {
     Start-Sleep -Milliseconds 200
     $icon = Find-FrostIcon

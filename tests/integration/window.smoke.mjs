@@ -145,10 +145,11 @@ async function startDhtFixture() {
 }
 
 async function clickButton(label) {
-  const button = await command('POST', path + '/element', {
-    using: 'css selector',
-    value: `button[aria-label="${label}"]`,
-  })
+  // The row can show the final status before the pending action releases its buttons.
+  const button = await waitUntil(() => execute(
+    'return document.querySelector(arguments[0])',
+    `button[aria-label="${label}"]:enabled`,
+  ), `button enabled: ${label}`)
   await command('POST', path + '/element/' + button['element-6066-11e4-a52e-4f735466cecf'] + '/click', {})
 }
 
