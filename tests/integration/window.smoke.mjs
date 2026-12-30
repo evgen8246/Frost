@@ -383,6 +383,8 @@ async function verifyDownload() {
     await clickButton('Приостановить')
     await waitUntil(async () => await status() === 'Пауза', 'completed transfer was paused')
     assert.equal(await progress(), 100)
+    // The previously selected row may have been the one removed after restart.
+    await selectTorrent(swarm.id)
     await clickButton('Удалить торрент и файлы')
     await clickButton('Убрать из списка, сохранив файлы')
     await waitUntil(async () =>
