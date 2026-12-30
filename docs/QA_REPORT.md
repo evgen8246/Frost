@@ -1,5 +1,10 @@
 # Результаты проверки Frost
 
+## Рефакторинг №25 · состояние интерфейса и тема
+
+- Windows, a2fd846. Команда `vitest run tests/unit/pendingSources.test.ts tests/unit/snapshotSubscription.test.ts` прошла 16 проверок. При смене подписки внутри окна сохраняется порядок входящих ссылок. [Windows CI](https://github.com/evgen8246/Frost/actions/runs/52607492457) прошёл.
+- Windows, b7556be. Прошли `tsc --noEmit` и 32 теста команды `vitest run tests/unit/uiPrefs.test.ts tests/unit/queueSettings.test.ts tests/unit/locale.test.ts`. [Windows CI](https://github.com/evgen8246/Frost/actions/runs/52750387835) прошёл на windows-2022. Сценарий appearance проверил английскую подпись, синхронизацию переключателей, сохранение обеих тем через get_settings и восстановление светлой темы после перезапуска. После перезапуска проверены DOM и профиль. Сценарий capacity пропущен.
+
 ## Frost 1.1.12
 
 - [Windows CI](https://github.com/evgen8246/Frost/actions/runs/52379728660) подтвердил проверку IPC, нативные сценарии WebView2 и паузу последнего выбранного файла.
