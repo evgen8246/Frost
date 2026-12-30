@@ -1,5 +1,11 @@
 # Результаты проверки Frost
 
+## Рефакторинг №25 · запуск из Windows
+
+- На Windows прошли node --check tests/integration/window.smoke.mjs, node scripts/check-ipc.mjs и vitest.cmd run tests/unit/pendingSources.test.ts (7 из 7) для 57f6e13. [Первый CI](https://github.com/evgen8246/Frost/actions/runs/52752092690) не дождался диалога при передаче magnet через WebDriver. На 377e811 [сценарий из трея прошёл](https://github.com/evgen8246/Frost/actions/runs/52753579971), но запуск нативной проверки остановился из-за двух путей к node.exe. В 7035cde сценарий выбирает первый исполняемый файл из PATH.
+- [Windows CI 7035cde](https://github.com/evgen8246/Frost/actions/runs/52754850315) прошёл на windows-2022. Команда cargo test --locked --manifest-path src-tauri/Cargo.toml прошла 64 + 3 теста, включая приём ссылки во время настройки. В associations.smoke.ps1 -Binary процесс 5220 открыл .torrent и принял magnet, процесс 7548 открыл magnet и принял .torrent. До подтверждения magnet превью не появилось.
+- В native-smoke.ps1 -Cases magnet скрытое окно вернулось с тем же PID, до согласия обращений к тестовому трекеру не было, скачан только выбранный файл. При холодном запуске сетевые запросы отдельно не измеряли. Регистрацию ассоциаций установщиком и capacity не проверяли.
+
 ## Рефакторинг №25 · состояние интерфейса и тема
 
 - Windows, a2fd846. Команда `vitest run tests/unit/pendingSources.test.ts tests/unit/snapshotSubscription.test.ts` прошла 16 проверок. При смене подписки внутри окна сохраняется порядок входящих ссылок. [Windows CI](https://github.com/evgen8246/Frost/actions/runs/52607492457) прошёл.
