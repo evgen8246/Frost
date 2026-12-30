@@ -14,7 +14,7 @@ interface Props {
   search: string
   setSearch: (text: string) => void
   theme: Theme
-  selectTheme: (theme: Theme) => void
+  onToggleTheme: () => void
   adding: boolean
   chooseTorrent: () => Promise<void>
   addMagnet: (value: string) => void
@@ -23,7 +23,7 @@ interface Props {
 }
 
 export function LibraryToolbar({
-  headingLabel, torrents, stats, searchInputRef, search, setSearch, theme, selectTheme,
+  headingLabel, torrents, stats, searchInputRef, search, setSearch, theme, onToggleTheme,
   adding, chooseTorrent, addMagnet, openSettings, onError,
 }: Props) {
   const { t, language } = useLocale()
@@ -76,7 +76,7 @@ export function LibraryToolbar({
             aria-checked={theme === 'dark'}
             aria-label={theme === 'dark' ? t('Светлая тема') : t('Тёмная тема')}
             title={t('Светлая / тёмная тема')}
-            onClick={() => selectTheme(theme === 'dark' ? 'light' : 'dark')}
+            onClick={onToggleTheme}
           >
             <i>{theme === 'dark' ? <Moon size={15} aria-hidden="true" /> : <Sun size={15} aria-hidden="true" />}</i>
           </button>

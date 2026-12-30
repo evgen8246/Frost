@@ -19,17 +19,39 @@ const preferenceLabels = {
 }
 type PreferenceKey = keyof typeof preferenceLabels
 
+function SettingsSwitch({ id, label, checked, onToggle }: {
+  id?: string
+  label: string
+  checked: boolean
+  onToggle: () => void
+}) {
+  return (
+    <div className="row2">
+      <span>{label}</span>
+      <button
+        type="button"
+        id={id}
+        className="sw"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={onToggle}
+      />
+    </div>
+  )
+}
+
 export function QueueSettingsDialog({
   theme,
   uiPrefs,
-  onSelectTheme,
+  onToggleTheme,
   onUiPrefs,
   onAppearance,
   onClose,
 }: {
   theme: 'light' | 'dark'
   uiPrefs: UiPrefs
-  onSelectTheme: (next: 'light' | 'dark') => void
+  onToggleTheme: () => void
   onUiPrefs: (next: UiPrefs) => void
   onAppearance: (appearance: Appearance) => void
   onClose: () => void
@@ -40,19 +62,12 @@ export function QueueSettingsDialog({
     useQueueSettingsDraft({ theme, onAppearance, onClose })
 
   function preferenceSwitch(key: PreferenceKey) {
-    const label = t(preferenceLabels[key])
     return (
-      <div className="row2">
-        <span>{label}</span>
-        <button
-          type="button"
-          className="sw"
-          role="switch"
-          aria-checked={uiPrefs[key]}
-          aria-label={label}
-          onClick={() => onUiPrefs({ ...uiPrefs, [key]: !uiPrefs[key] })}
-        />
-      </div>
+      <SettingsSwitch
+        label={t(preferenceLabels[key])}
+        checked={uiPrefs[key]}
+        onToggle={() => onUiPrefs({ ...uiPrefs, [key]: !uiPrefs[key] })}
+      />
     )
   }
 
@@ -156,18 +171,12 @@ export function QueueSettingsDialog({
             </div>
           </div>
 
-          <div className="row2">
-            <span>{t('Тёмная тема')}</span>
-            <button
-              type="button"
-              id="darkSw"
-              className="sw"
-              role="switch"
-              aria-checked={theme === 'dark'}
-              aria-label={t('Тёмная тема')}
-              onClick={() => onSelectTheme(theme === 'dark' ? 'light' : 'dark')}
-            />
-          </div>
+          <SettingsSwitch
+            id="darkSw"
+            label={t('Тёмная тема')}
+            checked={theme === 'dark'}
+            onToggle={onToggleTheme}
+          />
 
           <div className="row2">
             <span>{t('Акцентный цвет')}</span>
@@ -191,18 +200,12 @@ export function QueueSettingsDialog({
 
           {preferenceSwitch('snow')}
 
-          <div className="row2">
-            <span>{t('Frosted Glass')}</span>
-            <button
-              type="button"
-              id="glassOnlySw"
-              className="sw"
-              role="switch"
-              aria-checked={uiPrefs.glassOnly}
-              aria-label={t('Frosted Glass')}
-              onClick={toggleGlassOnly}
-            />
-          </div>
+          <SettingsSwitch
+            id="glassOnlySw"
+            label={t('Frosted Glass')}
+            checked={uiPrefs.glassOnly}
+            onToggle={toggleGlassOnly}
+          />
 
           {uiPrefs.glassOnly && <GlassCustomizer theme={theme} uiPrefs={uiPrefs} onUiPrefs={onUiPrefs} />}
         </fieldset>

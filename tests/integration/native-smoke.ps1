@@ -11,7 +11,7 @@ param(
   [switch]$UseGuestDriver,
   [switch]$UseMachineTrustStore,
   [string[]]$Cases = @(
-    'recovery', 'torrent actions', 'queue and statistics', 'tray', 'outage', 'capacity', 'full disk',
+    'recovery', 'torrent actions', 'queue and statistics', 'tray', 'outage', 'full disk',
     'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance'
   )
 )

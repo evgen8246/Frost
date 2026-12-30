@@ -1,7 +1,41 @@
 use super::{inspect_bytes, message, parse_id, paths::reserve_output, selected_indices, Library, Torrent};
 use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse};
-use std::{net::SocketAddr, path::PathBuf};
+use std::{io, net::SocketAddr, path::{Path, PathBuf}};
+use tauri::{AppHandle, Manager};
 use tokio::fs;
+
+pub(super) async fn commit_add(
+    app: AppHandle,
+    bytes: Vec<u8>,
+    download_dir: Option<PathBuf>,
+    selected_files: Option<Vec<usize>>,
+    expected_id: Option<String>,
+    initial_peers: Option<Vec<SocketAddr>>,
+) -> Result<Torrent, String> {
+    // Once submitted, the mutation must finish even if its IPC caller goes away.
+    tauri::async_runtime::spawn(async move {
+        let library = app.state::<Library>();
+        add_bytes(&library, bytes, download_dir, selected_files, expected_id, initial_peers).await
+    }).await.map_err(message)?
+}
+
+fn write_add_marker(path: &Path) -> io::Result<()> {
+    let file = std::fs::File::create_new(path)?;
+    let result = file.sync_all();
+    drop(file);
+    if result.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    result
+}
+
+async fn reserve_destination(library: &Library, root: &Path, name: &str, id: &str) -> io::Result<PathBuf> {
+    // Create the default destination only when a torrent uses it.
+    if root == library.default_output {
+        fs::create_dir_all(root).await?;
+    }
+    reserve_output(root, name, id).await
+}
 
 pub(super) async fn add_bytes(
     library: &Library,
@@ -26,31 +60,20 @@ pub(super) async fn add_bytes(
         || library.state.join(format!("{}.recheck", preview.id)).try_exists().map_err(message)? {
         return Err("Этот торрент уже есть в библиотеке.".into());
     }
-    // Create the default destination only when a torrent uses it.
-    if root == library.default_output {
-        fs::create_dir_all(&root).await.map_err(message)?;
-    }
-    let dir = reserve_output(&root, &preview.name, &preview.id)
-        .await
-        .map_err(message)?;
+    let journal = library.state.join(format!("{}.adding", preview.id));
+    write_add_marker(&journal).map_err(message)?;
+    let dir = match reserve_destination(library, &root, &preview.name, &preview.id).await {
+        Ok(dir) => dir,
+        Err(error) => {
+            let _ = std::fs::remove_file(&journal);
+            return Err(message(error));
+        }
+    };
     let Some(output_folder) = dir.to_str() else {
         let _ = fs::remove_dir(&dir).await;
+        let _ = std::fs::remove_file(&journal);
         return Err("Не удалось прочитать путь к папке загрузки.".into());
     };
-    let journal = library.state.join(format!("{}.adding", preview.id));
-    let write_journal = || {
-        let file = std::fs::File::create_new(&journal)?;
-        let result = file.sync_all();
-        drop(file);
-        if result.is_err() {
-            let _ = std::fs::remove_file(&journal);
-        }
-        result
-    };
-    if let Err(error) = write_journal() {
-        let _ = fs::remove_dir(&dir).await;
-        return Err(message(error));
-    }
     if let Err(error) = library.store.lock().unwrap().insert(&preview.id, false) {
         let _ = std::fs::remove_file(&journal);
         let _ = std::fs::remove_dir(&dir);

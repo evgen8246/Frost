@@ -33,6 +33,8 @@ it('keeps a single download active and ignores progress after verification', asy
   progress.onmessage(42)
   expect(useUpdateStatus.getState()).toEqual({ phase: 'downloading', percent: 42 })
   await checkForUpdates()
+  progress.onmessage(100)
+  expect(useUpdateStatus.getState()).toEqual({ phase: 'downloading', percent: 99 })
   pending.resolve('2.0.0')
   await check
   progress.onmessage(99)
@@ -41,6 +43,24 @@ it('keeps a single download active and ignores progress after verification', asy
   expect(invoke).toHaveBeenCalledTimes(1)
   await installUpdate()
   expect(invoke).toHaveBeenLastCalledWith('install_update')
+})
+
+it('ignores delayed progress from a failed download during a retry', async () => {
+  const failed = Promise.withResolvers<string>()
+  const retry = Promise.withResolvers<string>()
+  vi.mocked(invoke).mockReturnValueOnce(failed.promise).mockReturnValueOnce(retry.promise)
+  const first = checkForUpdates()
+  const { progress } = vi.mocked(invoke).mock.calls[0][1] as { progress: Channel<number> }
+  progress.onmessage(99)
+  failed.reject('signature rejected')
+  await first
+  expect(useUpdateStatus.getState()).toEqual({ phase: 'error', message: 'signature rejected' })
+  const second = checkForUpdates()
+  progress.onmessage(100)
+  expect(useUpdateStatus.getState()).toEqual({ phase: 'checking' })
+  retry.resolve('2.0.0')
+  await second
+  expect(useUpdateStatus.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
 })
 
 it('allows retry after a failed check without scheduling an install', async () => {

@@ -54,18 +54,7 @@ impl Library {
             restore,
         } = profile;
         let mut store = queue::Store::open(&state, &output)?;
-        let restore_additions = !matches!(&restore, queue::RestorePlan::Invalid(_));
         restore.apply(&mut store, &state)?;
-        if restore_additions {
-            for entry in std::fs::read_dir(&state).map_err(message)? {
-                let path = entry.map_err(message)?.path();
-                if path.extension().is_some_and(|extension| extension == "adding")
-                    && path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|id| parse_id(id).is_ok())
-                {
-                    let _ = std::fs::remove_file(path);
-                }
-            }
-        }
         let limits = store.settings.limits()?;
         let mut warnings: Vec<String> = std::mem::take(&mut store.warnings);
         clean_interrupted_writes(&state, &mut warnings)?;
@@ -83,7 +72,7 @@ impl Library {
             state,
             mutations: Mutex::default(),
             snapshot_requested: Default::default(),
-            magnet_preview: Mutex::new(None),
+            magnet_previews: Default::default(),
             _profile_lock: profile_lock,
         };
         library.schedule_locked().await?;

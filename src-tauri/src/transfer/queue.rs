@@ -1,6 +1,8 @@
+mod pause;
 mod restore;
 mod scheduler;
 mod settings;
+mod slots;
 mod store;
 
 pub(super) use restore::RestorePlan;

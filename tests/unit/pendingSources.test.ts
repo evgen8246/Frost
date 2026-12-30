@@ -69,3 +69,34 @@ it('releases a late subscription without consuming sources after unmount', async
   await vi.waitFor(() => expect(stopListening).toHaveBeenCalledOnce())
   expect(invoke).not.toHaveBeenCalled()
 })
+
+it.each([true, false])('hands an unfinished read to the next subscription (overlap: %s)', async overlap => {
+  vi.mocked(listen).mockResolvedValue(vi.fn())
+  let finishFirstRead!: (sources: string[]) => void
+  vi.mocked(invoke)
+    .mockReturnValueOnce(new Promise(resolve => { finishFirstRead = resolve }))
+    .mockResolvedValueOnce(['later.torrent'])
+
+  const firstReceive = vi.fn()
+  const stopFirst = subscribeToSources(firstReceive, vi.fn())
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledOnce())
+  stopFirst()
+
+  const nextReceive = vi.fn()
+  let stopNext: () => void
+  if (overlap) {
+    stopNext = subscribeToSources(nextReceive, vi.fn())
+    await Promise.resolve()
+    expect(invoke).toHaveBeenCalledOnce()
+    finishFirstRead(['earlier.torrent'])
+  } else {
+    finishFirstRead(['earlier.torrent'])
+    await Promise.resolve()
+    stopNext = subscribeToSources(nextReceive, vi.fn())
+  }
+
+  await vi.waitFor(() => expect(nextReceive.mock.calls).toEqual([[['earlier.torrent']], [['later.torrent']]]))
+  expect(firstReceive).not.toHaveBeenCalled()
+  expect(invoke).toHaveBeenCalledTimes(2)
+  stopNext()
+})

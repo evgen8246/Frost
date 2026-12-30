@@ -72,12 +72,16 @@ it.each(['busy', 'rejected'])('keeps the stream when the initial read is %s', as
 })
 
 it('ignores an in-flight read and queued events after unmount', async () => {
-  vi.mocked(invoke).mockResolvedValue(snapshot)
+  let resolve!: (value: unknown) => void
+  vi.mocked(invoke).mockReturnValue(new Promise(done => { resolve = done }))
   const { receive, publish, stop, unlisten } = start()
-  await Promise.resolve()
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledOnce())
   stop()
   publish()
-  await vi.waitFor(() => expect(unlisten).toHaveBeenCalledOnce())
+  resolve(snapshot)
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(unlisten).toHaveBeenCalledOnce()
   expect(receive).not.toHaveBeenCalled()
 })
 

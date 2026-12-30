@@ -1,4 +1,4 @@
-use super::{is_regular_directory, message, valid_component, TorrentFile};
+use super::{is_regular_directory, message, paths::is_torrent_output, valid_component, TorrentFile};
 use std::{
     collections::HashMap,
     fs::{File, OpenOptions},
@@ -30,33 +30,7 @@ impl Payload {
         files: &[TorrentFile],
         delete: bool,
     ) -> Result<Self, String> {
-        let name = root
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or_default();
-        let legacy_name = name == id
-            || name
-                .strip_prefix(id)
-                .and_then(|suffix| suffix.strip_prefix('-'))
-                .is_some_and(|suffix| {
-                    !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
-                });
-        let id_suffix = format!("-{id}");
-        let matches_label = |base: &str| {
-            base.strip_suffix(id_suffix.as_str()).is_some_and(valid_component)
-        };
-        let new_name = matches_label(name)
-            || name.rsplit_once('-').is_some_and(|(base, suffix)| {
-                !suffix.is_empty()
-                    && suffix.bytes().all(|byte| byte.is_ascii_digit())
-                    && matches_label(base)
-            });
-        if !root.is_absolute()
-            || root
-                .components()
-                .any(|p| matches!(p, std::path::Component::ParentDir))
-            || !(legacy_name || new_name)
-        {
+        if !is_torrent_output(root, id) {
             return Err("Некорректная папка торрента.".into());
         }
         let mut payload = Self {

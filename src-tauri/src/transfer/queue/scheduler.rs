@@ -1,4 +1,6 @@
 use super::in_queue;
+use super::pause::plan_pause;
+use super::slots::{Candidate, DownloadSlots};
 use crate::transfer::{message, parse_id, Library, Torrent};
 use librqbit::TorrentStatsState;
 use std::collections::{HashMap, HashSet};
@@ -49,7 +51,7 @@ impl Library {
         });
         let rechecking = self.rechecking.lock().unwrap().clone();
         let failed: HashSet<_> = self.recheck_errors.lock().unwrap().keys().cloned().collect();
-        let mut slots = cap;
+        let mut slots = DownloadSlots(cap);
         let mut pause = Vec::new();
         let mut resume = Vec::new();
         for entry in entries {
@@ -64,11 +66,12 @@ impl Library {
             if matches!(stats.state, TorrentStatsState::Error) {
                 continue;
             }
-            let run = handle.has_selected_files() && !entry.paused && !failed.contains(&entry.id)
-                && (stats.finished || slots > 0);
-            if run && !stats.finished {
-                slots -= 1;
-            }
+            let run = slots.admit(Candidate {
+                selected: handle.has_selected_files(),
+                paused: entry.paused,
+                failed_recheck: failed.contains(&entry.id),
+                finished: stats.finished,
+            });
             match (run, stats.state) {
                 (false, TorrentStatsState::Live) => pause.push(handle),
                 (true, TorrentStatsState::Paused) => resume.push(handle),
@@ -109,7 +112,7 @@ impl Library {
         pause: bool,
     ) -> Result<(), String> {
         // Only the tray targets the entire library. A toolbar snapshot may be empty or stale.
-        let mut targets = match ids {
+        let targets = match ids {
             Some([]) => return Ok(()),
             Some(ids) => Some(
                 ids.iter()
@@ -123,23 +126,12 @@ impl Library {
         let _guard = self.begin_mutation().await?;
         #[cfg(feature = "qa-controls")]
         let acquired = std::time::Instant::now();
-        {
+        let missing = {
             let mut store = self.store.lock().unwrap();
-            let mut changes = Vec::new();
-            let mut matched = false;
-            for (index, entry) in store.entries.iter().enumerate() {
-                if targets.as_mut().is_none_or(|ids| ids.remove(&entry.id)) {
-                    matched = true;
-                    if entry.paused != pause {
-                        changes.push(index);
-                    }
-                }
-            }
-            if targets.is_some() && !matched {
-                return Err("Торрент не найден.".into());
-            }
-            store.update_paused(&changes, pause)?;
-        }
+            let plan = plan_pause(&store.entries, targets, pause)?;
+            store.update_paused(&plan.changes, pause)?;
+            plan.missing
+        };
         let result = self.schedule_locked().await;
         drop(_guard);
         self.snapshot_requested.notify_one();
@@ -149,7 +141,7 @@ impl Library {
         );
         result?;
         // As with individual requests, keep successful changes if another row disappeared.
-        if targets.is_some_and(|ids| !ids.is_empty()) {
+        if missing {
             return Err("Торрент не найден.".into());
         }
         Ok(())

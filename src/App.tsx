@@ -33,7 +33,7 @@ export function App() {
     mobileInspectorOpen, closeInspector,
   } = useLibraryView(uiPrefs)
   const [error, setError] = useState('')
-  const { appearance, setAppearance, theme, selectTheme, settingsSnapshot, refreshSettingsSnapshot } =
+  const { appearance, setAppearance, theme, toggleTheme, settingsSnapshot, refreshSettingsSnapshot } =
     useClientSettings(setError)
   const language = appearance.language
   const t = useCallback((text: string) => translate(language, text), [language])
@@ -142,7 +142,7 @@ export function App() {
             search={search}
             setSearch={setSearch}
             theme={theme}
-            selectTheme={selectTheme}
+            onToggleTheme={toggleTheme}
             adding={adding}
             chooseTorrent={chooseTorrent}
             addMagnet={addMagnet}
@@ -264,7 +264,7 @@ export function App() {
           <QueueSettingsDialog
             theme={theme}
             uiPrefs={uiPrefs}
-            onSelectTheme={selectTheme}
+            onToggleTheme={toggleTheme}
             onUiPrefs={updateUiPrefs}
             onAppearance={setAppearance}
             onClose={() => {

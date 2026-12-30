@@ -129,8 +129,11 @@ async fn fetch(
         .timeout(Duration::from_secs(timeout))
         .send()
         .await
-        .and_then(|r| r.error_for_status())
         .map_err(|_| error)?;
+    // Redirects are followed by reqwest. Only accept a complete final response.
+    if response.status() != reqwest::StatusCode::OK {
+        return Err(error);
+    }
     if response
         .content_length()
         .is_some_and(|length| length > limit as u64)
@@ -159,6 +162,16 @@ async fn fetch(
     Ok(bytes)
 }
 
+async fn latest_package(
+    client: &Client,
+    url: &str,
+    current: &Version,
+) -> Result<Option<Package>, &'static str> {
+    let metadata = fetch(client, url, 512 * 1024, None).await?;
+    let release: Release = serde_json::from_slice(&metadata).map_err(|_| CHECK_ERROR)?;
+    release.package(current)
+}
+
 #[tauri::command]
 pub async fn check_for_updates(
     app: AppHandle,
@@ -175,9 +188,7 @@ pub async fn check_for_updates(
         .connect_timeout(Duration::from_secs(8))
         .build()
         .map_err(|_| CHECK_ERROR)?;
-    let metadata = fetch(&client, LATEST, 512 * 1024, None).await?;
-    let release: Release = serde_json::from_slice(&metadata).map_err(|_| CHECK_ERROR)?;
-    let Some(package) = release.package(&app.package_info().version)? else {
+    let Some(package) = latest_package(&client, LATEST, &app.package_info().version).await? else {
         return Ok(None);
     };
     if PUBLIC_KEY.trim().is_empty()

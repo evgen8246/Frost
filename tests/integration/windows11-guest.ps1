@@ -1,3 +1,5 @@
+param([switch]$IncludeCapacity)
+
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 # Keep the diagnostic binary outside the working directory used by shell handlers.
@@ -27,6 +29,17 @@ $firstInstaller = if ($verifyUpgrade) { $previous } else { $installer }
 $setup = Start-Process $firstInstaller -ArgumentList '/S' -PassThru -Wait
 if ($setup.ExitCode -ne 0) { throw "Frost NSIS installation exited with $($setup.ExitCode)." }
 $installed = Join-Path (Get-Item 'HKCU:\Software\Frost\Frost').GetValue('') 'frost.exe'
+# The Windows image ships a snapshot of Evergreen. Refresh it before pairing
+# EdgeDriver, so the acceptance run uses the currently serviced runtime.
+$bootstrapper = Join-Path $env:TEMP "frost-webview2-$PID.exe"
+try {
+  Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrapper -TimeoutSec 90
+  $runtimeSetup = Start-Process $bootstrapper -ArgumentList '/silent', '/install' -PassThru
+  if (!$runtimeSetup.WaitForExit(180000)) { throw 'WebView2 Evergreen setup timed out.' }
+  if ($runtimeSetup.ExitCode -ne 0) { throw "WebView2 Evergreen setup exited with $($runtimeSetup.ExitCode)." }
+} finally {
+  Remove-Item -LiteralPath $bootstrapper -ErrorAction SilentlyContinue
+}
 $edge = & .\tests\integration\edge-driver.ps1 -Directory $env:RUNNER_TEMP
 $node = Join-Path $PSScriptRoot 'node.exe'
 if ($verifyUpgrade) {
@@ -80,15 +93,17 @@ try {
 Set-Content -LiteralPath (Join-Path $PSScriptRoot 'edge-driver.path') -Value $edge -Encoding UTF8
 try {
   & .\tests\integration\native-smoke.ps1 -Binary $diagnostic `
-    -Edge $edge -Node $node -UseEdgeDirect -UseGuestDriver -Cases @('queue and statistics')
+    -Edge $edge -Node $node -UseEdgeDirect -UseGuestDriver -Cases @('queue and statistics', 'recovery', 'appearance')
 } catch {
   $failed += 'diagnostic WebView2 scenarios'
   Write-Host "::error title=Windows 11 diagnostic scenarios::$($_.Exception.Message)"
 }
 
 try {
+  $cases = @('torrent actions', 'outage', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX')
+  if ($IncludeCapacity) { $cases += 'capacity' }
   & .\tests\integration\native-smoke.ps1 -Binary $installed -Edge $edge -Node $node -UseNativeTray -UseEdgeDirect -UseGuestDriver -StopOnMissingPort `
-    -Cases @('recovery', 'torrent actions', 'tray', 'outage', 'capacity', 'full disk', 'HTTPS', 'UDP', 'DHT', 'PEX', 'appearance')
+    -Cases $cases
 } catch {
   $failed += 'installed WebView2 scenarios'
   Write-Host "::error title=Windows 11 installed scenarios::$($_.Exception.Message)"

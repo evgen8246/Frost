@@ -25,7 +25,7 @@ export function subscribeToSnapshots(
     timer = setTimeout(readInitial, retryDelay(failures))
   }
 
-  const unsubscribe = subscribeToEvent<TransferSnapshot>('frost://snapshot', payload => {
+  const unsubscribe = subscribeToEvent('frost://snapshot', payload => {
     receivedEvent = true
     clearTimeout(timer)
     receive(payload)

@@ -111,6 +111,24 @@ fn output_folder_name(torrent_name: &str, hash: &str) -> String {
     format!("{label}-{hash}")
 }
 
+pub(super) fn is_torrent_output(root: &Path, hash: &str) -> bool {
+    if !root.is_absolute() || root.components().any(|part| part == Component::ParentDir) {
+        return false;
+    }
+    let Some(name) = root.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let hash_suffix = format!("-{hash}");
+    let matches_base = |base: &str| {
+        base == hash || base.strip_suffix(hash_suffix.as_str()).is_some_and(valid_component)
+    };
+    matches_base(name)
+        || name.rsplit_once('-').is_some_and(|(base, suffix)| {
+            !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+                && matches_base(base)
+        })
+}
+
 pub(super) fn is_regular_directory(metadata: &Metadata) -> bool {
     #[cfg(windows)]
     {

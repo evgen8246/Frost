@@ -53,13 +53,13 @@ fn rejects_missing_signatures_and_unexpected_file_sizes() {
     }
 }
 
-#[tokio::test]
-async fn streams_download_progress_before_the_full_package_arrives() {
+fn serve_once(
+    respond: impl FnOnce(std::net::TcpStream) + Send + 'static,
+) -> (String, thread::JoinHandle<()>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let url = format!("http://{}/installer", listener.local_addr().unwrap());
-    let (first_half, wait_for_progress) = mpsc::sync_channel(1);
     let server = thread::spawn(move || {
-        let (mut socket, _) = listener.accept().unwrap();
+        let (socket, _) = listener.accept().unwrap();
         socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let mut reader = BufReader::new(&socket);
         loop {
@@ -70,6 +70,41 @@ async fn streams_download_progress_before_the_full_package_arrives() {
                 break;
             }
         }
+        respond(socket);
+    });
+    (url, server)
+}
+
+#[tokio::test]
+async fn rejects_failed_or_partial_release_responses_and_allows_retry() {
+    let client = Client::builder().no_proxy().build().unwrap();
+    let current = Version::new(1, 0, 0);
+    let valid = r#"{"tag_name":"v1.0.0","draft":false,"prerelease":false,"assets":[]}"#;
+    for (status, body) in [
+        ("302 Found", valid),
+        ("206 Partial Content", valid),
+        ("403 Forbidden", valid),
+        ("503 Service Unavailable", valid),
+        ("200 OK", "invalid json"),
+        ("200 OK", valid),
+    ] {
+        let (url, server) = serve_once(move |mut socket| {
+            write!(socket, "HTTP/1.1 {status}\r\nConnection: close\r\n\r\n{body}").unwrap();
+        });
+        let result = latest_package(&client, &url, &current).await;
+        server.join().unwrap();
+        if status == "200 OK" && body == valid {
+            assert!(matches!(result, Ok(None)));
+        } else {
+            assert_eq!(result.err(), Some(CHECK_ERROR), "{status}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn streams_download_progress_before_the_full_package_arrives() {
+    let (first_half, wait_for_progress) = mpsc::sync_channel(1);
+    let (url, server) = serve_once(move |mut socket| {
         socket
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nFros")
             .unwrap();

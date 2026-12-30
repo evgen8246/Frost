@@ -60,9 +60,18 @@ if (!$icon) {
   $buttonType = [Windows.Automation.PropertyCondition]::new(
     [Windows.Automation.AutomationElement]::ControlTypeProperty,
     [Windows.Automation.ControlType]::Button)
-  $chevron = $taskbar.FindFirst($descendants,
-    [Windows.Automation.AndCondition]::new($automationId, $buttonType))
-  if ($chevron) { Click-Element $chevron }
+  $chevron = $taskbar.FindAll($descendants,
+    [Windows.Automation.AndCondition]::new($automationId, $buttonType)) |
+    Where-Object { $_.Current.Name -in @('Show hidden icons', 'Hide hidden icons', 'Показать скрытые значки', 'Скрыть скрытые значки') } |
+    Select-Object -First 1
+  if ($chevron) {
+    $invoke = $null
+    if ($chevron.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+      $invoke.Invoke()
+    } else {
+      Click-Element $chevron
+    }
+  }
   for ($attempt = 0; !$icon -and $attempt -lt 30; $attempt++) {
     Start-Sleep -Milliseconds 200
     $icon = Find-FrostIcon

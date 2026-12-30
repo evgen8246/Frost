@@ -60,6 +60,19 @@ fn failed_session_add_does_not_reappear_on_the_next_save() {
         let bytes = b"d4:infod6:lengthi3e4:name3:abc12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxee";
         let failed_id = super::inspect_bytes(bytes).unwrap().id;
         let hash = parse_id(&failed_id).unwrap();
+        let blocked_marker = state.join(format!("{failed_id}.adding"));
+        std::fs::create_dir(&blocked_marker).unwrap();
+        assert!(super::add_bytes(&library, bytes.to_vec(), None, None, None, None).await.is_err());
+        assert!(library.store.lock().unwrap().entries.is_empty());
+        assert!(!output.exists());
+        std::fs::remove_dir(&blocked_marker).unwrap();
+
+        let unavailable = root.join("unavailable");
+        assert!(super::add_bytes(&library, bytes.to_vec(), Some(unavailable.clone()), None, None, None)
+            .await.is_err());
+        assert!(!blocked_marker.exists());
+        assert!(!unavailable.exists());
+
         let blocked_metadata = state.join(format!("{hash:?}.torrent.tmp"));
         std::fs::create_dir(&blocked_metadata).unwrap();
         assert!(super::add_bytes(&library, bytes.to_vec(), None, None, None, None).await.is_err());

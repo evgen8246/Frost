@@ -21,9 +21,16 @@ for ($sample = 1; $sample -le 5; $sample++) {
   $env:FROST_PROFILE_DIR = (New-Item -ItemType Directory -Path (
     Join-Path ([IO.Path]::GetTempPath()) "frost-resources-$([guid]::NewGuid())"
   )).FullName
+  $requestedAt = [DateTime]::UtcNow
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $process = Start-Process -FilePath $Binary -PassThru
   try {
+    $startProcessMs = $clock.ElapsedMilliseconds
+    $processCreationMs = try {
+      [math]::Round(($process.StartTime.ToUniversalTime() - $requestedAt).TotalMilliseconds)
+    } catch {
+      'unavailable'
+    }
     $ready = $false
     $windowMs = $null
     $uiaMs = 0L
@@ -61,7 +68,7 @@ for ($sample = 1; $sample -le 5; $sample++) {
     # Keep the first-launch breakdown and the five-sample summary in the
     # limited Actions annotations. Full per-run timings stay in the log.
     $prefix = if ($sample -eq 1) { '::notice title=Windows 11 launch 1::' } else { "Launch $sample " }
-    Write-Host "${prefix}ms window=$windowMs ready=$ready total=$elapsed UIA=$uiaMs exited=$($process.HasExited) $timing"
+    Write-Host "${prefix}ms processCreation=$processCreationMs startProcess=$startProcessMs window=$windowMs ready=$ready total=$elapsed UIA=$uiaMs exited=$($process.HasExited) $timing"
     if (!$ready) {
       $missed += $sample
       continue

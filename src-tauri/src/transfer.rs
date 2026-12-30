@@ -1,5 +1,7 @@
 mod add;
+#[cfg(test)]
 use add::add_bytes;
+use add::commit_add;
 mod files;
 mod session;
 pub(crate) use session::PreparedProfile;
@@ -8,7 +10,7 @@ mod metadata;
 mod paths;
 #[cfg(test)]
 use magnet::magnet_url;
-use magnet::{resolve_magnet, MagnetMetadata};
+use magnet::{resolve_magnet, MagnetPreviews};
 use metadata::{inspect_bytes, read_source, selected_indices};
 use paths::{is_regular_directory, open_folder_in_shell, valid_component};
 mod stats;
@@ -24,7 +26,7 @@ use std::{
     path::PathBuf,
     sync::Arc,
 };
-use tauri::{Emitter, State, Url};
+use tauri::{Emitter, State};
 use tokio::sync::Mutex;
 
 #[derive(Default, PartialEq)]
@@ -48,7 +50,7 @@ pub struct Library {
     rechecking: std::sync::Mutex<HashSet<String>>,
     /// Journalled rechecks from a previous run, waiting for `recover_rechecks`.
     pending_recovery: std::sync::Mutex<Vec<String>>,
-    magnet_preview: Mutex<Option<(Url, MagnetMetadata)>>,
+    magnet_previews: MagnetPreviews,
     _profile_lock: File,
 }
 
@@ -227,18 +229,19 @@ pub async fn open_download_folder(
 
 #[tauri::command]
 pub async fn add_torrent(
-    library: State<'_, Library>,
+    app: tauri::AppHandle,
     path: PathBuf,
     download_dir: Option<PathBuf>,
     selected_files: Option<Vec<usize>>,
     expected_id: Option<String>,
 ) -> Result<Torrent, String> {
     let bytes = read_source(path).await?;
-    add_bytes(&library, bytes, download_dir, selected_files, expected_id, None).await
+    commit_add(app, bytes, download_dir, selected_files, expected_id, None).await
 }
 
 #[tauri::command]
 pub async fn add_magnet(
+    app: tauri::AppHandle,
     library: State<'_, Library>,
     magnet: String,
     download_dir: Option<PathBuf>,
@@ -246,7 +249,7 @@ pub async fn add_magnet(
     expected_id: Option<String>,
 ) -> Result<Torrent, String> {
     let metadata = resolve_magnet(&library, &magnet).await?;
-    add_bytes(&library, metadata.bytes, download_dir, selected_files, expected_id, metadata.peers).await
+    commit_add(app, metadata.bytes, download_dir, selected_files, expected_id, metadata.peers).await
 }
 
 #[cfg(test)]

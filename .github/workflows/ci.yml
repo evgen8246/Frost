@@ -47,7 +47,7 @@ jobs:
         timeout-minutes: 15
         shell: pwsh
         run: |
-          $cases = @('recovery', 'torrent actions', 'IPC selection dialog', 'queue and statistics', 'tray', 'outage', 'full disk', 'UDP', 'DHT', 'PEX', 'appearance')
+          $cases = @('recovery', 'torrent actions', 'IPC selection dialog', 'queue and statistics', 'tray', 'magnet', 'outage', 'full disk', 'UDP', 'DHT', 'PEX', 'appearance')
           if ('${{ inputs.include_capacity }}' -eq 'true') { $cases += 'capacity' }
           & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
             -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP `
@@ -66,3 +66,47 @@ jobs:
         run: |
           & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
             -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP -UseEdgeDirect -Cases 'DHT'
+      - name: Verify cold and warm torrent and magnet arguments
+        if: ${{ !cancelled() && steps.edge_driver.outcome == 'success' }}
+        timeout-minutes: 4
+        shell: pwsh
+        run: ./tests/integration/associations.smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe)
+      - name: Check out the rollback baseline
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[verify-rollback]')
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 4f5c8ce4c9391811ed563fa8ea55f13bffd84974 # Frost 1.1.12 before the refactor
+          path: rollback-base
+          persist-credentials: false
+      - name: Reopen an isolated 1.1.12 profile across upgrade and rollback
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[verify-rollback]')
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $target = (Resolve-Path src-tauri/target).Path
+          $baseline = Join-Path $target 'debug/frost.exe'
+          $candidate = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'candidate')
+          $env:FROST_QA_CANDIDATE = (Copy-Item -LiteralPath $baseline -Destination $candidate -PassThru).FullName
+          npm.cmd --prefix rollback-base ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm.cmd --prefix rollback-base run build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked --offline --features custom-protocol,qa-controls --manifest-path rollback-base/src-tauri/Cargo.toml --target-dir $target
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash $baseline).Hash -eq (Get-FileHash $env:FROST_QA_CANDIDATE).Hash) { throw 'Expected two distinct builds' }
+          & tests/integration/native-smoke.ps1 -Binary $baseline -Cases 'recovery' `
+            -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP
+      - name: Exercise signed update on a disposable Windows runner
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[verify-updater]')
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          FROST_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          FROST_UPDATER_PUBLIC_KEY: ${{ vars.FROST_UPDATER_PUBLIC_KEY }}
+        run: |
+          if (!$env:FROST_UPDATER_PUBLIC_KEY) { throw 'Missing updater public key' }
+          $config = Join-Path $env:RUNNER_TEMP 'update-probe.json'
+          '{"version":"1.1.9"}' | Set-Content -Encoding utf8 $config
+          npm.cmd run tauri -- build --debug --bundles nsis --config $config -- --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tests/integration/update.smoke.ps1 -Installer src-tauri/target/debug/bundle/nsis/Frost_1.1.9_x64-setup.exe
