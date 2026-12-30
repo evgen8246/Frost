@@ -44,21 +44,34 @@ impl Launch {
     }
 }
 
-pub struct PendingSources(Mutex<Launch>);
+struct Inbox {
+    sources: Vec<String>,
+    // Some while desktop setup owns the first show, None once the window is ready.
+    show_at_start: Option<bool>,
+}
+
+pub struct PendingSources(Mutex<Inbox>);
 
 impl PendingSources {
     pub(crate) fn new(initial: Launch) -> Self {
-        Self(Mutex::new(initial))
+        Self(Mutex::new(Inbox {
+            sources: initial.sources,
+            show_at_start: Some(initial.foreground),
+        }))
     }
 
-    fn append(&self, launch: Launch) {
+    fn append(&self, launch: Launch) -> bool {
         let mut pending = self.0.lock().unwrap();
-        pending.foreground |= launch.foreground;
         pending.sources.extend(launch.sources);
+        if let Some(show) = &mut pending.show_at_start {
+            *show |= launch.foreground;
+            return false;
+        }
+        launch.foreground
     }
 
-    pub(crate) fn show_on_start(&self) -> bool {
-        self.0.lock().unwrap().foreground
+    pub(crate) fn finish_setup(&self) -> bool {
+        self.0.lock().unwrap().show_at_start.take().unwrap_or(false)
     }
 
     fn take(&self) -> Vec<String> {
@@ -73,16 +86,15 @@ pub fn take_pending_sources(state: State<'_, PendingSources>) -> Vec<String> {
 
 pub(crate) fn receive(app: &AppHandle, args: Vec<String>, cwd: String) {
     let launch = Launch::parse(args.into_iter().skip(1), Path::new(&cwd));
-    let foreground = launch.foreground;
     let has_sources = !launch.sources.is_empty();
-    app.state::<PendingSources>().append(launch);
+    let show_now = app.state::<PendingSources>().append(launch);
     if has_sources {
         // A listener joining later drains the same queue on mount.
         if let Err(error) = app.emit_to("main", "frost://sources-changed", ()) {
             eprintln!("Failed to signal pending sources: {error}");
         }
     }
-    if foreground && app.try_state::<crate::transfer::Library>().is_some() {
+    if show_now {
         if let Err(error) = crate::desktop::show_window(app.clone()) {
             eprintln!("Failed to show Frost window: {error}");
         }
@@ -140,10 +152,21 @@ mod tests {
     #[test]
     fn background_start_only_stays_hidden_without_a_foreground_request() {
         let queue = PendingSources::new(launch(&["--background"]));
-        queue.append(launch(&["--background"]));
-        assert!(!queue.show_on_start());
-        queue.append(launch(&["--background", "a.torrent"]));
-        assert!(queue.show_on_start());
+        assert!(!queue.append(launch(&["--background"])));
+        assert!(!queue.finish_setup());
+        assert!(!queue.append(launch(&["--background"])));
+        assert!(queue.append(launch(&["--background", "a.torrent"])));
         assert!(launch(&[]).foreground);
+    }
+
+    #[test]
+    fn magnet_during_setup_defers_show_until_desktop_is_ready() {
+        let queue = PendingSources::new(launch(&["--background"]));
+        assert!(!queue.append(launch(&["magnet:?xt=one"])));
+        assert_eq!(queue.take(), ["magnet:?xt=one"]);
+        assert!(queue.finish_setup());
+        assert!(!queue.finish_setup());
+        assert!(queue.append(launch(&["magnet:?xt=two"])));
+        assert_eq!(queue.take(), ["magnet:?xt=two"]);
     }
 }

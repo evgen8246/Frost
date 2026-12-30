@@ -47,7 +47,7 @@ jobs:
         timeout-minutes: 15
         shell: pwsh
         run: |
-          $cases = @('recovery', 'torrent actions', 'IPC selection dialog', 'queue and statistics', 'tray', 'outage', 'full disk', 'UDP', 'DHT', 'PEX', 'appearance')
+          $cases = @('recovery', 'torrent actions', 'IPC selection dialog', 'queue and statistics', 'tray', 'magnet', 'outage', 'full disk', 'UDP', 'DHT', 'PEX', 'appearance')
           if ('${{ inputs.include_capacity }}' -eq 'true') { $cases += 'capacity' }
           & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
             -TauriDriver (Get-Command tauri-driver).Source -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP `

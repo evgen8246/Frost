@@ -1156,8 +1156,14 @@ async function verifyMagnetLaunch(swarm) {
     await execute('document.querySelector("dialog[open] .dialog-actions .secondary").click()')
     await waitUntil(async () => !await consent(), 'cold launch consent was dismissed')
   }
+  const initial = await tray()
+  assert.equal(initial.visible, true)
+  await clickButton('Закрыть')
+  await waitUntil(async () => !(await tray()).visible, 'Frost hid in the tray before warm launch')
   await promisify(execFile)(binary, [swarm.magnet], { windowsHide: true, timeout: 10000 })
   await waitUntil(consent, 'magnet reached the existing instance on warm launch')
+  await waitUntil(async () => (await tray()).visible, 'warm launch restored the main window')
+  assert.deepEqual(await tray(), initial, 'the original Frost process handled the magnet')
   assert.equal(swarm.counters.announces, 0)
   await execute('document.querySelector("dialog[open] .dialog-actions .add").click()')
   await waitUntil(() => execute('return !!document.querySelector(".torrent-preview-name")'),
@@ -1169,6 +1175,7 @@ async function verifyMagnetLaunch(swarm) {
   const output = await torrentOutput(swarm.id)
   assert.deepEqual(await readFile(join(output, swarm.files[1].name)), swarm.files[1].bytes)
   await assert.rejects(access(join(output, swarm.files[0].name)), { code: 'ENOENT' })
+  assert.equal(await consent(), false, 'no duplicate magnet prompt')
   console.log('Magnet forwarding, lazy download folder and selected payload verified.')
 }
 

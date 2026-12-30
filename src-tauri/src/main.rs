@@ -106,7 +106,7 @@ fn initialize(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     {
         app.manage(timing);
     }
-    if app.state::<sources::PendingSources>().show_on_start() {
+    if app.state::<sources::PendingSources>().finish_setup() {
         desktop::show_window(app.handle().clone()).map_err(std::io::Error::other)?;
     }
     Ok(())
