@@ -731,6 +731,15 @@ impl TorrentStateLive {
     }
 
     pub(crate) fn add_peer_if_not_seen(&self, addr: SocketAddr) -> crate::Result<bool> {
+        let addr = match addr {
+            SocketAddr::V6(v6) if v6.ip().to_ipv4_mapped().is_some() => {
+                SocketAddr::new(addr.ip().to_canonical(), addr.port())
+            }
+            _ => addr,
+        };
+        if addr.port() == 0 || addr.ip().is_unspecified() || addr.ip().is_multicast() {
+            return Ok(false);
+        }
         match self.peers.add_if_not_seen(addr) {
             Some(handle) => handle,
             None => return Ok(false),
@@ -1013,6 +1022,9 @@ const DEFAULT_PEER_REQUEST_WINDOW: usize = 128;
 struct PeerFlowControl {
     i_am_choked: bool,
     request_window: usize,
+    request_limit: usize,
+    sample_start: Option<Instant>,
+    sample_blocks: usize,
 }
 
 impl PeerFlowControl {
@@ -1020,7 +1032,25 @@ impl PeerFlowControl {
         Self {
             i_am_choked: true,
             request_window: max_request_window,
+            request_limit: max_request_window,
+            sample_start: None,
+            sample_blocks: 0,
         }
+    }
+
+    // Aim for one second of queued blocks, with headroom for bursts and high RTT.
+    fn received_block(&mut self, now: Instant) {
+        let elapsed = now.duration_since(*self.sample_start.get_or_insert(now));
+        self.sample_blocks += 1;
+        if elapsed < Duration::from_secs(1) {
+            return;
+        }
+        let rate = (self.sample_blocks as f64 / elapsed.as_secs_f64()).ceil() as usize;
+        let target = rate.max(32).min(self.request_limit);
+        // Grow immediately, shrink by at most a quarter per sample.
+        self.request_window = target.max(self.request_window * 3 / 4);
+        self.sample_start = Some(now);
+        self.sample_blocks = 0;
     }
 }
 
@@ -1182,12 +1212,14 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         {
             let request_window = reqq.min(self.state.max_request_window());
             let mut flow = self.lock_flow_control("update request window");
-            if flow.request_window != request_window {
+            if flow.request_limit != request_window {
                 debug!(
                     reqq,
                     request_window, "updated peer request window from extended handshake"
                 );
+                flow.request_limit = request_window;
                 flow.request_window = request_window;
+                drop(flow);
                 self.notify_request_slots_changed();
             }
         }
@@ -1333,7 +1365,7 @@ impl PeerHandler {
             }
         };
 
-        let _error = match error {
+        let failure = match error {
             Some(e) => e,
             None => {
                 trace!("peer died without errors, not re-queueing");
@@ -1342,6 +1374,22 @@ impl PeerHandler {
             }
         };
 
+        let reason = match failure {
+            Error::Connect { .. } => "tcp_and_utp",
+            Error::TcpConnect(_) => "tcp",
+            Error::UtpConnect(_) => "utp",
+            Error::Timeout(stage) => stage,
+            Error::ReadHandshake(_) | Error::WriteHandshake(_) | Error::DeserializeHandshake(_)
+                | Error::PeerDisconnectedReadingHandshake => "handshake",
+            Error::WrongInfoHash => "wrong_info_hash",
+            Error::ConnectingToOurselves => "self",
+            Error::MseForced => "mse",
+            Error::PeerDisconnected => "disconnected",
+            Error::Read(_) | Error::Write(_) => "io",
+            _ => "other",
+        };
+        pe.value_mut().stats.last_failure = Some(reason);
+        debug!(incoming = self.incoming, ipv6 = handle.is_ipv6(), reason, "peer connection failed");
         self.counters.errors.fetch_add(1, Ordering::Relaxed);
 
         if self.state.is_finished_and_no_active_streams() {
@@ -1824,6 +1872,8 @@ impl PeerHandler {
             return Ok(());
         }
 
+        self.lock_flow_control("received block").received_block(Instant::now());
+
         // This one is used to calculate download speed.
         self.state
             .stats
@@ -2039,22 +2089,11 @@ impl PeerHandler {
     }
 
     fn on_pex_message(&self, msg: UtPex<ByteBuf<'_>>) {
-        msg.dropped_peers()
-            .chain(msg.added_peers())
-            .for_each(|peer| {
-                self.state
-                    .add_peer_if_not_seen(peer.addr)
-                    .map_err(|error| {
-                        warn!(
-                            id = self.state.shared.id,
-                            info_hash = ?self.state.shared.info_hash,
-                            ?peer,
-                            "failed to add peer: {error:#}"
-                        );
-                        error
-                    })
-                    .ok();
-            });
+        for addr in pex_candidates(&msg) {
+            if let Err(error) = self.state.add_peer_if_not_seen(addr) {
+                warn!(id = self.state.shared.id, "failed to add peer: {error:#}");
+            }
+        }
     }
 
     fn is_choked(&self) -> bool {
@@ -2101,6 +2140,10 @@ impl PeerHandler {
     }
 }
 
+fn pex_candidates<'a>(msg: &'a UtPex<ByteBuf<'_>>) -> impl Iterator<Item = SocketAddr> + 'a {
+    msg.added_peers().map(|peer| peer.addr)
+}
+
 fn format_peer_client_name(value: &ByteBuf<'_>) -> Option<String> {
     let client_name = String::from_utf8_lossy(value.as_ref()).trim().to_string();
     if client_name.is_empty() {
@@ -2108,4 +2151,34 @@ fn format_peer_client_name(value: &ByteBuf<'_>) -> Option<String> {
     }
 
     Some(client_name)
+}
+
+#[cfg(test)]
+mod network_tests {
+    use super::*;
+
+    #[test]
+    fn pex_excludes_dropped_addresses() {
+        let added = ["127.0.0.1:5000".parse().unwrap(), "[::1]:5001".parse().unwrap()];
+        let dropped = ["127.0.0.1:5002".parse().unwrap(), "[::1]:5003".parse().unwrap()];
+        let msg = UtPex::from_addrs(added.into_iter(), dropped.into_iter());
+        assert_eq!(pex_candidates(&msg.as_borrowed()).collect::<Vec<_>>(), added);
+    }
+
+    #[test]
+    fn adapts_to_delivery_rate_within_peer_limit() {
+        let start = Instant::now();
+        for limit in [1, 16, 128] {
+            let mut flow = PeerFlowControl::new(limit);
+            for tick in 0..=8 {
+                flow.received_block(start + Duration::from_secs(tick));
+            }
+            assert_eq!(flow.request_window, limit.min(32));
+            for _ in 0..200 {
+                flow.received_block(start + Duration::from_millis(8500));
+            }
+            flow.received_block(start + Duration::from_secs(9));
+            assert_eq!(flow.request_window, limit);
+        }
+    }
 }

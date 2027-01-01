@@ -52,9 +52,9 @@ impl PeerCountersAtomic {
 fn backoff() -> ExponentialBackoff {
     ExponentialBuilder::new()
         .with_min_delay(Duration::from_secs(10))
-        .with_factor(6.)
+        .with_factor(2.)
         .with_jitter()
-        .with_max_delay(Duration::from_secs(3600))
+        .with_max_delay(Duration::from_secs(300))
         .with_total_delay(Some(Duration::from_secs(86400)))
         .without_max_times()
         .build()
@@ -63,6 +63,7 @@ fn backoff() -> ExponentialBackoff {
 #[derive(Debug)]
 pub(crate) struct PeerStats {
     pub counters: Arc<PeerCountersAtomic>,
+    pub last_failure: Option<&'static str>,
     pub backoff: ExponentialBackoff,
 }
 
@@ -70,6 +71,7 @@ impl Default for PeerStats {
     fn default() -> Self {
         Self {
             counters: Arc::new(Default::default()),
+            last_failure: None,
             backoff: backoff(),
         }
     }
@@ -79,4 +81,14 @@ impl PeerStats {
     pub fn reset_backoff(&mut self) {
         self.backoff = backoff();
     }
+}
+
+#[test]
+fn retry_delay_is_bounded_and_resets_after_success() {
+    let mut stats = PeerStats::default();
+    for delay in stats.backoff.by_ref().take(20) {
+        assert!(delay >= Duration::from_secs(10) && delay <= Duration::from_secs(600));
+    }
+    stats.reset_backoff();
+    assert!(stats.backoff.next().unwrap() <= Duration::from_secs(20));
 }

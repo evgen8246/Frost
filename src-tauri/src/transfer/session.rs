@@ -1,6 +1,6 @@
 use super::{actions, message, parse_id, queue, Library};
 use librqbit::{
-    limits::LimitsConfig, DhtSessionConfig, ListenerOptions, MseMode, Session, SessionOptions,
+    limits::LimitsConfig, DhtSessionConfig, ListenerMode, ListenerOptions, MseMode, Session, SessionOptions,
     SessionPersistenceConfig,
 };
 use std::{
@@ -72,6 +72,9 @@ impl Library {
         warnings.extend(actions::cleanup_warnings(&state)?);
         let session = start_session(output.clone(), &state, limits, &mut warnings).await?;
         let pending = actions::pending_rechecks(&state)?;
+        if std::env::var("FROST_PEER_DIAGNOSTICS").as_deref() == Ok("1") {
+            start_peer_diagnostics(&session, state.clone());
+        }
         let library = Self {
             network_warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
             rechecking: std::sync::Mutex::new(pending.iter().cloned().collect()),
@@ -151,6 +154,15 @@ async fn start_session(
         .flatten()
         .and_then(|port| port.trim().parse::<u16>().ok())
         .map(|port| vec![format!("127.0.0.1:{port}")]);
+    let ipv4_only = qa_dht_bootstrap.is_some();
+    let bootstrap = qa_dht_bootstrap.unwrap_or_else(|| {
+        librqbit::dht::DHT_BOOTSTRAP.iter().copied()
+            .chain(["router.bittorrent.com:6881", "router.utorrent.com:6881"])
+            .map(str::to_owned)
+            .collect()
+    });
+    let upnp = !qa && std::env::var("FROST_UPNP").as_deref() == Ok("1");
+    let mut dual_stack = !ipv4_only;
     let mut ports = if cfg!(test) {
         0..0
     } else if qa {
@@ -165,9 +177,9 @@ async fn start_session(
 
     loop {
         let options = SessionOptions {
-            ipv4_only: qa_dht_bootstrap.is_some(),
+            ipv4_only: !dual_stack,
             dht: enable_dht.then(|| DhtSessionConfig {
-                bootstrap_addrs: qa_dht_bootstrap.clone(),
+                bootstrap_addrs: Some(bootstrap.clone()),
                 persistence: persist_dht.then(|| librqbit::dht::DhtPersistenceConfig {
                     config_filename: Some(state.join("dht.json")),
                     ..Default::default()
@@ -175,7 +187,14 @@ async fn start_session(
                 ..Default::default()
             }),
             listen: port.map(|port| ListenerOptions {
-                listen_addr: ([0, 0, 0, 0], port).into(),
+                mode: ListenerMode::TcpAndUtp,
+                enable_upnp_port_forwarding: upnp,
+                ipv4_only: !dual_stack,
+                listen_addr: if dual_stack {
+                    (std::net::Ipv6Addr::UNSPECIFIED, port).into()
+                } else {
+                    (std::net::Ipv4Addr::UNSPECIFIED, port).into()
+                },
                 ..Default::default()
             }),
             disable_local_service_discovery: true,
@@ -194,6 +213,11 @@ async fn start_session(
                     && e.chain()
                         .any(|cause| cause.to_string() == "error starting TCP listener") =>
             {
+                if dual_stack {
+                    dual_stack = false;
+                    continue;
+                }
+                dual_stack = !ipv4_only;
                 port = ports.next();
                 if port.is_some() {
                     continue;
@@ -240,4 +264,44 @@ async fn backup_invalid_session(state: &Path) -> Result<PathBuf, String> {
         .await
         .map_err(|error| format!("Не удалось сохранить повреждённую сессию Frost. {error}"))?;
     Ok(backup)
+}
+
+// Keep only the latest snapshot. Never persist addresses, client names or tracker URLs.
+fn start_peer_diagnostics(session: &Arc<Session>, state: PathBuf) {
+    let stop = session.cancellation_token().clone();
+    let session = Arc::downgrade(session);
+    tokio::spawn(async move {
+        let path = state.join("peer-diagnostics.json");
+        let temp = state.join("peer-diagnostics.tmp");
+        loop {
+            tokio::select! {
+                _ = stop.cancelled() => return,
+                _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
+            }
+            let Some(session) = session.upgrade() else { return };
+            let torrents = session.with_torrents(|entries| {
+                entries.filter_map(|(id, handle)| Some((id, handle.live()?))).collect::<Vec<_>>()
+            });
+            let mut rows = Vec::new();
+            for (id, live) in torrents {
+                let snapshot = live.per_peer_stats_snapshot(librqbit::PeerStatsFilter {
+                    state: librqbit::PeerStatsFilterState::All,
+                });
+                for (address, peer) in snapshot.peers {
+                    rows.push(serde_json::json!({
+                        "torrent": id,
+                        "ipv6": address.starts_with('['),
+                        "state": peer.state,
+                        "transport": peer.conn_kind,
+                        "lastFailure": peer.last_failure,
+                        "counters": peer.counters,
+                    }));
+                }
+            }
+            let Ok(bytes) = serde_json::to_vec(&rows) else { continue };
+            if fs::write(&temp, bytes).await.is_ok() {
+                let _ = fs::rename(&temp, &path).await;
+            }
+        }
+    });
 }

@@ -30,6 +30,11 @@ async fn test_e2e_download_utp() {
     _test_e2e_download_timeout_and_cleanups(ListenerMode::UtpOnly).await
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn test_e2e_download_dual_client_utp_only_seed() {
+    _test_e2e_download_timeout_and_cleanups(ListenerMode::TcpAndUtp).await
+}
+
 async fn _test_e2e_download_timeout_and_cleanups(mode: ListenerMode) {
     let timeout = std::env::var("E2E_TIMEOUT")
         .ok()
@@ -101,15 +106,19 @@ async fn _test_e2e_download(mode: ListenerMode, drop_checks: &DropChecks) {
                     max_random_sleep_ms: rand::rng().random_range(0u8..16),
                 }
                 .as_peer_id();
-                let listen_port = 15100u16 + i as u16;
+                // Force the dual client to exercise fallback after TCP refusal.
+                let server_mode = match mode {
+                    ListenerMode::TcpAndUtp => ListenerMode::UtpOnly,
+                    other => other,
+                };
                 let session = crate::Session::new_with_opts(
                     std::env::temp_dir().join("does_not_exist"),
                     SessionOptions {
                         dht: None,
                         peer_id: Some(peer_id),
                         listen: Some(ListenerOptions {
-                            mode,
-                            listen_addr: (Ipv4Addr::LOCALHOST, listen_port).into(),
+                            mode: server_mode,
+                            listen_addr: (Ipv4Addr::LOCALHOST, 0).into(),
                             ..Default::default()
                         }),
                         root_span: Some(error_span!(parent: None, "server", id = i)),
@@ -215,12 +224,21 @@ async fn _test_e2e_download(mode: ListenerMode, drop_checks: &DropChecks) {
                 }),
                 listen: if mode.utp_enabled() {
                     Some(ListenerOptions {
-                        mode: ListenerMode::UtpOnly,
-                        listen_addr: ([127, 0, 0, 1], 15099).into(),
+                        mode,
+                        listen_addr: if matches!(mode, ListenerMode::TcpAndUtp) {
+                            (std::net::Ipv6Addr::UNSPECIFIED, 0).into()
+                        } else {
+                            (Ipv4Addr::LOCALHOST, 0).into()
+                        },
                         ..Default::default()
                     })
                 } else {
                     None
+                },
+                mse_mode: if matches!(mode, ListenerMode::TcpAndUtp) {
+                    crate::MseMode::Enabled
+                } else {
+                    crate::MseMode::Disabled
                 },
                 connect: Some(ConnectionOptions {
                     enable_tcp: mode.tcp_enabled(),
