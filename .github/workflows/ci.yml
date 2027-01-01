@@ -66,3 +66,13 @@ jobs:
         run: |
           & tests/integration/native-smoke.ps1 -Binary (Resolve-Path src-tauri/target/debug/frost.exe) `
             -Edge $env:FROST_EDGE_DRIVER -Directory $env:RUNNER_TEMP -UseEdgeDirect -Cases 'DHT'
+      - name: Build test NSIS installer
+        if: ${{ !cancelled() && github.ref == 'refs/heads/codex/peer-connectivity' }}
+        run: npm run tauri -- build --debug --bundles nsis -- --locked
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ !cancelled() && github.ref == 'refs/heads/codex/peer-connectivity' }}
+        with:
+          name: frost-network-test-installer
+          path: src-tauri/target/debug/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
