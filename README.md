@@ -33,14 +33,14 @@
 
 ---
 
-## Скачать Frost 1.1.12
+## Скачать Frost 1.1.13
 
 В настройках Frost можно включить автоматическую проверку или нажать «Проверить обновления». Frost скачивает подписанный пакет, показывает прогресс и устанавливает обновление при выходе либо по кнопке «Сохранить и перезапустить». Для версии без встроенной проверки скачайте установщик вручную.
 
 Актуальная версия для **Windows 10/11 x64**:
-- [Установщик NSIS (`Frost_1.1.12_x64-setup.exe`)](https://github.com/evgen8246/Frost/releases/download/v1.1.12/Frost_1.1.12_x64-setup.exe)
-- [Контрольная сумма SHA-256](https://github.com/evgen8246/Frost/releases/download/v1.1.12/Frost_1.1.12_x64-setup.exe.sha256)
-- [Страница релиза `v1.1.12`](https://github.com/evgen8246/Frost/releases/tag/v1.1.12) · [История изменений](CHANGELOG.md)
+- [Установщик NSIS (`Frost_1.1.13_x64-setup.exe`)](https://github.com/evgen8246/Frost/releases/download/v1.1.13/Frost_1.1.13_x64-setup.exe)
+- [Контрольная сумма SHA-256](https://github.com/evgen8246/Frost/releases/download/v1.1.13/Frost_1.1.13_x64-setup.exe.sha256)
+- [Страница релиза `v1.1.13`](https://github.com/evgen8246/Frost/releases/tag/v1.1.13) · [Изменения в 1.1.13](CHANGELOG.md)
 
 ---
 
