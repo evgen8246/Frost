@@ -318,6 +318,7 @@ impl StreamConnector {
             Ok::<_, librqbit_dualstack_sockets::Error>(Some(conn))
         };
 
+        // TCP can fail before the single uTP waiter is first polled. Keep its permit.
         let tcp_failed_notify = tokio::sync::Notify::new();
 
         let utp_connect = async {
@@ -368,11 +369,11 @@ impl StreamConnector {
                         },
                         Ok(None) => {
                             tcp_err = Some(None);
-                            tcp_failed_notify.notify_waiters();
+                            tcp_failed_notify.notify_one();
                         }
                         Err(e) => {
                             tcp_err = Some(Some(e));
-                            tcp_failed_notify.notify_waiters();
+                            tcp_failed_notify.notify_one();
                         }
                     }
                 },

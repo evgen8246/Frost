@@ -27,6 +27,7 @@ pub struct PeerCounters {
 pub struct PeerStats {
     pub counters: PeerCounters,
     pub state: &'static str,
+    pub last_failure: Option<&'static str>,
     pub conn_kind: Option<ConnectionKind>,
     pub client_name: Option<String>,
 }
@@ -60,6 +61,7 @@ impl From<&Peer> for PeerStats {
         Self {
             counters: peer.stats.counters.as_ref().into(),
             state: state.name(),
+            last_failure: peer.stats.last_failure,
             conn_kind: match state {
                 PeerState::Live(l) => Some(l.connection_kind),
                 _ => None,
